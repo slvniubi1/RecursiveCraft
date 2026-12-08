@@ -60,6 +60,21 @@ public final class RecipeComparison {
 
     private RecipeComparison() {}
 
+    /** 非负汇总使用饱和加法，避免大型配方链的比较指标回绕成负数。 */
+    private static long saturatingAdd(long a, long b) {
+        if (b > 0 && a > Long.MAX_VALUE - b) return Long.MAX_VALUE;
+        if (b < 0 && a < Long.MIN_VALUE - b) return Long.MIN_VALUE;
+        return a + b;
+    }
+
+    /** 无头 CI 自检：覆盖基础材料与工序总量的边界。 */
+    public static boolean arithmeticSelfTest() {
+        return saturatingAdd(Long.MAX_VALUE - 1, 2) == Long.MAX_VALUE
+                && saturatingAdd(Long.MAX_VALUE, 0) == Long.MAX_VALUE
+                && saturatingAdd(10, 20) == 30
+                && saturatingAdd(0, 0) == 0;
+    }
+
     /**
      * @param planner          必须是 {@code ignoreStock=true} 的实例，且只用于本次对比
      * @param preferredCurrent 客户端当前这行用的配方 id；为空或不在候选里时取默认最优
@@ -110,7 +125,7 @@ public final class RecipeComparison {
             List<Base> bases = new ArrayList<>(Math.min(MAX_BASES, plan.baseNeeded.size()));
             long units = 0;
             for (Map.Entry<Item, Long> entry : sortedBases(plan.baseNeeded)) {
-                units += entry.getValue();
+                units = saturatingAdd(units, entry.getValue());
                 if (bases.size() < MAX_BASES) {
                     bases.add(new Base(new ItemStack(entry.getKey()), entry.getValue()));
                 }
@@ -119,7 +134,7 @@ public final class RecipeComparison {
             List<Station> stations = new ArrayList<>(Math.min(MAX_STATIONS, plan.stationUses.size()));
             long crafts = 0;
             for (Map.Entry<String, Long> entry : plan.stationUses.entrySet()) {
-                crafts += entry.getValue();
+                crafts = saturatingAdd(crafts, entry.getValue());
             }
             for (Map.Entry<String, Long> entry : plan.stationUses.entrySet()) {
                 if (stations.size() >= MAX_STATIONS) break;
