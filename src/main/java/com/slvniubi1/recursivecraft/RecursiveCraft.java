@@ -16,6 +16,7 @@ import net.neoforged.fml.common.Mod;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.event.RegisterCommandsEvent;
 import net.neoforged.neoforge.event.server.ServerStartedEvent;
+import net.neoforged.neoforge.event.entity.player.PlayerEvent;
 
 @Mod(RecursiveCraft.MOD_ID)
 public final class RecursiveCraft {
@@ -25,6 +26,7 @@ public final class RecursiveCraft {
     public RecursiveCraft(IEventBus modBus) {
         modBus.addListener(com.slvniubi1.recursivecraft.network.TreeNetworking::register);
         NeoForge.EVENT_BUS.addListener(this::onRegisterCommands);
+        NeoForge.EVENT_BUS.addListener(this::onPlayerLoggedOut);
         if (Boolean.getBoolean("recursivecraft.selftest")) {
             NeoForge.EVENT_BUS.addListener(this::onServerStarted);
         }
@@ -32,6 +34,12 @@ public final class RecursiveCraft {
 
     private void onRegisterCommands(RegisterCommandsEvent event) {
         CraftCommand.register(event.getDispatcher(), event.getBuildContext());
+    }
+
+    private void onPlayerLoggedOut(PlayerEvent.PlayerLoggedOutEvent event) {
+        if (event.getEntity() instanceof net.minecraft.server.level.ServerPlayer player) {
+            com.slvniubi1.recursivecraft.network.TreeService.clearBatchPreview(player);
+        }
     }
 
     /** 仅用于无头环境自检：-Drecursivecraft.selftest=true */
