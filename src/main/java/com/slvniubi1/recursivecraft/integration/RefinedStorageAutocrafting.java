@@ -295,6 +295,12 @@ public final class RefinedStorageAutocrafting {
                                    Supplier<CompletableFuture<Optional<Preview>>> previewFactory,
                                    Supplier<CompletableFuture<Long>> maxFactory,
                                    Consumer<AutocraftPreview> callback) {
+        // 只在调用线程读取玩家所属服务器；异步完成线程不再访问玩家对象。
+        MinecraftServer server = player.getServer();
+        if (server == null) {
+            callback.accept(AutocraftPreview.of(AutocraftPreview.Type.CANCELLED));
+            return;
+        }
         CompletableFuture<AutocraftPreview> combined;
         try {
             CompletableFuture<Optional<Preview>> previewFuture = previewFactory.get();
@@ -309,8 +315,6 @@ public final class RefinedStorageAutocrafting {
         combined.orTimeout(10, TimeUnit.SECONDS)
                 .exceptionally(RefinedStorageAutocrafting::failed)
                 .thenAccept(result -> {
-                    MinecraftServer server = player.getServer();
-                    if (server == null) return;
                     try {
                         server.execute(() -> callback.accept(result));
                     } catch (RuntimeException ignored) {
