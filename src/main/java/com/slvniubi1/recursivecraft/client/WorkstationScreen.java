@@ -85,8 +85,8 @@ public final class WorkstationScreen extends Screen {
                 left + 10, top + 30, 0xA0A0A0, false);
         if (entries.isEmpty()) {
             g.drawCenteredString(font, "暂无绑定工作站", width / 2, top + 82, 0xB0B0B0);
-            g.drawCenteredString(font, "准星对准 RS 网络方块后使用命令绑定：", width / 2, top + 101, 0x909090);
-            g.drawCenteredString(font, "也可在下方输入名称后绑定准星目标", width / 2, top + 116, 0x55CCFF);
+            g.drawCenteredString(font, "潜行 + 右键点击机器即可快速绑定", width / 2, top + 101, 0x909090);
+            g.drawCenteredString(font, "也可在下方输入名称绑定准星目标", width / 2, top + 116, 0x55CCFF);
         } else {
             int y = top + 58;
             for (WorkstationListPayload.Entry entry : entries) {
