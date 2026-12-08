@@ -1,7 +1,10 @@
 # 本地开发说明
 
-这是 RecursiveCraft **0.28.0** 的完整工程包（Refined Storage 1.21.1 NeoForge 附属，源码 + 构建脚本 + 依赖 + 成品 jar）。
+这是 RecursiveCraft **0.28.0** 的工程说明（Refined Storage 1.21.1 NeoForge 附属：源码 + 构建脚本）。
 模组功能与命令用法见 [README.md](README.md)，这里只讲怎么在自己电脑上跑起来。
+
+> 仓库**不包含** Refined Storage 的 API jar，也不包含构建好的成品 jar。
+> 第一次克隆后请先完成下面的「首次克隆」。
 
 ## 环境要求
 
@@ -12,10 +15,19 @@
 | 网络 | **仅首次构建**需要：下载 Gradle 发行包、NeoForge 21.1.229、Minecraft 1.21.1 资源，合计约 500 MB |
 | 磁盘 | 建议预留 3 GB（Gradle 缓存 + 反编译产物 + 运行目录） |
 
+## 首次克隆
+
+1. 安装 JDK 21，并让 `JAVA_HOME` 指向它。
+2. 下载 Refined Storage 2.0.9（NeoForge 1.21.1），重命名为 `refinedstorage-neoforge-2.0.9.jar`，
+   放进 `libs/`。步骤见 [libs/README.md](libs/README.md)。缺这个文件时构建会直接报错并给出提示。
+3. 构建：`./gradlew build`（Windows 用 `gradlew.bat build`）。
+4. 想跑无头自检的话，还要创建 `run-server/eula.txt`。请先阅读 <https://aka.ms/MinecraftEULA>，
+   同意的话写入 `eula=true`。`dev-test.sh` 发现它不存在时会停下来提示；`dev-test.bat` 会自动创建。
+
 ## 目录结构
 
 ```
-RecursiveCraft-0.28.0/
+RecursiveCraft/
 ├── src/main/java/com/slvniubi1/recursivecraft/
 │   ├── RecursiveCraft.java              模组入口、命令注册、无头自检
 │   ├── plan/CraftPlanner.java           递归规划核心（多目标合并、需求收敛、燃料估算、重复/循环标记、强制配方）
@@ -73,12 +85,13 @@ RecursiveCraft-0.28.0/
 │   ├── client/                          合成树/清单/对比/工序/任务 Screen、搜索、换配方、聚合开关、下钻历史、三个 RS 网格侧按钮
 │   └── command/CraftCommand.java        /rccraft 子命令
 ├── src/main/resources/META-INF/neoforge.mods.toml
-├── libs/refinedstorage-neoforge-2.0.9.jar   RS API，编译期 compileOnly
-├── dist/RecursiveCraft-0.28.0.jar            已构建好的成品，可直接丢进 mods/
-├── run-server/                               无头自检运行目录（eula 已同意）
+├── libs/README.md                            RS API jar 的获取说明
+├── libs/refinedstorage-neoforge-2.0.9.jar   RS API，编译期 compileOnly（需自行下载，不在仓库里）
+├── run-server/                               无头自检运行目录（不在仓库里，首次需自己创建，见「首次克隆」）
 ├── gradlew / gradlew.bat / gradle/           Gradle wrapper
 ├── dev-test.sh / dev-test.bat                一键构建 + 自检
 ├── build.gradle
+├── LICENSE                                   MIT
 └── README.md
 ```
 
@@ -138,7 +151,14 @@ gradlew.bat build
 [RCC] RS stock aggregate selftest: OK networks=3 active=2 sources=2 inserted=32 added=32 merged=96 sum=96 label=RS 聚合 2 网络
 ```
 
-可用环境变量：`RCC_JAVA_HOME`（指定 JDK）、`RCC_TIMEOUT`（服务端运行秒数，默认 180）。
+可用环境变量（`dev-test.sh`）：
+
+| 变量 | 作用 |
+|---|---|
+| `RCC_JAVA_HOME` | 指定 JDK 21 路径；不设置时使用 `JAVA_HOME` |
+| `RCC_GRADLE_HOME` | 自定义 `GRADLE_USER_HOME` |
+| `RCC_OFFLINE` | 非空时给 Gradle 加 `--offline`（已经下载过依赖、没有网络时用） |
+| `RCC_TIMEOUT` | 服务端运行秒数，默认 180 |
 
 ## 客户端调试
 
@@ -163,8 +183,10 @@ mkdir -p run/mods && cp libs/refinedstorage-neoforge-2.0.9.jar run/mods/
 
 | 现象 | 原因 / 处理 |
 |---|---|
+| `Missing refinedstorage-neoforge-2.0.9.jar` | 还没把 RS API jar 放进 `libs/`，见 [libs/README.md](libs/README.md) |
 | `No matching toolchains found for Java 21` | `JAVA_HOME` 指向的不是 JDK 21，或 IDE 里用了旧 JDK |
 | 首次 `gradlew` 卡在 `Downloading gradle-9.3.0-bin.zip` | 正常，网络慢可挂代理；也可本地装 Gradle 9.x 后直接用 `gradle` |
 | `Failed to create mod ... NoClassDefFoundError` | `run-server/mods/rs.jar` 缺失，跑一次 `dev-test.sh` 会自动补 |
 | 服务端启动后没看到 `[RCC]` | 自检只在 `-Drecursivecraft.selftest=true` 时执行，`dev-test.sh` 已带上 |
+| `dev-test.sh` 提示缺少 `eula.txt` | 阅读并同意 Mojang EULA 后创建 `run-server/eula.txt`，内容 `eula=true` |
 | 中文输出乱码 | 源码统一 UTF-8，`build.gradle` 已设 `options.encoding = 'UTF-8'` |

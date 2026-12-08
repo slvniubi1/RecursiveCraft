@@ -12,9 +12,23 @@ repositories {
     flatDir { dirs 'libs' }
 }
 
+// Refined Storage API jar (compile-time only). It is not stored in the repository:
+// download it and put it in libs/ - see libs/README.md
+def rsApiJar = file('libs/refinedstorage-neoforge-2.0.9.jar')
+
 dependencies {
     // Refined Storage 是必需的运行时依赖（mods.toml 里 required），编译期只要 API 签名
-    compileOnly files('libs/refinedstorage-neoforge-2.0.9.jar')
+    compileOnly files(rsApiJar)
+}
+
+// Fail early with a readable message instead of hundreds of "package does not exist" errors.
+tasks.named('compileJava') {
+    doFirst {
+        if (!rsApiJar.exists()) {
+            throw new GradleException("Missing ${rsApiJar.name}. Download Refined Storage 2.0.9 " +
+                    "(NeoForge 1.21.1) and place it in libs/ - see libs/README.md")
+        }
+    }
 }
 
 java {
