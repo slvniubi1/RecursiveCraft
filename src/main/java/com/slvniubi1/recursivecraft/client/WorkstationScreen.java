@@ -5,6 +5,7 @@ import com.slvniubi1.recursivecraft.network.WorkstationListPayload;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Button;
+import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
 import net.neoforged.neoforge.network.PacketDistributor;
@@ -19,6 +20,7 @@ public final class WorkstationScreen extends Screen {
     private String selected = "";
     private int top;
     private int left;
+    private EditBox nameInput;
 
     private WorkstationScreen(Screen parent) {
         super(Component.literal("Recursive Craft · 工作站"));
@@ -42,7 +44,7 @@ public final class WorkstationScreen extends Screen {
     @Override
     protected void init() {
         left = (width - 310) / 2;
-        top = (height - 320) / 2;
+        top = (height - 360) / 2;
         rebuildWidgets();
     }
 
@@ -59,25 +61,32 @@ public final class WorkstationScreen extends Screen {
                     .bounds(left + 246, y, 52, 20).build());
             y += 28;
         }
+        nameInput = new EditBox(font, left + 8, top + 286, 170, 20, Component.literal("工作站名称"));
+        nameInput.setMaxLength(24);
+        addRenderableWidget(nameInput);
+        addRenderableWidget(Button.builder(Component.literal("绑定准星目标"), b -> {
+            String name = nameInput.getValue().trim();
+            if (!name.isEmpty()) PacketDistributor.sendToServer(new WorkstationActionPayload("bind", name));
+        }).bounds(left + 184, top + 286, 118, 20).build());
         addRenderableWidget(Button.builder(Component.literal("刷新"), b ->
                 PacketDistributor.sendToServer(new WorkstationActionPayload("list", "")))
-                .bounds(left + 8, top + 292, 70, 20).build());
+                .bounds(left + 8, top + 330, 70, 20).build());
         addRenderableWidget(Button.builder(Component.literal("关闭"), b -> onClose())
-                .bounds(left + 232, top + 292, 70, 20).build());
+                .bounds(left + 232, top + 330, 70, 20).build());
     }
 
     @Override
     public void render(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
         renderBackground(g, mouseX, mouseY, partialTick);
-        g.fill(left - 1, top - 1, left + 311, top + 321, 0xFF080808);
-        g.fill(left, top, left + 310, top + 320, 0xF01B1B1B);
+        g.fill(left - 1, top - 1, left + 311, top + 361, 0xFF080808);
+        g.fill(left, top, left + 310, top + 360, 0xF01B1B1B);
         g.drawCenteredString(font, "Recursive Craft · 工作站管理", width / 2, top + 10, 0xFFFFFF);
         g.drawString(font, "已绑定 " + entries.size() + " / 8（绿色为当前工作站）",
                 left + 10, top + 30, 0xA0A0A0, false);
         if (entries.isEmpty()) {
             g.drawCenteredString(font, "暂无绑定工作站", width / 2, top + 82, 0xB0B0B0);
             g.drawCenteredString(font, "准星对准 RS 网络方块后使用命令绑定：", width / 2, top + 101, 0x909090);
-            g.drawCenteredString(font, "/rccraft station bind 主基地", width / 2, top + 116, 0x55CCFF);
+            g.drawCenteredString(font, "也可在下方输入名称后绑定准星目标", width / 2, top + 116, 0x55CCFF);
         } else {
             int y = top + 58;
             for (WorkstationListPayload.Entry entry : entries) {
