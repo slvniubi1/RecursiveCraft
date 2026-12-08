@@ -25,7 +25,7 @@ public final class TreeNetworking {
     private TreeNetworking() {}
 
     public static void register(RegisterPayloadHandlersEvent event) {
-        // 通道版本 18：0.28 新增合成清单批次库的保存 / 加载 / 删除与列表
+        // 通道版本 19：新增工作站绑定管理请求与列表回传
         // （0.24 为 17；0.25 / 0.26 / 0.27 纯客户端改动沿用 17）
         PayloadRegistrar registrar = event.registrar("19");
 
