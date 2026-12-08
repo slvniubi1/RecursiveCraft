@@ -33,6 +33,31 @@ jobs:
       - name: Build mod
         run: ./gradlew --no-daemon clean build
 
+      - name: Run headless server self-tests with Refined Storage
+        shell: bash
+        run: |
+          set -o pipefail
+          set +e
+          timeout 180s ./gradlew --no-daemon runServer 2>&1 | tee server-selftest.log
+          server_status=${PIPESTATUS[0]}
+          set -e
+
+          # A running Minecraft server is expected to be stopped by the timeout.
+          if [[ "$server_status" -ne 0 && "$server_status" -ne 124 ]]; then
+            echo "Server launch failed with exit code $server_status"
+            exit "$server_status"
+          fi
+
+          if ! grep -q "\\[RCC\\] selftest done" server-selftest.log; then
+            echo "RecursiveCraft self-tests did not reach completion"
+            exit 1
+          fi
+
+          if grep -E "\\[RCC\\].*(MISMATCH|selftest failed|RS selftest skipped)" server-selftest.log; then
+            echo "One or more RecursiveCraft self-tests failed or Refined Storage was unavailable"
+            exit 1
+          fi
+
       - name: Upload mod jar
         uses: actions/upload-artifact@v4
         with:
