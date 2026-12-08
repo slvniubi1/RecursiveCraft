@@ -51,6 +51,7 @@ public final class RecursiveCraft {
     private void onBindWorkstationBySneakUse(
             net.neoforged.neoforge.event.entity.player.PlayerInteractEvent.RightClickBlock event) {
         if (event.getLevel().isClientSide() || !event.getEntity().isCrouching()) return;
+        if (event.getHand() != net.minecraft.world.InteractionHand.MAIN_HAND) return;
         if (!(event.getEntity() instanceof net.minecraft.server.level.ServerPlayer player)) return;
 
         var pos = event.getPos();
@@ -60,9 +61,19 @@ public final class RecursiveCraft {
         var dimension = level.dimension().location();
         var stations = com.slvniubi1.recursivecraft.plan.BoundWorkstationStore.get(player);
         for (var station : stations) {
-            if (station.dimension().equals(dimension) && station.pos().equals(pos)) return;
+            if (station.dimension().equals(dimension) && station.pos().equals(pos)) {
+                player.displayClientMessage(net.minecraft.network.chat.Component.literal(
+                        "这台工作站已经绑定：" + station.name()), true);
+                return;
+            }
         }
-        if (stations.size() >= com.slvniubi1.recursivecraft.plan.BoundWorkstationStore.MAX_STATIONS) return;
+        if (stations.size() >= com.slvniubi1.recursivecraft.plan.BoundWorkstationStore.MAX_STATIONS) {
+            player.displayClientMessage(net.minecraft.network.chat.Component.literal(
+                    "工作站绑定数量已达上限（"
+                            + com.slvniubi1.recursivecraft.plan.BoundWorkstationStore.MAX_STATIONS + "）"),
+                    true);
+            return;
+        }
 
         String base = level.getBlockState(pos).getBlock().getName().getString().trim();
         if (base.isEmpty()) base = "工作站";
