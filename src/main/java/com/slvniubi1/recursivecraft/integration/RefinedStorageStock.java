@@ -236,6 +236,11 @@ public final class RefinedStorageStock implements ExternalStock {
         }
     }
 
+    /** 检查指定方块是否仍属于有效 RS 网络，供玩家绑定时验证。 */
+    public static boolean hasNetworkAt(Level level, BlockPos pos) {
+        return level != null && pos != null && RsNetworks.at(level, pos) != null;
+    }
+
     /** 从任意位置读取（无玩家时供自检使用） */
     public static ExternalStock readAt(Level level, BlockPos center) {
         Network network = RsNetworks.find(level, center);
