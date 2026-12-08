@@ -95,6 +95,42 @@ public final class CraftPlanner {
     private static final int MAX_LINES = 1200;
     private static final int MAX_COUNT = 99_999;
 
+    /**
+     * 非负数量统一使用饱和运算，避免超大清单或外部库存使 long 回绕成负数。
+     */
+    private static long saturatingAdd(long a, long b) {
+        if (b > 0 && a > Long.MAX_VALUE - b) return Long.MAX_VALUE;
+        if (b < 0 && a < Long.MIN_VALUE - b) return Long.MIN_VALUE;
+        return a + b;
+    }
+
+    private static long saturatingMultiply(long a, long b) {
+        if (a <= 0 || b <= 0) return 0;
+        if (a > Long.MAX_VALUE / b) return Long.MAX_VALUE;
+        return a * b;
+    }
+
+    /** 参数均为正数；不使用 value + divisor - 1，避免加法溢出。 */
+    private static long ceilDivPositive(long value, long divisor) {
+        if (value <= 0 || divisor <= 0) return 0;
+        return value / divisor + (value % divisor == 0 ? 0 : 1);
+    }
+
+    private static long remainingGap(long total, long availableStock, long alreadyProduced) {
+        long covered = saturatingAdd(Math.max(0, availableStock), Math.max(0, alreadyProduced));
+        return total > covered ? total - covered : 0;
+    }
+
+    /** 由无头服务器 CI 调用，覆盖最容易回绕的数量边界。 */
+    public static boolean arithmeticSelfTest() {
+        return saturatingAdd(Long.MAX_VALUE - 1, 2) == Long.MAX_VALUE
+                && saturatingMultiply(Long.MAX_VALUE, 2) == Long.MAX_VALUE
+                && ceilDivPositive(65, 64) == 2
+                && ceilDivPositive(Long.MAX_VALUE, 64) == Long.MAX_VALUE / 64 + 1
+                && remainingGap(10, Long.MAX_VALUE, 1) == 0
+                && remainingGap(Long.MAX_VALUE, Long.MAX_VALUE - 4, 2) == 2;
+    }
+
     private final Level level;
     private final ServerPlayer player;
     private final HolderLookup.Provider registries;
@@ -144,7 +180,7 @@ public final class CraftPlanner {
             this.stock.putAll(snapshotInventory(player));
             if (externalStock != null && !externalStock.isEmpty()) {
                 externalStock.forEach((item, amount) -> {
-                    if (amount > 0) stock.merge(item, amount, Long::sum);
+                    if (amount > 0) stock.merge(item, amount, CraftPlanner::saturatingAdd);
                 });
                 plan.stockLabel = "背包 + 外部存储";
             }
@@ -159,7 +195,7 @@ public final class CraftPlanner {
         if (player == null) return bag;
         var inv = player.getInventory();
         for (ItemStack s : inv.items) {
-            if (!s.isEmpty()) bag.merge(s.getItem(), (long) s.getCount(), Long::sum);
+            if (!s.isEmpty()) bag.merge(s.getItem(), (long) s.getCount(), CraftPlanner::saturatingAdd);
         }
         for (ItemStack s : inv.offhand) {
             if (!s.isEmpty()) bag.merge(s.getItem(), (long) s.getCount(), Long::sum);
@@ -238,7 +274,7 @@ public final class CraftPlanner {
             if (target == null || target.isEmpty()) continue;
             Item item = target.getItem();
             long amount = Math.max(1, Math.min(MAX_COUNT, target.getCount()));
-            demand.merge(item, amount, Long::sum);
+            demand.merge(item, amount, CraftPlanner::saturatingAdd);
             plan.roots.add(withCount(target, amount));
         }
         if (plan.roots.isEmpty()) return plan;
@@ -251,7 +287,7 @@ public final class CraftPlanner {
                 long total = demand.get(item);
                 long stock = countStock(item);
                 long already = produced.getOrDefault(item, 0L);
-                long gap = total - stock - already;
+                long gap = remainingGap(total, stock, already);
                 if (gap <= 0) continue;
 
                 RecipeStep step = findStep(item);
@@ -259,8 +295,8 @@ public final class CraftPlanner {
                 plan.craftItems.add(item);
 
                 int per = step.perCraft();
-                long crafts = (gap + per - 1) / per;
-                produced.merge(item, crafts * per, Long::sum);
+                long crafts = ceilDivPositive(gap, per);
+                produced.merge(item, saturatingMultiply(crafts, per), CraftPlanner::saturatingAdd);
                 usedStep.put(item, step);
 
                 List<Item> inputs = new ArrayList<>();
@@ -270,7 +306,7 @@ public final class CraftPlanner {
                     if (options.length == 0) continue;
                     Item chosen = chooseOption(options);
                     inputs.add(chosen);
-                    demand.merge(chosen, crafts, Long::sum);
+                    demand.merge(chosen, crafts, CraftPlanner::saturatingAdd);
                     changed = true;
                 }
                 expandInputs.put(item, inputs);
@@ -655,13 +691,13 @@ public final class CraftPlanner {
             long total = e.getValue();
             // 基础材料（没有可用配方）的总需求；中间产物的需求不算进来
             if (usedStep.get(item) == null && total > 0) {
-                plan.baseDemand.merge(item, total, Long::sum);
+                plan.baseDemand.merge(item, total, CraftPlanner::saturatingAdd);
             }
             long stock = Math.min(countStock(item), total);
             long made = produced.getOrDefault(item, 0L);
-            long gap = total - stock - made;
+            long gap = remainingGap(total, stock, made);
             if (gap > 0) {
-                plan.baseNeeded.merge(item, gap, Long::sum);
+                plan.baseNeeded.merge(item, gap, CraftPlanner::saturatingAdd);
             }
         }
         for (Map.Entry<Item, RecipeStep> e : usedStep.entrySet()) {
@@ -669,7 +705,7 @@ public final class CraftPlanner {
             long made = produced.getOrDefault(e.getKey(), 0L);
             long crafts = made / step.perCraft();
             if (crafts > 0) {
-                plan.stationUses.merge(step.station(), crafts, Long::sum);
+                plan.stationUses.merge(step.station(), crafts, CraftPlanner::saturatingAdd);
             }
         }
         for (Map.Entry<String, Long> e : plan.stationUses.entrySet()) {
@@ -692,7 +728,7 @@ public final class CraftPlanner {
             default -> 0;
         };
         if (perCoal <= 0 || crafts <= 0) return "";
-        long coal = (crafts + perCoal - 1) / perCoal;
+        long coal = ceilDivPositive(crafts, perCoal);
         return "燃料≈" + coal + " 煤炭";
     }
 
