@@ -42,7 +42,7 @@ public final class WorkstationScreen extends Screen {
     @Override
     protected void init() {
         left = (width - 310) / 2;
-        top = (height - 220) / 2;
+        top = (height - 320) / 2;
         rebuildWidgets();
     }
 
@@ -61,7 +61,7 @@ public final class WorkstationScreen extends Screen {
         }
         addRenderableWidget(Button.builder(Component.literal("刷新"), b ->
                 PacketDistributor.sendToServer(new WorkstationActionPayload("list", "")))
-                .bounds(left + 8, top + 184, 70, 20).build());
+                .bounds(left + 8, top + 292, 70, 20).build());
         addRenderableWidget(Button.builder(Component.literal("关闭"), b -> onClose())
                 .bounds(left + 232, top + 184, 70, 20).build());
     }
@@ -69,8 +69,8 @@ public final class WorkstationScreen extends Screen {
     @Override
     public void render(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
         renderBackground(g, mouseX, mouseY, partialTick);
-        g.fill(left - 1, top - 1, left + 311, top + 211, 0xFF080808);
-        g.fill(left, top, left + 310, top + 210, 0xF01B1B1B);
+        g.fill(left - 1, top - 1, left + 311, top + 321, 0xFF080808);
+        g.fill(left, top, left + 310, top + 320, 0xF01B1B1B);
         g.drawCenteredString(font, "Recursive Craft · 工作站管理", width / 2, top + 10, 0xFFFFFF);
         g.drawString(font, "已绑定 " + entries.size() + " / 8（绿色为当前工作站）",
                 left + 10, top + 30, 0xA0A0A0, false);
