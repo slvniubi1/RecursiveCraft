@@ -1052,7 +1052,8 @@ public final class RecursiveCraft {
                     + " recipe=" + (base == null ? "?" : base.station() + "->"
                             + (switched == null ? "?" : switched.station()))
                     + " switched=" + switchedOk + " fallback=" + fallbackOk
-                    + " payload=" + payloadOk + " request=" + requestOk);
+                    + " payload=" + payloadOk + " request=" + requestOk
+                    + " arithmetic=" + arithmeticOk);
         } catch (Throwable t) {
             System.out.println("[RCC] recipe switch selftest failed: " + t);
             t.printStackTrace(System.out);
@@ -1148,8 +1149,10 @@ public final class RecursiveCraft {
                 buf.release();
             }
 
+            boolean arithmeticOk = com.slvniubi1.recursivecraft.plan.RecipeComparison
+                    .arithmeticSelfTest();
             boolean ok = listed && currentOk && sumOk && noManual && different
-                    && bestOk && pinnedOk && payloadOk && requestOk;
+                    && bestOk && pinnedOk && payloadOk && requestOk && arithmeticOk;
             System.out.println("[RCC] recipe compare selftest: " + (ok ? "OK" : "MISMATCH")
                     + " options=" + result.options().size()
                     + " current=" + shortId(result.currentId())
