@@ -30,7 +30,7 @@ public final class CraftBatchStore {
         if (player == null) return out;
 
         ListTag list = player.getPersistentData().getList(KEY, Tag.TAG_COMPOUND);
-        for (int i = 0; i < list.size() && i < CraftBatches.MAX_BATCHES; i++) {
+        for (int i = 0; i < list.size(); i++) {
             CompoundTag entry = list.getCompound(i);
             String name = CraftBatches.normalizeName(entry.getString(NAME));
             if (name == null) continue;
