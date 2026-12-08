@@ -86,11 +86,11 @@ import java.util.Map;
  */
 public final class CraftTreeScreen extends Screen {
 
-    private static final int MAX_WIDTH = 420;
-    private static final int MAX_HEIGHT = 260;
-    private static final int ROW = 20;
-    private static final int HEADER = 32;
-    private static final int FOOTER = 52;
+    private static final int MAX_WIDTH = 520;
+    private static final int MAX_HEIGHT = 330;
+    private static final int ROW = 22;
+    private static final int HEADER = 64;
+    private static final int FOOTER = 58;
     private static final int MAX_INDENT = 8;
     private static final int MIN_COUNT = 1;
     private static final int MAX_COUNT = 99_999;
@@ -234,16 +234,16 @@ public final class CraftTreeScreen extends Screen {
         right -= 18;
         if (ClientTreeHook.canGoBack()) {
             addRenderableWidget(Button.builder(Component.literal("←"), b -> ClientTreeHook.goBack())
-                    .bounds(right, top + 3, 18, 15).build());
+                    .bounds(right, top + 40, 18, 18).build());
         }
         right -= 32;
         filterButton = Button.builder(Component.literal(gapsOnly ? "全部" : "缺口"), b -> toggleFilter())
-                .bounds(right, top + 3, 28, 15).build();
+                .bounds(right, top + 40, 28, 18).build();
         addRenderableWidget(filterButton);
 
         right -= 32;
         copyButton = Button.builder(Component.literal("复制"), b -> copyToClipboard())
-                .bounds(right, top + 3, 28, 15)
+                .bounds(right, top + 40, 28, 18)
                 .tooltip(Tooltip.create(Component.literal("复制缺料清单（Ctrl+C）")))
                 .build();
         addRenderableWidget(copyButton);
@@ -251,7 +251,7 @@ public final class CraftTreeScreen extends Screen {
         if (panelW >= 300) {
             right -= 32;
             searchButton = Button.builder(Component.literal("搜索"), b -> toggleSearch())
-                    .bounds(right, top + 3, 28, 15)
+                    .bounds(right, top + 40, 28, 18)
                     .tooltip(Tooltip.create(Component.literal("按名称过滤树（Ctrl+F）")))
                     .build();
             addRenderableWidget(searchButton);
@@ -260,7 +260,7 @@ public final class CraftTreeScreen extends Screen {
         if (panelW >= 300) {
             right -= 32;
             aggregateButton = Button.builder(Component.literal(stockModeLabel()), b -> toggleAggregate())
-                    .bounds(right, top + 3, 28, 15)
+                    .bounds(right, top + 40, 28, 18)
                     .tooltip(Tooltip.create(Component.literal(
                             "库存来源：单网 / 聚合\n聚合会把附近其它互不相连的 RS 网络并入规划\n"
                                     + "（自动合成仍只走当前网格所在的网络）")))
@@ -271,7 +271,7 @@ public final class CraftTreeScreen extends Screen {
         if (panelW >= 320) {
             right -= 28;
             processButton = Button.builder(Component.literal("工序"), b -> openProcess())
-                    .bounds(right, top + 3, 26, 15)
+                    .bounds(right, top + 40, 26, 18)
                     .tooltip(Tooltip.create(Component.literal(
                             "线性工序清单：按依赖顺序或工作站分组，逐条打勾（P）")))
                     .build();
@@ -281,7 +281,7 @@ public final class CraftTreeScreen extends Screen {
         if (panelW >= 360) {
             right -= 28;
             auditButton = Button.builder(Component.literal("样板"), b -> openAudit())
-                    .bounds(right, top + 3, 26, 15)
+                    .bounds(right, top + 40, 26, 18)
                     .tooltip(Tooltip.create(Component.literal(
                             "样板体检：列出没有 RS 样板的步骤，并给出样板建议（B）")))
                     .build();
@@ -291,7 +291,7 @@ public final class CraftTreeScreen extends Screen {
         if (listMode && panelW >= 400) {
             right -= 46;
             Button batches = Button.builder(Component.literal("批次"), b -> openBatches())
-                    .bounds(right, top + 3, 44, 15)
+                    .bounds(right, top + 40, 44, 18)
                     .tooltip(Tooltip.create(Component.literal(
                             "合成清单批次库：保存 / 加载整份清单（K）")))
                     .build();
@@ -302,12 +302,12 @@ public final class CraftTreeScreen extends Screen {
         right -= 50;
         if (listMode) {
             listButton = Button.builder(Component.literal("清空"), b -> clearList())
-                    .bounds(right, top + 3, 46, 15)
+                    .bounds(right, top + 40, 46, 18)
                     .tooltip(Tooltip.create(Component.literal("清空整份清单")))
                     .build();
         } else {
             listButton = Button.builder(Component.literal("＋清单"), b -> addToList())
-                    .bounds(right, top + 3, 46, 15)
+                    .bounds(right, top + 40, 46, 18)
                     .tooltip(Tooltip.create(Component.literal("把这个目标加进合成清单，和其他目标合并计算")))
                     .build();
         }
@@ -840,13 +840,17 @@ public final class CraftTreeScreen extends Screen {
             setStatus("提交超时：网络可能过大，请稍后重试", 0xFFFF55, 6000);
         }
 
-        graphics.fill(left - 1, top - 1, left + panelW + 1, top + panelH + 1, 0xFF101010);
-        graphics.fill(left, top, left + panelW, top + panelH, 0xF01C1C1C);
+        graphics.fill(left - 2, top - 2, left + panelW + 2, top + panelH + 2, 0xFF050607);
+        graphics.fill(left, top, left + panelW, top + panelH, 0xFF171B21);
+        graphics.fill(left, top, left + panelW, top + HEADER, 0xFF222A33);
+        graphics.fill(left, top, left + panelW, top + 2, 0xFF78DC77);
+        graphics.fill(left + 1, top + HEADER, left + panelW - 1, top + HEADER + 1, 0xFF3C4A58);
+        graphics.fill(left, top + panelH - FOOTER, left + panelW, top + panelH, 0xFF1B2027);
 
         int reserve = headerReserve();
         String title = titleText();
         graphics.drawString(font, font.plainSubstrByWidth(title, panelW - reserve),
-                left + 10, top + 7, 0xFFFFFF, false);
+                left + 10, top + 8, 0xFFFFFFFF, true);
 
         if (searchOpen && searchBox != null) {
             subtitleHovered = false;
@@ -854,14 +858,14 @@ public final class CraftTreeScreen extends Screen {
                 String hits = searchMatches + " 项";
                 int hitsX = left + panelW - 10 - font.width(hits);
                 graphics.drawString(font, hits, hitsX, top + 21,
-                        searchMatches > 0 ? 0xFFFF55 : 0xFF5555, false);
+                        searchMatches > 0 ? 0xFFFF55 : 0xFF5555, true);
             }
         } else {
             String subtitle = subtitleText();
             String shownSubtitle = font.plainSubstrByWidth(subtitle, panelW - 20);
-            graphics.drawString(font, shownSubtitle, left + 10, top + 20, 0x9E9E9E, false);
+            graphics.drawString(font, shownSubtitle, left + 10, top + 22, 0xFFB8C2CC, true);
             subtitleHovered = mouseX >= left + 10 && mouseX <= left + 10 + font.width(shownSubtitle)
-                    && mouseY >= top + 19 && mouseY <= top + 31;
+                    && mouseY >= top + 21 && mouseY <= top + 33;
         }
 
         hoveredEntry = null;
@@ -902,15 +906,9 @@ public final class CraftTreeScreen extends Screen {
         return sb.toString();
     }
 
-    /** 标题右侧按钮占用的宽度，标题文本要按它截断。 */
+    /** 标题独占第一行；工具栏移到第二行后不再挤占标题宽度。 */
     private int headerReserve() {
-        int used = 8 + 18 + 32 + 32;
-        if (panelW >= 300) used += 32 + 32; // 搜索 + 聚合
-        if (panelW >= 320) used += 28;      // 工序
-        if (panelW >= 360) used += 28;      // 样板体检
-        if (panelW >= 340) used += 50;      // ＋清单 / 清空
-        if (listMode && panelW >= 400) used += 46; // 批次
-        return used + 14;
+        return 16;
     }
 
     private void renderList(GuiGraphics graphics, int mouseX, int mouseY) {
@@ -919,7 +917,7 @@ public final class CraftTreeScreen extends Screen {
             String empty = listMode
                     ? "清单是空的：在任意合成树里点「＋清单」"
                     : (gapsOnly ? "所有材料都已凑齐" : "没有可展开的配方");
-            graphics.drawString(font, empty, left + 14, listTop + 8, 0x9E9E9E, false);
+            graphics.drawString(font, empty, left + 14, listTop + 8, 0xFFB8C2CC, true);
             return;
         }
 
@@ -928,6 +926,9 @@ public final class CraftTreeScreen extends Screen {
         int y = listTop + 2 - scroll;
         for (int i = 0; i < visible.size(); i++) {
             if (y + ROW > listTop && y < listBottom) {
+                if ((i & 1) == 1) {
+                    graphics.fill(left + 4, y, left + panelW - 4, y + ROW, 0x14FFFFFF);
+                }
                 int targetIndex = i < visibleRoots.size() ? visibleRoots.get(i) : -1;
                 drawRow(graphics, visible.get(i), y, mouseX, mouseY, targetIndex, i);
             }
@@ -941,8 +942,8 @@ public final class CraftTreeScreen extends Screen {
     private void drawRow(GuiGraphics graphics, CraftTreePayload.Entry entry, int y,
                          int mouseX, int mouseY, int targetIndex, int visibleIndex) {
         int maxIndent = panelW >= 360 ? MAX_INDENT : 5;
-        int x = left + 10 + Math.min(entry.depth(), maxIndent) * 10;
-        int textY = y + 4;
+        int x = left + 12 + Math.min(entry.depth(), maxIndent) * 10;
+        int textY = y + 7;
 
         boolean hovered = mouseX >= left + 4 && mouseX <= left + panelW - 4
                 && mouseY >= y && mouseY < y + ROW;
@@ -952,7 +953,7 @@ public final class CraftTreeScreen extends Screen {
             graphics.fill(left + 4, y, left + panelW - 4, y + ROW, 0x28FFFFFF);
         }
 
-        graphics.renderItem(entry.stack(), x, y + 1);
+        graphics.renderItem(entry.stack(), x, y + 3);
 
         boolean removable = listMode && targetIndex >= 0;
         int removeW = removable ? 14 : 0;
@@ -1006,7 +1007,7 @@ public final class CraftTreeScreen extends Screen {
         String shownName = font.plainSubstrByWidth(name, nameRoom);
         drawHighlighted(graphics, shownName, x + 20, textY, color);
         int countX = x + 20 + font.width(shownName) + 6;
-        graphics.drawString(font, countText, countX, textY, 0xFFFFFF, false);
+        graphics.drawString(font, countText, countX, textY, 0xFFFFFF, true);
 
         if (!entry.station().isEmpty()) {
             String station = entry.station() + " " + entry.crafts() + " 次";
@@ -1014,24 +1015,24 @@ public final class CraftTreeScreen extends Screen {
             int room = contentRight - 6 - stationX;
             if (room > 12) {
                 graphics.drawString(font, font.plainSubstrByWidth(station, room),
-                        stationX, textY, 0x55FFFF, false);
+                        stationX, textY, 0x55FFFF, true);
             }
         }
 
         if (!recipeText.isEmpty()) {
             boolean onRecipe = hovered && mouseX >= recipeX && mouseX <= recipeX + recipeW;
             graphics.drawString(font, recipeText, recipeX, textY,
-                    onRecipe ? 0xFFFF55 : 0xFFAA00, false);
+                    onRecipe ? 0xFFFF55 : 0xFFAA00, true);
         }
 
         if (!badge.isEmpty()) {
-            graphics.drawString(font, badge, badgeX, textY, badgeColor, false);
+            graphics.drawString(font, badge, badgeX, textY, badgeColor, true);
         }
 
         if (removable) {
             boolean onRemove = hovered && mouseX >= left + panelW - 20;
             graphics.drawString(font, "×", left + panelW - 13, textY,
-                    onRemove ? 0xFF5555 : 0x886666, false);
+                    onRemove ? 0xFF5555 : 0x886666, true);
         }
 
         if (hovered) {
@@ -1047,12 +1048,12 @@ public final class CraftTreeScreen extends Screen {
     private void drawHighlighted(GuiGraphics graphics, String text, int x, int y, int color) {
         String query = searchText == null ? "" : searchText.trim().toLowerCase(Locale.ROOT);
         if (query.isEmpty() || text.isEmpty()) {
-            graphics.drawString(font, text, x, y, color, false);
+            graphics.drawString(font, text, x, y, color, true);
             return;
         }
         int hit = text.toLowerCase(Locale.ROOT).indexOf(query);
         if (hit < 0) {
-            graphics.drawString(font, text, x, y, color, false);
+            graphics.drawString(font, text, x, y, color, true);
             return;
         }
         int end = Math.min(text.length(), hit + query.length());
@@ -1061,15 +1062,15 @@ public final class CraftTreeScreen extends Screen {
         String after = text.substring(end);
         int cursor = x;
         if (!before.isEmpty()) {
-            graphics.drawString(font, before, cursor, y, color, false);
+            graphics.drawString(font, before, cursor, y, color, true);
             cursor += font.width(before);
         }
         if (!middle.isEmpty()) {
-            graphics.drawString(font, middle, cursor, y, 0xFFFF55, false);
+            graphics.drawString(font, middle, cursor, y, 0xFFFF55, true);
             cursor += font.width(middle);
         }
         if (!after.isEmpty()) {
-            graphics.drawString(font, after, cursor, y, color, false);
+            graphics.drawString(font, after, cursor, y, color, true);
         }
     }
 
@@ -1462,3 +1463,6 @@ public final class CraftTreeScreen extends Screen {
         return false;
     }
 }
+
+
+

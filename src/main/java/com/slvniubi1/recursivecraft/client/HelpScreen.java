@@ -12,7 +12,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * 内置帮助与快捷键总览（0.29）。
+ * 内置帮助与快捷键总览（0.30）。
  *
  * <p>功能多了之后快捷键散落在各个界面里，玩家记不住。这里按界面分类列出所有按钮与
  * 快捷键，任何界面按 {@code H} 都能打开，{@code Esc} 回到原处。</p>
@@ -107,7 +107,7 @@ public final class HelpScreen extends Screen {
     private static String version() {
         return ModList.get().getModContainerById(RecursiveCraft.MOD_ID)
                 .map(container -> container.getModInfo().getVersion().toString())
-                .orElse("0.29.0");
+                .orElse("0.30.0");
     }
 
     @Override
