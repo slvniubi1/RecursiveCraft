@@ -1052,8 +1052,7 @@ public final class RecursiveCraft {
                     + " recipe=" + (base == null ? "?" : base.station() + "->"
                             + (switched == null ? "?" : switched.station()))
                     + " switched=" + switchedOk + " fallback=" + fallbackOk
-                    + " payload=" + payloadOk + " request=" + requestOk
-                    + " arithmetic=" + arithmeticOk);
+                    + " payload=" + payloadOk + " request=" + requestOk);
         } catch (Throwable t) {
             System.out.println("[RCC] recipe switch selftest failed: " + t);
             t.printStackTrace(System.out);
@@ -1163,7 +1162,8 @@ public final class RecursiveCraft {
                     + " units=" + min + ".." + max
                     + " listed=" + listed + " sum=" + sumOk + " diff=" + different
                     + " bestIsMin=" + bestOk + " pinned=" + pinnedOk
-                    + " payload=" + payloadOk + " request=" + requestOk);
+                    + " payload=" + payloadOk + " request=" + requestOk
+                    + " arithmetic=" + arithmeticOk);
         } catch (Throwable t) {
             System.out.println("[RCC] recipe compare selftest failed: " + t);
             t.printStackTrace(System.out);
