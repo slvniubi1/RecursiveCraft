@@ -18,6 +18,7 @@ import com.refinedmods.refinedstorage.api.resource.ResourceKey;
 import com.refinedmods.refinedstorage.api.storage.Actor;
 import com.refinedmods.refinedstorage.common.api.grid.Grid;
 import com.refinedmods.refinedstorage.common.api.storage.PlayerActor;
+import com.refinedmods.refinedstorage.common.api.support.network.item.NetworkItemContext;
 import com.refinedmods.refinedstorage.common.api.support.resource.PlatformResourceKey;
 import com.refinedmods.refinedstorage.common.grid.AbstractGridContainerMenu;
 import com.refinedmods.refinedstorage.common.support.resource.ItemResource;
@@ -27,7 +28,6 @@ import com.slvniubi1.recursivecraft.autocraft.AutocraftTask;
 import com.slvniubi1.recursivecraft.plan.BoundWorkstationStore;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.Registries;
-import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
@@ -35,6 +35,7 @@ import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.entity.BlockEntity;
 
 import java.lang.reflect.Field;
 import java.util.ArrayList;
@@ -77,7 +78,7 @@ public final class RefinedStorageAutocrafting {
         BoundWorkstationStore.Station station = BoundWorkstationStore.selected(player);
         if (station == null || player == null || player.getServer() == null) return null;
         ServerLevel level = player.getServer().getLevel(
-                ResourceKey.create(Registries.DIMENSION, station.dimension()));
+                net.minecraft.resources.ResourceKey.create(Registries.DIMENSION, station.dimension()));
         return level == null ? null : RsNetworks.at(level, station.pos());
     }
 
@@ -168,6 +169,35 @@ public final class RefinedStorageAutocrafting {
             }
         }
         return out;
+    }
+
+    /**
+     * 从当前打开的 RS 网格菜单解析实际网络。无线终端不在玩家附近，
+     * 必须从菜单持有的 NetworkItemContext 解析，不能按玩家坐标扫描。
+     */
+    private static Network currentGridNetwork(ServerPlayer player) {
+        if (player == null || !(player.containerMenu instanceof AbstractGridContainerMenu menu)) {
+            return null;
+        }
+        try {
+            Field field = AbstractGridContainerMenu.class.getDeclaredField("grid");
+            field.setAccessible(true);
+            Object grid = field.get(menu);
+            if (grid instanceof BlockEntity blockEntity) {
+                return RsNetworks.at(player.serverLevel(), blockEntity.getBlockPos());
+            }
+            if (grid != null) {
+                Field contextField = grid.getClass().getDeclaredField("context");
+                contextField.setAccessible(true);
+                Object context = contextField.get(grid);
+                if (context instanceof NetworkItemContext networkContext) {
+                    return networkContext.resolveNetwork().orElse(null);
+                }
+            }
+        } catch (Throwable ignored) {
+            // 网格关闭、字段变化或便携网格：按坐标回退
+        }
+        return null;
     }
 
     /**
@@ -458,7 +488,10 @@ public final class RefinedStorageAutocrafting {
         java.util.Map<Item, List<ItemStack>> out = new java.util.HashMap<>();
         Network network = BoundWorkstationStore.selected(player) != null
                 ? selectedNetwork(player)
-                : RsNetworks.find(player.serverLevel(), player.blockPosition());
+                : currentGridNetwork(player);
+        if (network == null && BoundWorkstationStore.selected(player) == null) {
+            network = RsNetworks.find(player.serverLevel(), player.blockPosition());
+        }
         if (network == null) return out;
         AutocraftingNetworkComponent component =
                 network.getComponent(AutocraftingNetworkComponent.class);
