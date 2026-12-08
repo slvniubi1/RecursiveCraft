@@ -63,7 +63,7 @@ public final class WorkstationScreen extends Screen {
                 PacketDistributor.sendToServer(new WorkstationActionPayload("list", "")))
                 .bounds(left + 8, top + 292, 70, 20).build());
         addRenderableWidget(Button.builder(Component.literal("关闭"), b -> onClose())
-                .bounds(left + 232, top + 184, 70, 20).build());
+                .bounds(left + 232, top + 292, 70, 20).build());
     }
 
     @Override
