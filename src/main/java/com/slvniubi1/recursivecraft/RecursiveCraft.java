@@ -37,6 +37,8 @@ public final class RecursiveCraft {
     /** 仅用于无头环境自检：-Drecursivecraft.selftest=true */
     private void onServerStarted(ServerStartedEvent event) {
         var level = event.getServer().overworld();
+        boolean arithmeticOk = CraftPlanner.arithmeticSelfTest();
+        System.out.println("[RCC] planner arithmetic selftest: " + (arithmeticOk ? "OK" : "MISMATCH"));
         String[] samples = {
                 "minecraft:crafting_table",
                 "minecraft:diamond_pickaxe",
