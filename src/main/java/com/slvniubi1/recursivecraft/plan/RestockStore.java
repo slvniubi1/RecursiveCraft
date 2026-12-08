@@ -67,6 +67,7 @@ public final class RestockStore {
             for (RestockList.Entry entry : entries) {
                 if (entry == null || entry.stack() == null || entry.stack().isEmpty()) continue;
                 int needed = Math.max(1, Math.min(RestockList.MAX_COUNT, entry.needed()));
+                String hint = entry.hint() == null ? "" : entry.hint();
                 int existingIndex = -1;
                 for (int i = 0; i < normalized.size(); i++) {
                     if (normalized.get(i).stack().getItem() == entry.stack().getItem()) {
@@ -78,12 +79,12 @@ public final class RestockStore {
                     RestockList.Entry existing = normalized.get(existingIndex);
                     normalized.set(existingIndex, new RestockList.Entry(existing.stack(),
                             Math.max(existing.needed(), needed), existing.done() && entry.done(),
-                            existing.hint().isEmpty() ? entry.hint() : existing.hint()));
+                            existing.hint().isEmpty() ? hint : existing.hint()));
                 } else if (normalized.size() < RestockList.MAX_ITEMS) {
                     ItemStack icon = entry.stack().copy();
                     icon.setCount(1);
                     normalized.add(new RestockList.Entry(icon, needed, entry.done(),
-                            entry.hint() == null ? "" : entry.hint()));
+                            hint));
                 }
             }
         }
