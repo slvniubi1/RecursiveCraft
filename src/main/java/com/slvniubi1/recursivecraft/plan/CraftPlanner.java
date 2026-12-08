@@ -370,8 +370,9 @@ public final class CraftPlanner {
         graph.put(a, List.of(b));
         graph.put(b, List.of(d));
         graph.put(d, List.of(a));
-        return hasDependencyPath(a, a, graph)
-                && hasDependencyPath(b, a, graph)
+        // 验证从环中任意节点都能沿依赖边回到起点，并确保无环图不会误判。
+        return hasDependencyPath(d, a, graph)
+                && hasDependencyPath(a, d, graph)
                 && !hasDependencyPath(a, d, Map.of(a, List.of(b)));
     }
 
@@ -755,13 +756,16 @@ public final class CraftPlanner {
         for (Map.Entry<Item, Long> e : demand.entrySet()) {
             Item item = e.getKey();
             long total = e.getValue();
+            // 循环节点不是可采集/可准备的基础材料，不能混入材料清单；
+            // 它已在配方树中以 CYCLE 明确展示，并由 plan.error 汇报。
+            if (cyclicItems.contains(item)) continue;
             // 基础材料（没有可用配方）的总需求；中间产物的需求不算进来
             if (usedStep.get(item) == null && total > 0) {
                 plan.baseDemand.merge(item, total, CraftPlanner::saturatingAdd);
             }
-            long stock = Math.min(countStock(item), total);
+            long available = Math.min(countStock(item), total);
             long made = produced.getOrDefault(item, 0L);
-            long gap = remainingGap(total, stock, made);
+            long gap = remainingGap(total, available, made);
             if (gap > 0) {
                 plan.baseNeeded.merge(item, gap, CraftPlanner::saturatingAdd);
             }
