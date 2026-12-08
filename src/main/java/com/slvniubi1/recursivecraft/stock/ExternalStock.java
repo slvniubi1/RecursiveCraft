@@ -2,6 +2,7 @@ package com.slvniubi1.recursivecraft.stock;
 
 import net.minecraft.world.item.Item;
 
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -49,16 +50,25 @@ public interface ExternalStock {
 
     /** 测试 / 命令输出用的简单实现。 */
     static ExternalStock of(String label, Map<Item, Long> contents) {
-        Map<Item, Long> copy = new LinkedHashMap<>(contents);
+        Map<Item, Long> copy = new LinkedHashMap<>();
+        if (contents != null) {
+            contents.forEach((item, amount) -> {
+                if (item != null && amount != null && amount > 0) {
+                    copy.put(item, amount);
+                }
+            });
+        }
+        Map<Item, Long> snapshot = Collections.unmodifiableMap(copy);
+        String safeLabel = label == null || label.isBlank() ? "外部库存" : label;
         return new ExternalStock() {
             @Override
             public String label() {
-                return label;
+                return safeLabel;
             }
 
             @Override
             public Map<Item, Long> contents() {
-                return copy;
+                return snapshot;
             }
         };
     }
