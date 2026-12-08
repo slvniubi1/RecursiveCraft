@@ -69,7 +69,7 @@ public final class RecursiveCraft {
         if (base.length() > 19) base = base.substring(0, 19).trim();
         String name = base;
         int suffix = 2;
-        while (stations.stream().anyMatch(s -> s.name().equalsIgnoreCase(name))) {
+        while (containsStationName(stations, name)) {
             String tail = " " + suffix++;
             int limit = Math.max(1, 24 - tail.length());
             name = base.substring(0, Math.min(base.length(), limit)) + tail;
@@ -90,6 +90,15 @@ public final class RecursiveCraft {
             player.displayClientMessage(net.minecraft.network.chat.Component.literal(
                     "已绑定工作站：" + name), true);
         }
+    }
+
+    private static boolean containsStationName(
+            java.util.List<com.slvniubi1.recursivecraft.plan.BoundWorkstationStore.Station> stations,
+            String name) {
+        for (var station : stations) {
+            if (station.name().equalsIgnoreCase(name)) return true;
+        }
+        return false;
     }
 
     /** 仅用于无头环境自检：-Drecursivecraft.selftest=true */
