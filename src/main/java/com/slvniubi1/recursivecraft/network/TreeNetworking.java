@@ -3,6 +3,9 @@ package com.slvniubi1.recursivecraft.network;
 import net.minecraft.server.level.ServerPlayer;
 import net.neoforged.neoforge.network.PacketDistributor;
 import com.slvniubi1.recursivecraft.plan.BoundWorkstationStore;
+import com.slvniubi1.recursivecraft.autocraft.AutocraftGateway;
+import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.world.phys.HitResult;
 import java.util.List;
 import net.neoforged.neoforge.network.event.RegisterPayloadHandlersEvent;
 import net.neoforged.neoforge.network.registration.PayloadRegistrar;
@@ -32,6 +35,15 @@ public final class TreeNetworking {
                     switch (payload.action()) {
                         case "use" -> BoundWorkstationStore.select(player, payload.name());
                         case "remove" -> BoundWorkstationStore.remove(player, payload.name());
+                        case "bind" -> {
+                            HitResult hit = player.pick(8.0D, 0.0F, false);
+                            if (hit instanceof BlockHitResult blockHit
+                                    && hit.getType() == HitResult.Type.BLOCK
+                                    && AutocraftGateway.hasNetworkAt(player, blockHit.getBlockPos())) {
+                                BoundWorkstationStore.bind(player, payload.name(),
+                                        player.serverLevel().dimension().location(), blockHit.getBlockPos());
+                            }
+                        }
                         default -> { }
                     }
                     List<WorkstationListPayload.Entry> entries = BoundWorkstationStore.get(player).stream()
