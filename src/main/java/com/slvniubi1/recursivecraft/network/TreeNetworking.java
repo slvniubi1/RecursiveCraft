@@ -1,6 +1,8 @@
 package com.slvniubi1.recursivecraft.network;
 
 import net.minecraft.server.level.ServerPlayer;
+import net.neoforged.neoforge.network.PacketDistributor;
+import com.slvniubi1.recursivecraft.plan.BoundWorkstationStore;
 import net.neoforged.neoforge.network.event.RegisterPayloadHandlersEvent;
 import net.neoforged.neoforge.network.registration.PayloadRegistrar;
 
@@ -21,7 +23,24 @@ public final class TreeNetworking {
     public static void register(RegisterPayloadHandlersEvent event) {
         // 通道版本 18：0.28 新增合成清单批次库的保存 / 加载 / 删除与列表
         // （0.24 为 17；0.25 / 0.26 / 0.27 纯客户端改动沿用 17）
-        PayloadRegistrar registrar = event.registrar("18");
+        PayloadRegistrar registrar = event.registrar("19");
+
+        registrar.playToServer(WorkstationActionPayload.TYPE, WorkstationActionPayload.CODEC,
+                (payload, context) -> context.enqueueWork(() -> {
+                    if (!(context.player() instanceof ServerPlayer player)) return;
+                    switch (payload.action()) {
+                        case "use" -> BoundWorkstationStore.select(player, payload.name());
+                        case "remove" -> BoundWorkstationStore.remove(player, payload.name());
+                        default -> { }
+                    }
+                    List<WorkstationListPayload.Entry> entries = BoundWorkstationStore.get(player).stream()
+                            .map(s -> new WorkstationListPayload.Entry(s.name(), s.dimension().toString(),
+                                    s.pos().getX(), s.pos().getY(), s.pos().getZ()))
+                            .toList();
+                    BoundWorkstationStore.Station selected = BoundWorkstationStore.selected(player);
+                    PacketDistributor.sendToPlayer(player, new WorkstationListPayload(entries,
+                            selected == null ? "" : selected.name()));
+                }));
 
         registrar.playToServer(RequestCraftTreePayload.TYPE, RequestCraftTreePayload.CODEC,
                 (payload, context) -> context.enqueueWork(() -> {
@@ -108,6 +127,9 @@ public final class TreeNetworking {
                         TreeService.submit(player, payload.target(), payload.count());
                     }
                 }));
+
+        registrar.playToClient(WorkstationListPayload.TYPE, WorkstationListPayload.CODEC,
+                (payload, context) -> context.enqueueWork(() -> ClientBridge.workstations(payload)));
 
         registrar.playToClient(CraftTreePayload.TYPE, CraftTreePayload.CODEC,
                 (payload, context) -> context.enqueueWork(() -> ClientBridge.open(payload)));
