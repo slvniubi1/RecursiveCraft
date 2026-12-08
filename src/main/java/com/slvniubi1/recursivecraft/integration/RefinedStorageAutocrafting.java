@@ -456,7 +456,9 @@ public final class RefinedStorageAutocrafting {
     public static java.util.Map<Item, List<ItemStack>> patternInputs(ServerPlayer player,
                                                                      Collection<Item> items) {
         java.util.Map<Item, List<ItemStack>> out = new java.util.HashMap<>();
-        Network network = RsNetworks.find(player.serverLevel(), player.blockPosition());
+        Network network = BoundWorkstationStore.selected(player) != null
+                ? selectedNetwork(player)
+                : RsNetworks.find(player.serverLevel(), player.blockPosition());
         if (network == null) return out;
         AutocraftingNetworkComponent component =
                 network.getComponent(AutocraftingNetworkComponent.class);
@@ -491,7 +493,9 @@ public final class RefinedStorageAutocrafting {
 
     /** 列出网络里正在进行的任务；附近没有网络时返回空列表。 */
     public static List<AutocraftTask> tasks(ServerPlayer player) {
-        Network network = RsNetworks.find(player.serverLevel(), player.blockPosition());
+        Network network = BoundWorkstationStore.selected(player) != null
+                ? selectedNetwork(player)
+                : RsNetworks.find(player.serverLevel(), player.blockPosition());
         if (network == null) return List.of();
         AutocraftingNetworkComponent component =
                 network.getComponent(AutocraftingNetworkComponent.class);
@@ -510,7 +514,9 @@ public final class RefinedStorageAutocrafting {
 
     /** 取消网络里全部自动合成任务，返回取消数量。 */
     public static int cancelAll(ServerPlayer player) {
-        Network network = RsNetworks.find(player.serverLevel(), player.blockPosition());
+        Network network = BoundWorkstationStore.selected(player) != null
+                ? selectedNetwork(player)
+                : RsNetworks.find(player.serverLevel(), player.blockPosition());
         if (network == null) return 0;
         AutocraftingNetworkComponent component =
                 network.getComponent(AutocraftingNetworkComponent.class);
