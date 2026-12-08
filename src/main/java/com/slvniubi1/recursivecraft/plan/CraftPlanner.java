@@ -605,6 +605,11 @@ public final class CraftPlanner {
     // ------------------------------------------------------------------
 
     private void render(Item item, int depth, Set<Item> path, Set<Item> rendered) {
+        // 达到展示上限后立即停止遍历，避免只截断输出却仍递归处理整棵大配方树。
+        if (plan.lines.size() >= MAX_LINES) {
+            plan.truncated = true;
+            return;
+        }
         long total = demand.getOrDefault(item, 0L);
         long stock = countStock(item);
         long made = produced.getOrDefault(item, 0L);
@@ -677,6 +682,10 @@ public final class CraftPlanner {
             // 只渲染一次，否则下面会有三行「已在上方展开」的噪音
             Set<Item> seenInputs = new HashSet<>();
             for (Item input : expandInputs.getOrDefault(item, List.of())) {
+                if (plan.lines.size() >= MAX_LINES) {
+                    plan.truncated = true;
+                    break;
+                }
                 if (!seenInputs.add(input)) continue;
                 render(input, depth + 1, path, rendered);
             }
