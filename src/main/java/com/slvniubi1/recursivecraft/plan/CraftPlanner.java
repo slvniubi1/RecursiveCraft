@@ -262,6 +262,7 @@ public final class CraftPlanner {
     }
 
     public Plan run(ItemStack target, long count) {
+        if (target == null || target.isEmpty()) return run(List.of());
         return run(List.of(withCount(target, count)));
     }
 
@@ -273,6 +274,7 @@ public final class CraftPlanner {
      * 是合并后的真实值。</p>
      */
     public Plan run(List<ItemStack> targets) {
+        if (targets == null || targets.isEmpty()) return reset().plan;
         for (ItemStack target : targets) {
             if (target == null || target.isEmpty()) continue;
             Item item = target.getItem();
@@ -280,7 +282,8 @@ public final class CraftPlanner {
             demand.merge(item, amount, CraftPlanner::saturatingAdd);
             plan.roots.add(withCount(target, amount));
         }
-        if (plan.roots.isEmpty()) return plan;
+        // 输入列表可能只包含 null / 空物品；不能把上一次规划结果当成本次结果返回。
+        if (plan.roots.isEmpty()) return reset().plan;
 
         boolean changed = true;
         int rounds = 0;
