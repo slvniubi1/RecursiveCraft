@@ -148,7 +148,7 @@ public final class RefinedStorageStock implements ExternalStock {
             Map<Item, Long> items = new HashMap<>();
             for (ResourceAmount amount : menu.getRepository().copyBackingList().copyState()) {
                 if (amount.resource() instanceof ItemResource resource && amount.amount() > 0) {
-                    items.merge(resource.item(), amount.amount(), Long::sum);
+                    items.merge(resource.item(), amount.amount(), RefinedStorageStock::saturatingAdd);
                 }
             }
             return new RefinedStorageStock(items, "RS 网格");
@@ -250,9 +250,15 @@ public final class RefinedStorageStock implements ExternalStock {
         return new RefinedStorageStock(items, label);
     }
 
+    private static long saturatingAdd(long a, long b) {
+        if (b > 0 && a > Long.MAX_VALUE - b) return Long.MAX_VALUE;
+        if (b < 0 && a < Long.MIN_VALUE - b) return Long.MIN_VALUE;
+        return a + b;
+    }
+
     private static long sum(Map<Item, Long> contents) {
         long sum = 0;
-        for (long value : contents.values()) sum += value;
+        for (long value : contents.values()) sum = saturatingAdd(sum, value);
         return sum;
     }
 
@@ -330,11 +336,11 @@ public final class RefinedStorageStock implements ExternalStock {
             long networkTotal = 0;
             for (ResourceAmount resourceAmount : storage.getAll()) {
                 if (resourceAmount.resource() instanceof ItemResource && resourceAmount.amount() > 0) {
-                    networkTotal += resourceAmount.amount();
+                    networkTotal = saturatingAdd(networkTotal, resourceAmount.amount());
                 }
             }
             if (networkTotal > 0) active++;
-            sum += networkTotal;
+            sum = saturatingAdd(sum, networkTotal);
         }
 
         boolean sourcesOk = active >= 2 && merged.sources().size() == active;
