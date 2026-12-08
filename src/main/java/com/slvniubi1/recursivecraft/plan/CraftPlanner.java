@@ -146,6 +146,8 @@ public final class CraftPlanner {
     private final Map<Item, RecipeStep> usedStep = new HashMap<>();
     /** 每种物品展开时选定的原料（顺序与配方 ingredient 一致） */
     private final Map<Item, List<Item>> expandInputs = new HashMap<>();
+    /** 被选中配方链检测为循环的物品；渲染时明确标记而不是误报为基础材料。 */
+    private final Set<Item> cyclicItems = new HashSet<>();
 
     /** 玩家手动指定的配方：物品 -> 配方 id（0.11） */
     private final Map<Item, String> forcedRecipes = new HashMap<>();
@@ -244,6 +246,7 @@ public final class CraftPlanner {
         produced.clear();
         usedStep.clear();
         expandInputs.clear();
+        cyclicItems.clear();
         forcedRecipes.clear();
         String label = plan.stockLabel;
         int kinds = plan.stockKinds;
@@ -296,20 +299,37 @@ public final class CraftPlanner {
 
                 int per = step.perCraft();
                 long crafts = ceilDivPositive(gap, per);
-                produced.merge(item, saturatingMultiply(crafts, per), CraftPlanner::saturatingAdd);
-                usedStep.put(item, step);
 
                 List<Item> inputs = new ArrayList<>();
                 for (Ingredient ing : step.inputs()) {
                     if (ing.isEmpty()) continue;
                     ItemStack[] options = ing.getItems();
                     if (options.length == 0) continue;
-                    Item chosen = chooseOption(options);
-                    inputs.add(chosen);
-                    demand.merge(chosen, crafts, CraftPlanner::saturatingAdd);
+                    inputs.add(chooseOption(options));
+                }
+
+                // 在增加需求之前检查依赖路径。这样三段及更长的循环也会被截断，
+                // 不会靠 MAX_ROUNDS 被动停止并制造不断增长的虚假材料需求。
+                boolean cycle = false;
+                for (Item input : inputs) {
+                    if (input == item || hasDependencyPath(input, item, expandInputs)) {
+                        cycle = true;
+                        break;
+                    }
+                }
+                if (cycle) {
+                    cyclicItems.add(item);
+                    plan.error = "检测到循环配方，已停止相关分支展开";
+                    continue;
+                }
+
+                produced.merge(item, saturatingMultiply(crafts, per), CraftPlanner::saturatingAdd);
+                usedStep.put(item, step);
+                expandInputs.put(item, inputs);
+                for (Item input : inputs) {
+                    demand.merge(input, crafts, CraftPlanner::saturatingAdd);
                     changed = true;
                 }
-                expandInputs.put(item, inputs);
             }
         }
 
@@ -324,6 +344,35 @@ public final class CraftPlanner {
         }
         summarize();
         return plan;
+    }
+
+    /** 在已接受的配方依赖图中判断 start 是否能到达 target；迭代实现避免深链递归。 */
+    private static boolean hasDependencyPath(Item start, Item target,
+                                              Map<Item, List<Item>> graph) {
+        Set<Item> visited = new HashSet<>();
+        List<Item> pending = new ArrayList<>();
+        pending.add(start);
+        while (!pending.isEmpty()) {
+            Item current = pending.remove(pending.size() - 1);
+            if (current == target) return true;
+            if (!visited.add(current)) continue;
+            pending.addAll(graph.getOrDefault(current, List.of()));
+        }
+        return false;
+    }
+
+    /** CI 启动自检：验证长度为三的依赖环也能被识别。 */
+    public static boolean cycleDetectionSelfTest() {
+        Item a = net.minecraft.world.item.Items.STICK;
+        Item b = net.minecraft.world.item.Items.PAPER;
+        Item d = net.minecraft.world.item.Items.BOOK;
+        Map<Item, List<Item>> graph = new HashMap<>();
+        graph.put(a, List.of(b));
+        graph.put(b, List.of(d));
+        graph.put(d, List.of(a));
+        return hasDependencyPath(a, a, graph)
+                && hasDependencyPath(b, a, graph)
+                && !hasDependencyPath(a, d, Map.of(a, List.of(b)));
     }
 
     private static ItemStack withCount(ItemStack stack, long count) {
@@ -612,6 +661,14 @@ public final class CraftPlanner {
         }
         long total = demand.getOrDefault(item, 0L);
         long stock = countStock(item);
+        if (cyclicItems.contains(item)) {
+            addLine(depth, Kind.CYCLE, name(item).append(
+                            Component.literal(" × " + total).withStyle(ChatFormatting.WHITE))
+                            .append(Component.literal("  ← 循环配方，停止展开")
+                                    .withStyle(ChatFormatting.RED)),
+                    new ItemStack(item), total, stock, "", 0, "", List.of());
+            return;
+        }
         long made = produced.getOrDefault(item, 0L);
 
         if (path.contains(item)) {
