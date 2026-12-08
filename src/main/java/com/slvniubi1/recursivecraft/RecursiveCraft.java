@@ -27,6 +27,7 @@ public final class RecursiveCraft {
         modBus.addListener(com.slvniubi1.recursivecraft.network.TreeNetworking::register);
         NeoForge.EVENT_BUS.addListener(this::onRegisterCommands);
         NeoForge.EVENT_BUS.addListener(this::onPlayerLoggedOut);
+        NeoForge.EVENT_BUS.addListener(this::onBindWorkstationBySneakUse);
         if (Boolean.getBoolean("recursivecraft.selftest")) {
             NeoForge.EVENT_BUS.addListener(this::onServerStarted);
         }
@@ -39,6 +40,55 @@ public final class RecursiveCraft {
     private void onPlayerLoggedOut(PlayerEvent.PlayerLoggedOutEvent event) {
         if (event.getEntity() instanceof net.minecraft.server.level.ServerPlayer player) {
             com.slvniubi1.recursivecraft.network.TreeService.clearBatchPreview(player);
+        }
+    }
+
+    /**
+     * 潜行右键方块即可快速绑定工作站。
+     * 只记录带方块实体的机器，避免把普通装饰方块误加入工作站列表。
+     * 不取消原交互，让机器自身仍可正常打开 GUI。
+     */
+    private void onBindWorkstationBySneakUse(
+            net.neoforged.neoforge.event.entity.player.PlayerInteractEvent.RightClickBlock event) {
+        if (event.getLevel().isClientSide() || !event.getEntity().isCrouching()) return;
+        if (!(event.getEntity() instanceof net.minecraft.server.level.ServerPlayer player)) return;
+
+        var pos = event.getPos();
+        var level = event.getLevel();
+        if (level.getBlockEntity(pos) == null) return;
+
+        var dimension = level.dimension().location();
+        var stations = com.slvniubi1.recursivecraft.plan.BoundWorkstationStore.get(player);
+        for (var station : stations) {
+            if (station.dimension().equals(dimension) && station.pos().equals(pos)) return;
+        }
+        if (stations.size() >= com.slvniubi1.recursivecraft.plan.BoundWorkstationStore.MAX_STATIONS) return;
+
+        String base = level.getBlockState(pos).getBlock().getName().getString().trim();
+        if (base.isEmpty()) base = "工作站";
+        if (base.length() > 19) base = base.substring(0, 19).trim();
+        String name = base;
+        int suffix = 2;
+        while (stations.stream().anyMatch(s -> s.name().equalsIgnoreCase(name))) {
+            String tail = " " + suffix++;
+            int limit = Math.max(1, 24 - tail.length());
+            name = base.substring(0, Math.min(base.length(), limit)) + tail;
+        }
+
+        boolean bound = com.slvniubi1.recursivecraft.plan.BoundWorkstationStore.bind(
+                player, name, dimension, pos);
+        if (bound) {
+            var entries = com.slvniubi1.recursivecraft.plan.BoundWorkstationStore.get(player).stream()
+                    .map(s -> new com.slvniubi1.recursivecraft.network.WorkstationListPayload.Entry(
+                            s.name(), s.dimension().toString(),
+                            s.pos().getX(), s.pos().getY(), s.pos().getZ()))
+                    .toList();
+            var selected = com.slvniubi1.recursivecraft.plan.BoundWorkstationStore.selected(player);
+            net.neoforged.neoforge.network.PacketDistributor.sendToPlayer(player,
+                    new com.slvniubi1.recursivecraft.network.WorkstationListPayload(
+                            entries, selected == null ? "" : selected.name()));
+            player.displayClientMessage(net.minecraft.network.chat.Component.literal(
+                    "已绑定工作站：" + name), true);
         }
     }
 
