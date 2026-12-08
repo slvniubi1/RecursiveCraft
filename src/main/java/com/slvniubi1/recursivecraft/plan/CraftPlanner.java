@@ -333,7 +333,9 @@ public final class CraftPlanner {
             }
         }
 
-        if (rounds >= MAX_ROUNDS) {
+        // 只有第 MAX_ROUNDS 轮结束后仍有新需求，才说明触及展开上限；
+        // 若恰好在最后一轮收敛，不应误报为配方链过深。
+        if (changed && rounds > MAX_ROUNDS) {
             plan.error = "配方链过深或存在循环，已停止展开";
         }
 
