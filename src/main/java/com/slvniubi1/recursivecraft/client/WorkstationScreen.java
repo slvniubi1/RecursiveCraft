@@ -38,17 +38,17 @@ public final class WorkstationScreen extends Screen {
         if (active == null || Minecraft.getInstance().screen != active) return;
         active.entries = payload.entries();
         active.selected = payload.selected();
-        active.rebuildWidgets();
+        active.rebuildStationWidgets();
     }
 
     @Override
     protected void init() {
         left = (width - 310) / 2;
         top = (height - 360) / 2;
-        rebuildWidgets();
+        rebuildStationWidgets();
     }
 
-    private void rebuildWidgets() {
+    private void rebuildStationWidgets() {
         clearWidgets();
         int y = top + 52;
         for (WorkstationListPayload.Entry entry : entries) {
