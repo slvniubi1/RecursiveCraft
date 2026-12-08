@@ -528,7 +528,10 @@ public final class RefinedStorageAutocrafting {
     public static List<AutocraftTask> tasks(ServerPlayer player) {
         Network network = BoundWorkstationStore.selected(player) != null
                 ? selectedNetwork(player)
-                : RsNetworks.find(player.serverLevel(), player.blockPosition());
+                : currentGridNetwork(player);
+        if (network == null && BoundWorkstationStore.selected(player) == null) {
+            network = RsNetworks.find(player.serverLevel(), player.blockPosition());
+        }
         if (network == null) return List.of();
         AutocraftingNetworkComponent component =
                 network.getComponent(AutocraftingNetworkComponent.class);
@@ -549,7 +552,10 @@ public final class RefinedStorageAutocrafting {
     public static int cancelAll(ServerPlayer player) {
         Network network = BoundWorkstationStore.selected(player) != null
                 ? selectedNetwork(player)
-                : RsNetworks.find(player.serverLevel(), player.blockPosition());
+                : currentGridNetwork(player);
+        if (network == null && BoundWorkstationStore.selected(player) == null) {
+            network = RsNetworks.find(player.serverLevel(), player.blockPosition());
+        }
         if (network == null) return 0;
         AutocraftingNetworkComponent component =
                 network.getComponent(AutocraftingNetworkComponent.class);
