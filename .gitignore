@@ -1,0 +1,19 @@
+# Gradle
+.gradle/
+build/
+
+# 运行目录（包含世界存档与日志）
+run/
+run-server/
+
+# IDE
+.idea/
+*.iml
+.vscode/
+.settings/
+.classpath
+.project
+
+# 系统
+.DS_Store
+Thumbs.db

@@ -1,0 +1,757 @@
+package com.slvniubi1.recursivecraft.plan;
+
+import net.minecraft.ChatFormatting;
+import net.minecraft.core.HolderLookup;
+import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.MutableComponent;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.crafting.AbstractCookingRecipe;
+import net.minecraft.world.item.crafting.CraftingRecipe;
+import net.minecraft.world.item.crafting.Ingredient;
+import net.minecraft.world.item.crafting.Recipe;
+import net.minecraft.world.item.crafting.RecipeHolder;
+import net.minecraft.world.item.crafting.RecipeType;
+import net.minecraft.world.item.crafting.SmithingTransformRecipe;
+import net.minecraft.world.item.crafting.StonecutterRecipe;
+import net.minecraft.world.level.Level;
+
+import java.lang.reflect.Field;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+
+/**
+ * 递归展开合成树。
+ *
+ * 算法：全局需求表迭代展开到收敛（而不是逐层递归），
+ * 这样同一种中间材料会被合并，不会出现「4 块木板各要 1 个原木」的重复计算。
+ *
+ * <p>0.3 起支持工作台、熔炉/高炉/烟熏炉/营火、切石机、锻造台五类配方，
+ * 统一抽象为 {@link RecipeStep}。</p>
+ *
+ * 完全独立实现，只使用 Minecraft 原生 RecipeManager。
+ */
+public final class CraftPlanner {
+
+    /**
+     * 节点类型。{@code REPEAT} 表示这种材料在别的分支已经展开过，
+     * 这里只留一行引用，避免玩家误以为配方缺了原料。
+     */
+    public enum Kind { ROOT, CRAFT, BASE, STOCK, CYCLE, REPEAT }
+
+    /**
+     * 一行树节点。
+     *
+     * <p>{@code text} 是已经排版好的聊天输出；其余字段是结构化数据，
+     * 供 GUI 直接渲染（物品图标、数量、工作站、操作次数）。</p>
+     */
+    public record Line(int depth, Kind kind, Component text,
+                       ItemStack stack, long total, long stock,
+                       String station, long crafts,
+                       String recipeId, List<RecipeOption> recipeOptions,
+                       int perCraft, List<ItemStack> ingredients) {
+
+        /** 这条节点是否支持「换配方」：至少两条可选配方 */
+        public boolean switchable() {
+            return recipeOptions != null && recipeOptions.size() > 1;
+        }
+    }
+
+    public static final class Plan {
+        public final List<Line> lines = new ArrayList<>();
+        /** 本次计划的根目标（0.10 起可以多个，清单模式就是多根） */
+        public final List<ItemStack> roots = new ArrayList<>();
+        /** 需要自行准备的基础材料（扣除库存后的净缺口） */
+        public final Map<Item, Long> baseNeeded = new LinkedHashMap<>();
+        /** 基础材料的总需求（不扣库存），0.21 精算用：covered = baseDemand - baseNeeded */
+        public final Map<Item, Long> baseDemand = new LinkedHashMap<>();
+        /** 本次计算使用的库存来源描述，例如「背包」「背包 + RS 网络」 */
+        public String stockLabel = "背包";
+        /** 参与计算的库存总物品种类 */
+        public int stockKinds;
+        /** 各工作站需要操作多少次 */
+        public final Map<String, Long> stationUses = new LinkedHashMap<>();
+        /** 工作站 -> 燃料估算，例如「燃料≈2 煤炭」；不烧燃料的工作站不出现 */
+        public final Map<String, String> stationFuel = new LinkedHashMap<>();
+        /** 计划里需要经过合成的物品种类（用于查 RS 样板覆盖） */
+        public final Set<Item> craftItems = new java.util.LinkedHashSet<>();
+        public String error;
+        public boolean truncated;
+    }
+
+    private static final int MAX_ROUNDS = 64;
+    /** 单个物品最多展示多少条候选配方；超过后不显示换配方徽标，避免包体与界面失控 */
+    private static final int MAX_RECIPE_OPTIONS = 64;
+    /**
+     * 行数上限。单目标通常 30–80 行，200 够用；0.10 的清单一次合并多个目标，
+     * 需要更长的列表，客户端只绘制可见行，行数本身不会拖慢渲染。
+     */
+    private static final int MAX_LINES = 1200;
+    private static final int MAX_COUNT = 99_999;
+
+    private final Level level;
+    private final ServerPlayer player;
+    private final HolderLookup.Provider registries;
+
+    /** 输出物品 -> 候选配方（预建索引，跨配方类型） */
+    private final Map<Item, List<RecipeStep>> byOutput = new HashMap<>();
+
+    /** 每种物品的总需求 */
+    private final Map<Item, Long> demand = new LinkedHashMap<>();
+    /** 每种物品计划通过合成产出的数量 */
+    private final Map<Item, Long> produced = new HashMap<>();
+    /** 每种物品实际选用的配方步骤 */
+    private final Map<Item, RecipeStep> usedStep = new HashMap<>();
+    /** 每种物品展开时选定的原料（顺序与配方 ingredient 一致） */
+    private final Map<Item, List<Item>> expandInputs = new HashMap<>();
+
+    /** 玩家手动指定的配方：物品 -> 配方 id（0.11） */
+    private final Map<Item, String> forcedRecipes = new HashMap<>();
+    /** 过滤掉解压配方后的候选列表，供 findStep 与换配方 UI 共用 */
+    private final Map<Item, List<RecipeStep>> candidateCache = new HashMap<>();
+
+    /** 当前这一次规划的产出；{@link #reset()} 会换一个新实例，配方索引与库存快照保留 */
+    private Plan plan = new Plan();
+
+    /** 规划开始时冻结的可用库存：背包 + 可选的外部库存（RS 网络） */
+    private final Map<Item, Long> stock = new HashMap<>();
+
+    public CraftPlanner(Level level, ServerPlayer player) {
+        this(level, player, null);
+    }
+
+    public CraftPlanner(Level level, ServerPlayer player, Map<Item, Long> externalStock) {
+        this(level, player, externalStock, false);
+    }
+
+    /**
+     * @param ignoreStock true 时不读背包与外部库存。
+     *                    配方对比要比较「配方本身的总消耗」，库存会把两边的缺口
+     *                    都抹平成 0，看不出差别，所以对比专用实例走这个分支。
+     */
+    public CraftPlanner(Level level, ServerPlayer player, Map<Item, Long> externalStock,
+                        boolean ignoreStock) {
+        this.level = level;
+        this.player = player;
+        this.registries = level.registryAccess();
+        if (!ignoreStock) {
+            this.stock.putAll(snapshotInventory(player));
+            if (externalStock != null && !externalStock.isEmpty()) {
+                externalStock.forEach((item, amount) -> {
+                    if (amount > 0) stock.merge(item, amount, Long::sum);
+                });
+                plan.stockLabel = "背包 + 外部存储";
+            }
+        }
+        plan.stockKinds = stock.size();
+        indexRecipes();
+    }
+
+    /** 仅计算背包内容，供命令与外部库存合并 */
+    public static Map<Item, Long> snapshotInventory(ServerPlayer player) {
+        Map<Item, Long> bag = new HashMap<>();
+        if (player == null) return bag;
+        var inv = player.getInventory();
+        for (ItemStack s : inv.items) {
+            if (!s.isEmpty()) bag.merge(s.getItem(), (long) s.getCount(), Long::sum);
+        }
+        for (ItemStack s : inv.offhand) {
+            if (!s.isEmpty()) bag.merge(s.getItem(), (long) s.getCount(), Long::sum);
+        }
+        return bag;
+    }
+
+    public void setStockLabel(String label) {
+        this.plan.stockLabel = label;
+    }
+
+    /** 当前这次规划的库存来源描述 */
+    public String stockLabel() {
+        return plan.stockLabel;
+    }
+
+    /**
+     * 指定某种物品必须用哪条配方（0.11 手动换配方）。
+     *
+     * <p>按配方 id 而不是下标：配方重载后下标可能指向别的配方，id 不会。
+     * 指定的 id 不在候选里时静默回退到自动选择，保证坏数据不会让整棵树算不出来。</p>
+     */
+    public CraftPlanner forceRecipe(Item item, String recipeId) {
+        if (item != null && recipeId != null && !recipeId.isBlank()) {
+            forcedRecipes.put(item, recipeId);
+        }
+        return this;
+    }
+
+    public CraftPlanner forceRecipes(Map<Item, String> choices) {
+        if (choices != null) {
+            choices.forEach(this::forceRecipe);
+        }
+        return this;
+    }
+
+    /**
+     * 清空这一次规划的所有状态，保留配方索引与库存快照。
+     *
+     * <p>配方对比要用同一个实例连续算好几套方案：配方索引是全量配方扫描出来的，
+     * 每套方案都重建一次会把界面卡住。手动指定的配方也会清掉——对比时每个方案
+     * 各自指定根配方，不该继承上一条的选择。</p>
+     */
+    public CraftPlanner reset() {
+        demand.clear();
+        produced.clear();
+        usedStep.clear();
+        expandInputs.clear();
+        forcedRecipes.clear();
+        String label = plan.stockLabel;
+        int kinds = plan.stockKinds;
+        plan = new Plan();
+        plan.stockLabel = label;
+        plan.stockKinds = kinds;
+        return this;
+    }
+
+    /** 某个物品的全部可用候选配方（已排除解压/回收），顺序与界面「配方 i/N」一致。 */
+    public List<RecipeStep> candidates(Item item) {
+        return candidatesFor(item);
+    }
+
+    public Plan run(ItemStack target, long count) {
+        return run(List.of(withCount(target, count)));
+    }
+
+    /**
+     * 多目标规划（0.10 清单模式）。
+     *
+     * <p>所有目标的需求先合并进同一张需求表再统一展开，所以「两个目标都要木板」
+     * 只会按总量算一次，不会各算一遍；最后按目标逐棵渲染，材料总量与缺口
+     * 是合并后的真实值。</p>
+     */
+    public Plan run(List<ItemStack> targets) {
+        for (ItemStack target : targets) {
+            if (target == null || target.isEmpty()) continue;
+            Item item = target.getItem();
+            long amount = Math.max(1, Math.min(MAX_COUNT, target.getCount()));
+            demand.merge(item, amount, Long::sum);
+            plan.roots.add(withCount(target, amount));
+        }
+        if (plan.roots.isEmpty()) return plan;
+
+        boolean changed = true;
+        int rounds = 0;
+        while (changed && rounds++ < MAX_ROUNDS) {
+            changed = false;
+            for (Item item : new ArrayList<>(demand.keySet())) {
+                long total = demand.get(item);
+                long stock = countStock(item);
+                long already = produced.getOrDefault(item, 0L);
+                long gap = total - stock - already;
+                if (gap <= 0) continue;
+
+                RecipeStep step = findStep(item);
+                if (step == null) continue;
+                plan.craftItems.add(item);
+
+                int per = step.perCraft();
+                long crafts = (gap + per - 1) / per;
+                produced.merge(item, crafts * per, Long::sum);
+                usedStep.put(item, step);
+
+                List<Item> inputs = new ArrayList<>();
+                for (Ingredient ing : step.inputs()) {
+                    if (ing.isEmpty()) continue;
+                    ItemStack[] options = ing.getItems();
+                    if (options.length == 0) continue;
+                    Item chosen = chooseOption(options);
+                    inputs.add(chosen);
+                    demand.merge(chosen, crafts, Long::sum);
+                    changed = true;
+                }
+                expandInputs.put(item, inputs);
+            }
+        }
+
+        if (rounds >= MAX_ROUNDS) {
+            plan.error = "配方链过深或存在循环，已停止展开";
+        }
+
+        // rendered 跨根共享：第二个目标里已经展开过的材料只留一行引用
+        Set<Item> rendered = new HashSet<>();
+        for (ItemStack root : plan.roots) {
+            render(root.getItem(), 0, new HashSet<>(), rendered);
+        }
+        summarize();
+        return plan;
+    }
+
+    private static ItemStack withCount(ItemStack stack, long count) {
+        ItemStack copy = stack.copy();
+        copy.setCount((int) Math.max(1, Math.min(MAX_COUNT, count)));
+        return copy;
+    }
+
+    // ------------------------------------------------------------------
+    // 配方索引与选择
+    // ------------------------------------------------------------------
+
+    private void indexRecipes() {
+        for (RecipeHolder<?> holder : level.getRecipeManager().getRecipes()) {
+            RecipeStep step = toStep(holder);
+            if (step == null) continue;
+            byOutput.computeIfAbsent(step.result().getItem(), k -> new ArrayList<>()).add(step);
+        }
+    }
+
+    /** 把原版配方转成统一模型；不支持的配方类型返回 null */
+    private RecipeStep toStep(RecipeHolder<?> holder) {
+        Recipe<?> recipe = holder.value();
+        String id = holder.id().toString();
+        if (recipe instanceof CraftingRecipe crafting) {
+            if (crafting.isSpecial()) return null;
+            ItemStack out = crafting.getResultItem(registries);
+            if (out.isEmpty()) return null;
+            List<Ingredient> inputs = new ArrayList<>(crafting.getIngredients());
+            if (inputs.stream().allMatch(Ingredient::isEmpty)) return null;
+            return new RecipeStep(id, out, inputs, "工作台");
+        }
+        if (recipe instanceof AbstractCookingRecipe cooking) {
+            ItemStack out = cooking.getResultItem(registries);
+            if (out.isEmpty()) return null;
+            List<Ingredient> inputs = new ArrayList<>(cooking.getIngredients());
+            if (inputs.isEmpty()) return null;
+            // 矿石方块烧出的非锭产物（钻石、煤、红石、青金石、绿宝石、石英…）：
+            // 主获取方式是直接挖掘掉落，烧矿只是精准采集的备用路径，不算合成途径
+            if (isOreInput(inputs.get(0)) && !isIngotLike(out.getItem())) return null;
+            return new RecipeStep(id, out, inputs, stationOf(cooking.getType()));
+        }
+        if (recipe instanceof StonecutterRecipe stonecutting) {
+            ItemStack out = stonecutting.getResultItem(registries);
+            if (out.isEmpty()) return null;
+            List<Ingredient> inputs = new ArrayList<>(stonecutting.getIngredients());
+            if (inputs.isEmpty()) return null;
+            return new RecipeStep(id, out, inputs, "切石机");
+        }
+        if (recipe instanceof SmithingTransformRecipe smithing) {
+            ItemStack out = smithing.getResultItem(registries);
+            if (out.isEmpty()) return null;
+            // 锻造配方没有重写 getIngredients()，三个原料是包私有字段，只能反射读
+            List<Ingredient> inputs = new ArrayList<>(3);
+            inputs.add(readIngredient(smithing, "template"));
+            inputs.add(readIngredient(smithing, "base"));
+            inputs.add(readIngredient(smithing, "addition"));
+            if (inputs.stream().allMatch(Ingredient::isEmpty)) return null;
+            return new RecipeStep(id, out, inputs, "锻造台");
+        }
+        return null;
+    }
+
+    private static String stationOf(RecipeType<?> type) {
+        if (type == RecipeType.SMELTING) return "熔炉";
+        if (type == RecipeType.BLASTING) return "高炉";
+        if (type == RecipeType.SMOKING) return "烟熏炉";
+        if (type == RecipeType.CAMPFIRE_COOKING) return "营火";
+        return "加热";
+    }
+
+    private static Ingredient readIngredient(SmithingTransformRecipe recipe, String field) {
+        try {
+            Field f = SmithingTransformRecipe.class.getDeclaredField(field);
+            f.setAccessible(true);
+            Object value = f.get(recipe);
+            return value instanceof Ingredient ingredient ? ingredient : Ingredient.EMPTY;
+        } catch (ReflectiveOperationException | RuntimeException e) {
+            return Ingredient.EMPTY;
+        }
+    }
+
+    /** 原料里是否包含矿石方块 */
+    private static boolean isOreInput(Ingredient ingredient) {
+        for (ItemStack option : ingredient.getItems()) {
+            var key = net.minecraft.core.registries.BuiltInRegistries.ITEM.getKey(option.getItem());
+            if (key != null && key.getPath().endsWith("_ore")) return true;
+        }
+        return false;
+    }
+
+    /** 锭 / 粒这类必须烧炼才能得到的产物 */
+    private static boolean isIngotLike(Item item) {
+        var key = net.minecraft.core.registries.BuiltInRegistries.ITEM.getKey(item);
+        String path = key == null ? "" : key.getPath();
+        return path.endsWith("_ingot") || path.endsWith("_nugget");
+    }
+
+    /**
+     * 选取一条配方，规则依次是：
+     *
+     * <ol>
+     *   <li>排除解压 / 回收配方（原料本身能由目标合成）；</li>
+     *   <li>优先选原料在库存里拿得到的；</li>
+     *   <li>再选每件成本更低的；</li>
+     *   <li>平手时按工作站优先级：工作台 &gt; 切石机 &gt; 熔炉 &gt; 高炉 &gt; 烟熏炉 &gt; 营火 &gt; 锻造台。</li>
+     * </ol>
+     */
+    private RecipeStep findStep(Item item) {
+        List<RecipeStep> candidates = candidatesFor(item);
+        if (candidates.isEmpty()) return null;
+
+        // 玩家指定过配方：只要 id 还在候选里就用它，否则回退到自动选择
+        String forced = forcedRecipes.get(item);
+        if (forced != null) {
+            for (RecipeStep step : candidates) {
+                if (step.id().equals(forced)) return step;
+            }
+        }
+
+        RecipeStep best = null;
+        boolean bestCovered = false;
+        double bestCost = Double.MAX_VALUE;
+        int bestPriority = Integer.MAX_VALUE;
+        double bestInput = Double.MAX_VALUE;
+
+        for (RecipeStep step : candidates) {
+            boolean covered = isCovered(step);
+            double cost = step.costPerItem();
+            int priority = stationPriority(step.station());
+            double inputs = inputScore(step);
+
+            boolean better;
+            if (best == null) {
+                better = true;
+            } else if (covered != bestCovered) {
+                better = covered;
+            } else if (Math.abs(cost - bestCost) > 1.0E-6) {
+                better = cost < bestCost;
+            } else if (priority != bestPriority) {
+                better = priority < bestPriority;
+            } else {
+                better = inputs < bestInput - 1.0E-9;
+            }
+
+            if (better) {
+                best = step;
+                bestCovered = covered;
+                bestCost = cost;
+                bestPriority = priority;
+                bestInput = inputs;
+            }
+        }
+        return best;
+    }
+
+    /**
+     * 可选配方列表：排除解压 / 回收配方，其余按配方注册顺序。
+     *
+     * <p>顺序就是发给玩家的「配方 1/N」顺序，候选缓存保证同一次规划里
+     * 下标与内容一致。</p>
+     */
+    private List<RecipeStep> candidatesFor(Item item) {
+        return candidateCache.computeIfAbsent(item, key -> {
+            List<RecipeStep> all = byOutput.get(key);
+            if (all == null || all.isEmpty()) return List.of();
+            List<RecipeStep> usable = new ArrayList<>(all.size());
+            for (RecipeStep step : all) {
+                if (!isDecompression(key, step)) usable.add(step);
+            }
+            return List.copyOf(usable);
+        });
+    }
+
+    /** 给当前选中的配方生成 UI 描述；只有一条候选时返回空列表，不占界面空间。 */
+    private List<RecipeOption> optionsFor(Item item, RecipeStep chosen) {
+        List<RecipeStep> candidates = candidatesFor(item);
+        if (candidates.size() < 2 || candidates.size() > MAX_RECIPE_OPTIONS) return List.of();
+        List<RecipeOption> options = new ArrayList<>(candidates.size());
+        for (RecipeStep step : candidates) {
+            options.add(new RecipeOption(step.id(), step.label()));
+        }
+        return options;
+    }
+
+
+    private static int stationPriority(String station) {
+        return switch (station) {
+            case "工作台" -> 0;
+            case "切石机" -> 1;
+            case "熔炉" -> 2;
+            case "高炉" -> 3;
+            case "烟熏炉" -> 4;
+            case "营火" -> 5;
+            case "锻造台" -> 6;
+            default -> 9;
+        };
+    }
+
+    /** 这条配方的每个原料槽位都能在库存里找到至少一件 */
+    private boolean isCovered(RecipeStep step) {
+        for (Ingredient ing : step.inputs()) {
+            if (ing.isEmpty()) continue;
+            boolean any = false;
+            for (ItemStack option : ing.getItems()) {
+                if (countStock(option.getItem()) > 0) {
+                    any = true;
+                    break;
+                }
+            }
+            if (!any) return false;
+        }
+        return true;
+    }
+
+    private boolean isDecompression(Item target, RecipeStep step) {
+        for (Ingredient ing : step.inputs()) {
+            if (ing.isEmpty()) continue;
+            for (ItemStack opt : ing.getItems()) {
+                Item source = opt.getItem();
+                // 输入就是产物本身：复制 / 拆包配方（例如模板复制：1 模板 + 7 钻石 → 2 模板），
+                // 拿它当获取途径会变成「有模板才能造模板」的循环论证
+                if (source == target) return true;
+                List<RecipeStep> srcSteps = byOutput.get(source);
+                if (srcSteps == null) continue;
+                for (RecipeStep src : srcSteps) {
+                    for (Ingredient srcIng : src.inputs()) {
+                        for (ItemStack srcOpt : srcIng.getItems()) {
+                            if (srcOpt.is(target)) return true;
+                        }
+                    }
+                }
+            }
+        }
+        return false;
+    }
+
+    /**
+     * 原料的获取难度启发式：粗矿最容易（挖到直接烧），矿石方块需要精准采集，
+     * 其他物品居中。用于同成本配方之间的平手比较。
+     */
+    private double inputScore(RecipeStep step) {
+        double score = 0;
+        for (Ingredient ing : step.inputs()) {
+            if (ing.isEmpty()) continue;
+            ItemStack[] options = ing.getItems();
+            if (options.length == 0) continue;
+            score += materialScore(chooseOption(options));
+        }
+        return score;
+    }
+
+    private static int materialScore(Item item) {
+        var key = net.minecraft.core.registries.BuiltInRegistries.ITEM.getKey(item);
+        String path = key == null ? "" : key.getPath();
+        if (path.startsWith("raw_")) return 0;
+        if (path.startsWith("deepslate_")) return 3;
+        if (path.endsWith("_ore")) return 2;
+        return 1;
+    }
+
+    /** 在多个候选材料里挑一个：优先库存多的，其次保持首次出现的顺序 */
+    private Item chooseOption(ItemStack[] options) {
+        Item best = options[0].getItem();
+        long bestStock = countStock(best);
+        for (int i = 1; i < options.length; i++) {
+            Item candidate = options[i].getItem();
+            long stock = countStock(candidate);
+            if (stock > bestStock) {
+                best = candidate;
+                bestStock = stock;
+            }
+        }
+        return best;
+    }
+
+    // ------------------------------------------------------------------
+    // 渲染
+    // ------------------------------------------------------------------
+
+    private void render(Item item, int depth, Set<Item> path, Set<Item> rendered) {
+        long total = demand.getOrDefault(item, 0L);
+        long stock = countStock(item);
+        long made = produced.getOrDefault(item, 0L);
+
+        if (path.contains(item)) {
+            // 真正的循环依赖：这条链又绕回了自己的祖先
+            addLine(depth, Kind.CYCLE, name(item).append(
+                            Component.literal(" × " + total).withStyle(ChatFormatting.WHITE))
+                            .append(Component.literal("  ← 循环依赖，停止展开")
+                                    .withStyle(ChatFormatting.RED)),
+                    new ItemStack(item), total, stock, "", 0, "", List.of());
+            return;
+        }
+        boolean firstSight = rendered.add(item);
+        if (!firstSight && depth > 0) {
+            // 同一种材料在别的分支（或清单里的前一个目标）已经展开过。
+            // 全局需求表下它的数量是合并总量，这里只留一行引用，
+            // 否则父节点看起来像少了一个原料。
+            if (usedStep.get(item) != null) {
+                addLine(depth, Kind.REPEAT, name(item).append(
+                                Component.literal(" × " + total).withStyle(ChatFormatting.GRAY))
+                                .append(Component.literal("  ↑ 已合并计算")
+                                        .withStyle(ChatFormatting.DARK_GRAY)),
+                        new ItemStack(item), total, stock, "", 0, "", List.of());
+            }
+            return;
+        }
+        RecipeStep step = usedStep.get(item);
+        if (step == null) {
+            // 基础材料或库存足够。根节点即使没有配方也用 ROOT：清单靠它识别
+            // 「这一行是某个目标」，才能显示删除按钮、缺口过滤时也不隐藏它
+            if (stock >= total && total > 0) {
+                addLine(depth, depth == 0 ? Kind.ROOT : Kind.STOCK, name(item).append(
+                        Component.literal(" × " + total + "  ✓ 库存足够").withStyle(ChatFormatting.GREEN)),
+                        new ItemStack(item), total, stock, "", 0, "", List.of());
+            } else {
+                long gap = total - stock;
+                addLine(depth, depth == 0 ? Kind.ROOT : Kind.BASE, name(item).append(
+                        Component.literal(" × " + gap).withStyle(ChatFormatting.YELLOW))
+                        .append(Component.literal("  ← 基础材料").withStyle(ChatFormatting.DARK_GRAY)),
+                        new ItemStack(item), gap, stock, "", 0, "", List.of());
+            }
+            return;
+        }
+
+        int per = step.perCraft();
+        long crafts = made / per;
+        List<RecipeOption> options = optionsFor(item, step);
+        MutableComponent head = name(item).append(
+                Component.literal(" × " + total).withStyle(ChatFormatting.WHITE));
+        head.append(Component.literal("  ← " + step.station() + " " + crafts + " 次")
+                .withStyle(ChatFormatting.DARK_AQUA));
+        if (options.size() > 1) {
+            int index = indexOf(options, step.id());
+            head.append(Component.literal(" · 配方 " + (index + 1) + "/" + options.size())
+                    .withStyle(ChatFormatting.DARK_GRAY));
+        }
+        if (stock > 0) {
+            head.append(Component.literal("（库存抵 " + Math.min(stock, total) + "）").withStyle(ChatFormatting.DARK_GRAY));
+        }
+        // 根节点单独用 ROOT，客户端据此画成金色目标；其余合成节点用 CRAFT
+        addLine(depth, depth == 0 ? Kind.ROOT : Kind.CRAFT,
+                head, new ItemStack(item), total, stock, step.station(), crafts,
+                step.id(), options, step.perCraft(), ingredientsOf(item));
+
+        // 只有合成节点会有子节点，循环也只可能出现在这条链上
+        path.add(item);
+        try {
+            // 同一条配方里可能有多个相同原料槽（例如下界合金锭要 4 个残骸），
+            // 只渲染一次，否则下面会有三行「已在上方展开」的噪音
+            Set<Item> seenInputs = new HashSet<>();
+            for (Item input : expandInputs.getOrDefault(item, List.of())) {
+                if (!seenInputs.add(input)) continue;
+                render(input, depth + 1, path, rendered);
+            }
+        } finally {
+            path.remove(item);
+        }
+    }
+
+    private void summarize() {
+        for (Map.Entry<Item, Long> e : demand.entrySet()) {
+            Item item = e.getKey();
+            long total = e.getValue();
+            // 基础材料（没有可用配方）的总需求；中间产物的需求不算进来
+            if (usedStep.get(item) == null && total > 0) {
+                plan.baseDemand.merge(item, total, Long::sum);
+            }
+            long stock = Math.min(countStock(item), total);
+            long made = produced.getOrDefault(item, 0L);
+            long gap = total - stock - made;
+            if (gap > 0) {
+                plan.baseNeeded.merge(item, gap, Long::sum);
+            }
+        }
+        for (Map.Entry<Item, RecipeStep> e : usedStep.entrySet()) {
+            RecipeStep step = e.getValue();
+            long made = produced.getOrDefault(e.getKey(), 0L);
+            long crafts = made / step.perCraft();
+            if (crafts > 0) {
+                plan.stationUses.merge(step.station(), crafts, Long::sum);
+            }
+        }
+        for (Map.Entry<String, Long> e : plan.stationUses.entrySet()) {
+            String fuel = fuelNote(e.getKey(), e.getValue());
+            if (!fuel.isEmpty()) plan.stationFuel.put(e.getKey(), fuel);
+        }
+    }
+
+    /**
+     * 烧炼燃料估算，按煤炭计：
+     * 熔炉 200 tick/个、高炉与烟熏炉 100 tick/个，煤炭 1600 tick。
+     * 营火不需要燃料；合成/切石/锻造也不消耗。
+     *
+     * <p>只用于手动合成的心理预期，RS 自动合成由样板直接产出，不烧燃料。</p>
+     */
+    private static String fuelNote(String station, long crafts) {
+        long perCoal = switch (station) {
+            case "熔炉" -> 8;
+            case "高炉", "烟熏炉" -> 16;
+            default -> 0;
+        };
+        if (perCoal <= 0 || crafts <= 0) return "";
+        long coal = (crafts + perCoal - 1) / perCoal;
+        return "燃料≈" + coal + " 煤炭";
+    }
+
+    // ------------------------------------------------------------------
+    // 库存
+    // ------------------------------------------------------------------
+
+    private long countStock(Item item) {
+        return stock.getOrDefault(item, 0L);
+    }
+
+    // ------------------------------------------------------------------
+    // 输出工具
+    // ------------------------------------------------------------------
+
+    private void addLine(int depth, Kind kind, Component text, ItemStack stack,
+                         long total, long stock, String station, long crafts,
+                         String recipeId, List<RecipeOption> recipeOptions) {
+        addLine(depth, kind, text, stack, total, stock, station, crafts,
+                recipeId, recipeOptions, 0, List.of());
+    }
+
+    private void addLine(int depth, Kind kind, Component text, ItemStack stack,
+                         long total, long stock, String station, long crafts,
+                         String recipeId, List<RecipeOption> recipeOptions,
+                         int perCraft, List<ItemStack> ingredients) {
+        if (plan.lines.size() >= MAX_LINES) {
+            plan.truncated = true;
+            return;
+        }
+        plan.lines.add(new Line(depth, kind, text, stack, total, stock, station, crafts,
+                recipeId == null ? "" : recipeId,
+                recipeOptions == null ? List.of() : recipeOptions,
+                perCraft,
+                ingredients == null ? List.of() : ingredients));
+    }
+
+    /**
+     * 这一配方每个槽位实际选中的原料，顺序与配方一致、重复槽位保留。
+     *
+     * <p>样板体检要靠它给出「这个样板该放什么」；原版配方的每个槽位都是 1 个，
+     * 所以这里每个元素都只是一份物品，数量由槽位重复次数体现。</p>
+     */
+    private List<ItemStack> ingredientsOf(Item item) {
+        List<Item> chosen = expandInputs.get(item);
+        if (chosen == null || chosen.isEmpty()) return List.of();
+        List<ItemStack> out = new ArrayList<>(chosen.size());
+        for (Item input : chosen) out.add(new ItemStack(input));
+        return out;
+    }
+
+    private static int indexOf(List<RecipeOption> options, String id) {
+        for (int i = 0; i < options.size(); i++) {
+            if (options.get(i).id().equals(id)) return i;
+        }
+        return 0;
+    }
+
+    private static MutableComponent name(Item item) {
+        return new ItemStack(item).getHoverName().copy().withStyle(ChatFormatting.AQUA);
+    }
+}

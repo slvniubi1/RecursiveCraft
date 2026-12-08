@@ -1,0 +1,43 @@
+plugins {
+    id 'java'
+    id 'net.neoforged.moddev' version '2.0.107'
+}
+
+group = 'com.slvniubi1.recursivecraft'
+version = '0.28.0'
+
+base { archivesName = 'RecursiveCraft' }
+
+repositories {
+    flatDir { dirs 'libs' }
+}
+
+dependencies {
+    // Refined Storage 是必需的运行时依赖（mods.toml 里 required），编译期只要 API 签名
+    compileOnly files('libs/refinedstorage-neoforge-2.0.9.jar')
+}
+
+java {
+    toolchain { languageVersion = JavaLanguageVersion.of(21) }
+}
+
+neoForge {
+    version = '21.1.229'
+    runs {
+        client {
+            client()
+            gameDirectory = project.file('run')
+        }
+        server {
+            server()
+            gameDirectory = project.file('run-server')
+            jvmArguments.add('-Drecursivecraft.selftest=true')
+            programArguments.addAll '--nogui'
+        }
+    }
+    mods {
+        recursivecraft { sourceSet sourceSets.main }
+    }
+}
+
+tasks.withType(JavaCompile).configureEach { options.encoding = 'UTF-8' }

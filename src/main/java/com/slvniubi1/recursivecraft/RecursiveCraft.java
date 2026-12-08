@@ -1,0 +1,1461 @@
+package com.slvniubi1.recursivecraft;
+
+import com.slvniubi1.recursivecraft.command.CraftCommand;
+import com.slvniubi1.recursivecraft.plan.CraftList;
+import com.slvniubi1.recursivecraft.plan.CraftPlanner;
+import com.slvniubi1.recursivecraft.plan.MaterialGuide;
+import com.slvniubi1.recursivecraft.plan.RestockList;
+
+import java.util.List;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
+import net.neoforged.bus.api.IEventBus;
+import net.neoforged.fml.common.Mod;
+import net.neoforged.neoforge.common.NeoForge;
+import net.neoforged.neoforge.event.RegisterCommandsEvent;
+import net.neoforged.neoforge.event.server.ServerStartedEvent;
+
+@Mod(RecursiveCraft.MOD_ID)
+public final class RecursiveCraft {
+
+    public static final String MOD_ID = "recursivecraft";
+
+    public RecursiveCraft(IEventBus modBus) {
+        modBus.addListener(com.slvniubi1.recursivecraft.network.TreeNetworking::register);
+        NeoForge.EVENT_BUS.addListener(this::onRegisterCommands);
+        if (Boolean.getBoolean("recursivecraft.selftest")) {
+            NeoForge.EVENT_BUS.addListener(this::onServerStarted);
+        }
+    }
+
+    private void onRegisterCommands(RegisterCommandsEvent event) {
+        CraftCommand.register(event.getDispatcher(), event.getBuildContext());
+    }
+
+    /** 仅用于无头环境自检：-Drecursivecraft.selftest=true */
+    private void onServerStarted(ServerStartedEvent event) {
+        var level = event.getServer().overworld();
+        String[] samples = {
+                "minecraft:crafting_table",
+                "minecraft:diamond_pickaxe",
+                "minecraft:piston",
+                "minecraft:hopper",
+                "minecraft:iron_ingot",
+                "minecraft:glass",
+                "minecraft:stone_stairs",
+                "minecraft:netherite_pickaxe",
+                "minecraft:redstone"
+        };
+        for (String sample : samples) {
+            Item item = BuiltInRegistries.ITEM.get(ResourceLocation.parse(sample));
+            if (item == null || item == net.minecraft.world.item.Items.AIR) {
+                System.out.println("[RCC] skip unknown item " + sample);
+                continue;
+            }
+            CraftPlanner.Plan plan = new CraftPlanner(level, null).run(new ItemStack(item), 1);
+            System.out.println("[RCC] ===== " + sample + " =====");
+            for (CraftPlanner.Line line : plan.lines) {
+                System.out.println("[RCC] " + "| ".repeat(line.depth()) + line.text().getString());
+            }
+            System.out.println("[RCC] base materials: " + plan.baseNeeded.size());
+            plan.baseNeeded.forEach((k, v) ->
+                    System.out.println("[RCC]   -> " + BuiltInRegistries.ITEM.getKey(k) + " x" + v));
+            System.out.println("[RCC] stations: " + plan.stationUses
+                    + (plan.stationFuel.isEmpty() ? "" : " fuel=" + plan.stationFuel));
+        }
+        refinedStorageSelfTest(level);
+        treePayloadSelfTest(event.getServer());
+        processViewSelfTest(event.getServer());
+        patternAuditSelfTest(event.getServer());
+        patternPlanSelfTest(event.getServer());
+        recipeChoiceSelfTest(event.getServer());
+        tasksSelfTest(event.getServer());
+        plansToListSelfTest(event.getServer());
+        batchPreviewSelfTest(event.getServer());
+        orderAuditSelfTest(event.getServer());
+        restockSelfTest(event.getServer());
+        materialGuideSelfTest();
+        materialLocatorSelfTest(event.getServer());
+        patternMatchSelfTest(event.getServer());
+        craftBatchSelfTest(event.getServer());
+        autocraftPayloadSelfTest(event.getServer());
+        listSelfTest(event.getServer());
+        recipeSelfTest(event.getServer());
+        compareSelfTest(event.getServer());
+
+        // 命令层自检：控制台没有玩家，验证解析与降级路径不抛异常
+        try {
+            var server = event.getServer();
+            var console = server.createCommandSourceStack();
+            server.getCommands().performPrefixedCommand(console, "rccraft minecraft:hopper");
+            server.getCommands().performPrefixedCommand(console, "rccraft minecraft:hopper 1 all");
+            server.getCommands().performPrefixedCommand(console, "rccraft stock");
+            server.getCommands().performPrefixedCommand(console, "rccraft tree minecraft:hopper");
+            server.getCommands().performPrefixedCommand(console, "rccraft auto minecraft:hopper");
+            server.getCommands().performPrefixedCommand(console, "rccraft tasks");
+            server.getCommands().performPrefixedCommand(console, "rccraft cancel");
+            System.out.println("[RCC] command selftest ok");
+        } catch (Throwable t) {
+            System.out.println("[RCC] command selftest failed: " + t);
+        }
+        System.out.println("[RCC] selftest done");
+    }
+
+    /**
+     * 合成树网络包的编解码往返自检。
+     *
+     * <p>无头环境没有客户端，无法真的弹界面；这里验证「服务端构造 → 编码 → 解码」
+     * 字段完全一致，保证客户端拿到的是同一棵树。</p>
+     */
+    private static void treePayloadSelfTest(net.minecraft.server.MinecraftServer server) {
+        try {
+            Item item = BuiltInRegistries.ITEM.get(ResourceLocation.parse("minecraft:piston"));
+            ItemStack target = new ItemStack(item);
+            CraftPlanner.Plan plan = new CraftPlanner(server.overworld(), null).run(target, 3);
+
+            // 0.13：树快照携带库存来源。用两张合成快照验证聚合字段与来源明细。
+            com.slvniubi1.recursivecraft.stock.ExternalStock stock =
+                    com.slvniubi1.recursivecraft.stock.MergedStock.of(java.util.List.of(
+                            com.slvniubi1.recursivecraft.stock.ExternalStock.of(
+                                    "RS 网格", java.util.Map.of(item, 64L)),
+                            com.slvniubi1.recursivecraft.stock.ExternalStock.of(
+                                    "RS 网络 #1", java.util.Map.of(
+                                            net.minecraft.world.item.Items.GOLD_INGOT, 32L))),
+                            "RS 网格 + 1 网络");
+
+            com.slvniubi1.recursivecraft.network.CraftTreePayload payload =
+                    com.slvniubi1.recursivecraft.network.CraftTreePayload.from(plan, target, 3,
+                            java.util.Set.of(item), stock);
+
+            net.minecraft.network.RegistryFriendlyByteBuf buf =
+                    new net.minecraft.network.RegistryFriendlyByteBuf(
+                            io.netty.buffer.Unpooled.buffer(), server.registryAccess());
+            try {
+                com.slvniubi1.recursivecraft.network.CraftTreePayload.CODEC.encode(buf, payload);
+                var decoded = com.slvniubi1.recursivecraft.network.CraftTreePayload.CODEC.decode(buf);
+
+                boolean ok = decoded.entries().size() == payload.entries().size()
+                        && decoded.bases().size() == payload.bases().size()
+                        && decoded.stations().size() == payload.stations().size()
+                        && decoded.count() == 3
+                        && decoded.target().getItem() == item
+                        && decoded.stockLabel().equals(payload.stockLabel())
+                        && decoded.craftSteps() == payload.craftSteps()
+                        && decoded.patternedSteps() == payload.patternedSteps()
+                        && decoded.targets().size() == 1
+                        && !decoded.list()
+                        && decoded.entries().stream().anyMatch(e ->
+                                e.pattern() == com.slvniubi1.recursivecraft.network.CraftTreePayload.PATTERN_READY)
+                        && decoded.entries().stream().allMatch(e -> e.kind() != com.slvniubi1.recursivecraft.plan.CraftPlanner.Kind.CRAFT.ordinal()
+                                || e.pattern() >= 0)
+                        && decoded.stockSources().size() == 2
+                        && decoded.aggregated()
+                        && decoded.stockSources().get(0).total() == 64
+                        && decoded.stockSources().get(1).label().equals("RS 网络 #1");
+
+                System.out.println("[RCC] tree payload roundtrip: " + (ok ? "OK" : "MISMATCH")
+                        + " entries=" + decoded.entries().size()
+                        + " bases=" + decoded.bases().size()
+                        + " stations=" + decoded.stations().size()
+                        + " patterns=" + decoded.patternedSteps() + "/" + decoded.craftSteps()
+                        + " sources=" + decoded.stockSources().size()
+                        + " fuel=" + decoded.stations().stream()
+                                .filter(s -> !s.fuel().isEmpty()).count()
+                        + " bytes=" + buf.readableBytes());
+            } finally {
+                buf.release();
+            }
+        } catch (Throwable t) {
+            System.out.println("[RCC] tree payload selftest failed: " + t);
+        }
+    }
+
+    /**
+     * 0.14 工序视图自检：从真实合成树压出步骤清单，验证顺序是合法拓扑序、
+     * 分组没有丢步骤、文本版可用。
+     */
+    private static void processViewSelfTest(net.minecraft.server.MinecraftServer server) {
+        try {
+            Item item = BuiltInRegistries.ITEM.get(ResourceLocation.parse("minecraft:piston"));
+            ItemStack target = new ItemStack(item);
+            CraftPlanner.Plan plan = new CraftPlanner(server.overworld(), null).run(target, 3);
+            var payload = com.slvniubi1.recursivecraft.network.CraftTreePayload.from(
+                    plan, target, 3, java.util.Set.of(item));
+            var view = com.slvniubi1.recursivecraft.network.ProcessView.of(payload);
+
+            boolean countOk = !view.ordered().isEmpty()
+                    && view.ordered().size() == payload.craftSteps();
+            boolean numbered = true;
+            boolean topoOk = true;
+            java.util.Map<net.minecraft.world.item.Item, Integer> position = new java.util.HashMap<>();
+            for (int i = 0; i < view.ordered().size(); i++) {
+                var step = view.ordered().get(i);
+                if (step.no() != i + 1) numbered = false;
+                position.put(step.stack().getItem(), i);
+            }
+            for (int i = 0; i < view.ordered().size(); i++) {
+                var step = view.ordered().get(i);
+                for (net.minecraft.world.item.ItemStack input : step.inputs()) {
+                    Integer at = position.get(input.getItem());
+                    if (at != null && at >= i) topoOk = false;
+                }
+            }
+
+            int groupedSteps = 0;
+            long groupedCrafts = 0;
+            boolean stationsOk = true;
+            for (var group : view.groups()) {
+                groupedSteps += group.steps().size();
+                groupedCrafts += group.crafts();
+                for (var step : group.steps()) {
+                    if (!step.station().equals(group.station())) stationsOk = false;
+                }
+            }
+            boolean groupsOk = groupedSteps == view.ordered().size()
+                    && groupedCrafts == view.totalCrafts() && stationsOk;
+            String text = com.slvniubi1.recursivecraft.network.ProcessView.toText(payload, view);
+            boolean textOk = text.startsWith("[工序视图]")
+                    && text.contains("还需准备")
+                    && text.contains("次操作");
+            var empty = com.slvniubi1.recursivecraft.network.ProcessView.of(
+                    com.slvniubi1.recursivecraft.network.CraftTreePayload.emptyList());
+            boolean emptyOk = empty.ordered().isEmpty() && empty.groups().isEmpty();
+
+            boolean ok = countOk && numbered && topoOk && groupsOk && textOk && emptyOk;
+            System.out.println("[RCC] process view selftest: " + (ok ? "OK" : "MISMATCH")
+                    + " steps=" + view.ordered().size()
+                    + " groups=" + view.groups().size()
+                    + " crafts=" + view.totalCrafts()
+                    + " numbered=" + numbered + " topo=" + topoOk
+                    + " groupsOk=" + groupsOk + " text=" + textOk + " empty=" + emptyOk);
+        } catch (Throwable t) {
+            System.out.println("[RCC] process view selftest failed: " + t);
+        }
+    }
+
+    /**
+     * 0.15 样板体检自检：缺样板步骤、影响范围、样板建议与新字段的编解码往返。
+     */
+    private static void patternAuditSelfTest(net.minecraft.server.MinecraftServer server) {
+        try {
+            Item item = BuiltInRegistries.ITEM.get(ResourceLocation.parse("minecraft:piston"));
+            ItemStack target = new ItemStack(item);
+            CraftPlanner.Plan plan = new CraftPlanner(server.overworld(), null).run(target, 3);
+
+            // 部分覆盖：只给铁锭样板，其余合成步骤应全部算作缺样板
+            var partial = com.slvniubi1.recursivecraft.network.CraftTreePayload.from(
+                    plan, target, 3, java.util.Set.of(net.minecraft.world.item.Items.IRON_INGOT));
+            var result = com.slvniubi1.recursivecraft.network.PatternAudit.of(partial);
+            boolean partition = result.total() == partial.craftSteps()
+                    && result.ready() + result.missingCount() + result.unknown() == result.total()
+                    && result.ready() > 0 && result.missingCount() > 0
+                    && result.auditable();
+            boolean detailOk = true;
+            for (var missing : result.missing()) {
+                if (missing.ingredients().isEmpty() || missing.perCraft() <= 0
+                        || missing.dependents() < 0 || missing.station().isEmpty()) {
+                    detailOk = false;
+                }
+            }
+
+            var allMissing = com.slvniubi1.recursivecraft.network.PatternAudit.of(
+                    com.slvniubi1.recursivecraft.network.CraftTreePayload.from(
+                            plan, target, 3, java.util.Set.of()));
+            boolean allMissingOk = allMissing.total() > 0
+                    && allMissing.missingCount() == allMissing.total()
+                    && allMissing.ready() == 0 && allMissing.auditable();
+
+            var unknown = com.slvniubi1.recursivecraft.network.PatternAudit.of(
+                    com.slvniubi1.recursivecraft.network.CraftTreePayload.from(
+                            plan, target, 3, (java.util.Set<Item>) null));
+            boolean unknownOk = unknown.total() > 0
+                    && unknown.unknown() == unknown.total()
+                    && !unknown.auditable() && unknown.missing().isEmpty();
+
+            String text = com.slvniubi1.recursivecraft.network.PatternAudit.toText(partial, result);
+            boolean textOk = text.startsWith("[样板体检]") && text.contains("样板建议")
+                    && text.contains("缺样板");
+
+            // 新字段往返：每个合成节点的 perCraft 与原料槽位都不能丢
+            net.minecraft.network.RegistryFriendlyByteBuf buf =
+                    new net.minecraft.network.RegistryFriendlyByteBuf(
+                            io.netty.buffer.Unpooled.buffer(), server.registryAccess());
+            boolean roundtrip;
+            try {
+                com.slvniubi1.recursivecraft.network.CraftTreePayload.CODEC.encode(buf, partial);
+                var decoded = com.slvniubi1.recursivecraft.network.CraftTreePayload.CODEC.decode(buf);
+                roundtrip = decoded.entries().size() == partial.entries().size();
+                for (int i = 0; i < partial.entries().size() && roundtrip; i++) {
+                    var a = partial.entries().get(i);
+                    var b = decoded.entries().get(i);
+                    if (a.perCraft() != b.perCraft()
+                            || a.ingredients().size() != b.ingredients().size()) {
+                        roundtrip = false;
+                    }
+                }
+            } finally {
+                buf.release();
+            }
+
+            boolean ok = partition && detailOk && allMissingOk && unknownOk && textOk && roundtrip;
+            System.out.println("[RCC] pattern audit selftest: " + (ok ? "OK" : "MISMATCH")
+                    + " total=" + result.total() + " ready=" + result.ready()
+                    + " missing=" + result.missingCount() + " unknown=" + result.unknown()
+                    + " partition=" + partition + " detail=" + detailOk
+                    + " allMissing=" + allMissingOk + " unknownCase=" + unknownOk
+                    + " text=" + textOk + " roundtrip=" + roundtrip);
+        } catch (Throwable t) {
+            System.out.println("[RCC] pattern audit selftest failed: " + t);
+        }
+    }
+
+    /**
+     * 0.16 样板方案库自检：JSON 往返、坏数据拒绝、存档列表与两个网络包往返。
+     */
+    private static void patternPlanSelfTest(net.minecraft.server.MinecraftServer server) {
+        try {
+            Item item = BuiltInRegistries.ITEM.get(ResourceLocation.parse("minecraft:piston"));
+            ItemStack target = new ItemStack(item, 3);
+            var plan = new CraftPlanner(server.overworld(), null).run(target, 3);
+            var payload = com.slvniubi1.recursivecraft.network.CraftTreePayload.from(
+                    plan, target, 3, java.util.Set.of());
+            var audit = com.slvniubi1.recursivecraft.network.PatternAudit.of(payload);
+            var patternPlan = com.slvniubi1.recursivecraft.network.PatternPlan.fromAudit(
+                    payload, audit, "活塞样板");
+
+            String json = com.slvniubi1.recursivecraft.network.PatternPlan.toJson(patternPlan);
+            var decoded = com.slvniubi1.recursivecraft.network.PatternPlan.fromJson(json);
+            boolean roundtrip = decoded.name().equals("活塞样板")
+                    && decoded.target().equals("minecraft:piston")
+                    && decoded.targetCount() == 3
+                    && decoded.suggestions().size() == patternPlan.suggestions().size();
+            boolean inputsOk = true;
+            for (var suggestion : decoded.suggestions()) {
+                if (suggestion.inputs().isEmpty() || suggestion.outputCount() <= 0) inputsOk = false;
+            }
+
+            boolean rejectsBad = false;
+            try {
+                com.slvniubi1.recursivecraft.network.PatternPlan.fromJson("{}");
+            } catch (IllegalArgumentException e) {
+                rejectsBad = true;
+            }
+            boolean rejectsMod = false;
+            try {
+                com.slvniubi1.recursivecraft.network.PatternPlan.fromJson(
+                        json.replace("\"mod\":\"recursivecraft\"", "\"mod\":\"other\""));
+            } catch (IllegalArgumentException e) {
+                rejectsMod = true;
+            }
+            boolean rejectsItem = false;
+            try {
+                com.slvniubi1.recursivecraft.network.PatternPlan.fromJson(
+                        json.replace("minecraft:piston", "minecraft:no_such_item"));
+            } catch (IllegalArgumentException e) {
+                rejectsItem = true;
+            }
+
+            var second = new com.slvniubi1.recursivecraft.network.PatternPlan.Plan(
+                    "空方案", System.currentTimeMillis(), "minecraft:stick", 1, false,
+                    java.util.List.of());
+            String listJson = com.slvniubi1.recursivecraft.network.PatternPlan.toJsonList(
+                    java.util.List.of(patternPlan, second));
+            boolean listOk = com.slvniubi1.recursivecraft.network.PatternPlan.fromJsonList(listJson)
+                    .size() == 2;
+
+            net.minecraft.network.RegistryFriendlyByteBuf buf =
+                    new net.minecraft.network.RegistryFriendlyByteBuf(
+                            io.netty.buffer.Unpooled.buffer(), server.registryAccess());
+            boolean payloadOk;
+            try {
+                var action = com.slvniubi1.recursivecraft.network.PatternPlanActionPayload.save(patternPlan);
+                com.slvniubi1.recursivecraft.network.PatternPlanActionPayload.CODEC.encode(buf, action);
+                var decodedAction =
+                        com.slvniubi1.recursivecraft.network.PatternPlanActionPayload.CODEC.decode(buf);
+                payloadOk = decodedAction.action()
+                        == com.slvniubi1.recursivecraft.network.PatternPlanActionPayload.Action.SAVE
+                        && decodedAction.json().equals(json);
+
+                var listPayload = com.slvniubi1.recursivecraft.network.PatternPlanListPayload.of(
+                        java.util.List.of(patternPlan, second));
+                com.slvniubi1.recursivecraft.network.PatternPlanListPayload.CODEC.encode(buf, listPayload);
+                var decodedList =
+                        com.slvniubi1.recursivecraft.network.PatternPlanListPayload.CODEC.decode(buf);
+                payloadOk = payloadOk && decodedList.plans().size() == 2
+                        && decodedList.plans().get(0).equals(json);
+            } finally {
+                buf.release();
+            }
+
+            boolean ok = roundtrip && inputsOk && rejectsBad && rejectsMod && rejectsItem
+                    && listOk && payloadOk;
+            System.out.println("[RCC] pattern plan selftest: " + (ok ? "OK" : "MISMATCH")
+                    + " suggestions=" + decoded.suggestions().size()
+                    + " roundtrip=" + roundtrip + " inputs=" + inputsOk
+                    + " rejects=" + (rejectsBad && rejectsMod && rejectsItem)
+                    + " list=" + listOk + " payload=" + payloadOk);
+        } catch (Throwable t) {
+            System.out.println("[RCC] pattern plan selftest failed: " + t);
+        }
+    }
+
+    /**
+     * 0.17 配方选择持久化自检：合并语义（覆盖 / 删除 / 新增）与树快照回带。
+     */
+    private static void recipeChoiceSelfTest(net.minecraft.server.MinecraftServer server) {
+        try {
+            Item piston = BuiltInRegistries.ITEM.get(ResourceLocation.parse("minecraft:piston"));
+            Item iron = BuiltInRegistries.ITEM.get(ResourceLocation.parse("minecraft:iron_ingot"));
+            Item stick = BuiltInRegistries.ITEM.get(ResourceLocation.parse("minecraft:stick"));
+
+            java.util.Map<Item, String> saved = new java.util.LinkedHashMap<>();
+            saved.put(piston, "minecraft:old_recipe");
+            saved.put(iron, "minecraft:keep_recipe");
+            var requests = java.util.List.of(
+                    new com.slvniubi1.recursivecraft.network.RequestCraftTreePayload.Choice(
+                            new ItemStack(piston), "minecraft:new_recipe"),
+                    new com.slvniubi1.recursivecraft.network.RequestCraftTreePayload.Choice(
+                            new ItemStack(iron), ""),
+                    new com.slvniubi1.recursivecraft.network.RequestCraftTreePayload.Choice(
+                            new ItemStack(stick), "minecraft:third_recipe"));
+            boolean changed = com.slvniubi1.recursivecraft.network.TreeService.mergeChoices(
+                    saved, requests);
+            boolean mergeOk = changed
+                    && "minecraft:new_recipe".equals(saved.get(piston))
+                    && !saved.containsKey(iron)
+                    && "minecraft:third_recipe".equals(saved.get(stick));
+            boolean noChange = !com.slvniubi1.recursivecraft.network.TreeService.mergeChoices(
+                    saved, requests);
+
+            ItemStack target = new ItemStack(piston, 3);
+            var plan = new CraftPlanner(server.overworld(), null).run(target, 3);
+            var choices = java.util.List.of(new com.slvniubi1.recursivecraft.network
+                    .CraftTreePayload.Choice(new ItemStack(stick), "minecraft:third_recipe"));
+            var payload = com.slvniubi1.recursivecraft.network.CraftTreePayload.from(
+                    plan, target, 3, java.util.Set.of(), null, choices);
+
+            boolean roundtrip;
+            net.minecraft.network.RegistryFriendlyByteBuf buf =
+                    new net.minecraft.network.RegistryFriendlyByteBuf(
+                            io.netty.buffer.Unpooled.buffer(), server.registryAccess());
+            try {
+                com.slvniubi1.recursivecraft.network.CraftTreePayload.CODEC.encode(buf, payload);
+                var decoded = com.slvniubi1.recursivecraft.network.CraftTreePayload.CODEC.decode(buf);
+                roundtrip = decoded.choices().size() == 1
+                        && decoded.choices().get(0).item().getItem() == stick
+                        && decoded.choices().get(0).recipeId().equals("minecraft:third_recipe");
+            } finally {
+                buf.release();
+            }
+
+            boolean nullStore = com.slvniubi1.recursivecraft.plan.RecipeChoiceStore.get(null)
+                    .isEmpty();
+            boolean ok = mergeOk && noChange && roundtrip && nullStore;
+            System.out.println("[RCC] recipe choice selftest: " + (ok ? "OK" : "MISMATCH")
+                    + " merge=" + mergeOk + " idempotent=" + noChange
+                    + " payload=" + roundtrip + " emptyStore=" + nullStore);
+        } catch (Throwable t) {
+            System.out.println("[RCC] recipe choice selftest failed: " + t);
+        }
+    }
+
+    /**
+     * 0.18 任务面板自检：任务列表与操作包的编解码往返。
+     */
+    private static void tasksSelfTest(net.minecraft.server.MinecraftServer server) {
+        try {
+            var entries = java.util.List.of(
+                    new com.slvniubi1.recursivecraft.network.TasksPayload.TaskEntry(
+                            "Oak Planks", 64, "READY", 0),
+                    new com.slvniubi1.recursivecraft.network.TasksPayload.TaskEntry(
+                            "Iron Ingot", 12, "RUNNING", 37));
+            var payload = new com.slvniubi1.recursivecraft.network.TasksPayload(entries);
+            var refresh = com.slvniubi1.recursivecraft.network.TaskActionPayload.refresh();
+            var cancel = com.slvniubi1.recursivecraft.network.TaskActionPayload.cancelAll();
+
+            boolean roundtrip;
+            net.minecraft.network.RegistryFriendlyByteBuf buf =
+                    new net.minecraft.network.RegistryFriendlyByteBuf(
+                            io.netty.buffer.Unpooled.buffer(), server.registryAccess());
+            try {
+                com.slvniubi1.recursivecraft.network.TasksPayload.CODEC.encode(buf, payload);
+                var decoded =
+                        com.slvniubi1.recursivecraft.network.TasksPayload.CODEC.decode(buf);
+                roundtrip = decoded.tasks().size() == 2
+                        && decoded.tasks().get(0).label().equals("Oak Planks")
+                        && decoded.tasks().get(0).amount() == 64
+                        && decoded.tasks().get(1).percent() == 37
+                        && decoded.tasks().get(1).state().equals("RUNNING");
+
+                com.slvniubi1.recursivecraft.network.TaskActionPayload.CODEC.encode(buf, refresh);
+                var decodedRefresh =
+                        com.slvniubi1.recursivecraft.network.TaskActionPayload.CODEC.decode(buf);
+                roundtrip = roundtrip && decodedRefresh.action()
+                        == com.slvniubi1.recursivecraft.network.TaskActionPayload.Action.REFRESH;
+
+                com.slvniubi1.recursivecraft.network.TaskActionPayload.CODEC.encode(buf, cancel);
+                var decodedCancel =
+                        com.slvniubi1.recursivecraft.network.TaskActionPayload.CODEC.decode(buf);
+                roundtrip = roundtrip && decodedCancel.action()
+                        == com.slvniubi1.recursivecraft.network.TaskActionPayload.Action.CANCEL_ALL;
+            } finally {
+                buf.release();
+            }
+
+            System.out.println("[RCC] tasks selftest: " + (roundtrip ? "OK" : "MISMATCH")
+                    + " entries=" + entries.size() + " actions=2");
+        } catch (Throwable t) {
+            System.out.println("[RCC] tasks selftest failed: " + t);
+        }
+    }
+
+    /**
+     * 0.19 方案合并自检：清单累加语义与批量请求包往返。
+     */
+    private static void plansToListSelfTest(net.minecraft.server.MinecraftServer server) {
+        try {
+            Item iron = BuiltInRegistries.ITEM.get(ResourceLocation.parse("minecraft:iron_ingot"));
+            Item stick = BuiltInRegistries.ITEM.get(ResourceLocation.parse("minecraft:stick"));
+            java.util.List<ItemStack> list = new java.util.ArrayList<>();
+            int first = CraftList.merge(list, new ItemStack(iron), 10);
+            int second = CraftList.merge(list, new ItemStack(iron), 5);
+            int third = CraftList.merge(list, new ItemStack(stick), 3);
+            boolean merged = first == 1 && second == 0 && third == 1
+                    && list.size() == 2 && list.get(0).getCount() == 15
+                    && list.get(1).getCount() == 3;
+            // 覆盖语义仍在：手动在树里改数量不会变成累加
+            boolean overwrite = CraftList.put(list, new ItemStack(iron), 20)
+                    == CraftList.PutResult.UPDATED && list.get(0).getCount() == 20;
+
+            var payload = com.slvniubi1.recursivecraft.network.PlansToListPayload.of(
+                    java.util.List.of("活塞样板", "铁镐样板"), true);
+            boolean roundtrip;
+            net.minecraft.network.RegistryFriendlyByteBuf buf =
+                    new net.minecraft.network.RegistryFriendlyByteBuf(
+                            io.netty.buffer.Unpooled.buffer(), server.registryAccess());
+            try {
+                com.slvniubi1.recursivecraft.network.PlansToListPayload.CODEC.encode(buf, payload);
+                var decoded =
+                        com.slvniubi1.recursivecraft.network.PlansToListPayload.CODEC.decode(buf);
+                roundtrip = decoded.submit() && decoded.names().size() == 2
+                        && decoded.names().get(0).equals("活塞样板")
+                        && decoded.names().get(1).equals("铁镐样板");
+            } finally {
+                buf.release();
+            }
+
+            boolean ok = merged && overwrite && roundtrip;
+            System.out.println("[RCC] plans to list selftest: " + (ok ? "OK" : "MISMATCH")
+                    + " merged=" + merged + " overwrite=" + overwrite + " payload=" + roundtrip);
+        } catch (Throwable t) {
+            System.out.println("[RCC] plans to list selftest failed: " + t);
+        }
+    }
+
+    /**
+     * 0.20 批量预演自检：请求与结果包往返、汇总统计。
+     */
+    private static void batchPreviewSelfTest(net.minecraft.server.MinecraftServer server) {
+        try {
+            var entries = java.util.List.of(
+                    new com.slvniubi1.recursivecraft.network.BatchPreviewPayload.PreviewEntry(
+                            "Oak Planks", 64, "SUCCESS", 128, List.of(), 2, ""),
+                    new com.slvniubi1.recursivecraft.network.BatchPreviewPayload.PreviewEntry(
+                            "Diamond Pickaxe", 1, "NO_PATTERN", -1, List.of(), 0, ""),
+                    new com.slvniubi1.recursivecraft.network.BatchPreviewPayload.PreviewEntry(
+                            "Iron Ingot", 8, "MISSING", -1,
+                            List.of(new com.slvniubi1.recursivecraft.network.BatchPreviewPayload
+                                    .Missing("Raw Iron", 8)), 1, ""));
+            var payload = new com.slvniubi1.recursivecraft.network.BatchPreviewPayload(
+                    true, entries, 1234L);
+            boolean summary = payload.readyCount() == 1 && payload.noPatternCount() == 1
+                    && payload.missingCount() == 1 && payload.problemCount() == 2;
+
+            var request = com.slvniubi1.recursivecraft.network.RequestBatchPreviewPayload.of(
+                    new ItemStack(net.minecraft.world.item.Items.STICK), 7);
+            boolean roundtrip;
+            net.minecraft.network.RegistryFriendlyByteBuf buf =
+                    new net.minecraft.network.RegistryFriendlyByteBuf(
+                            io.netty.buffer.Unpooled.buffer(), server.registryAccess());
+            try {
+                com.slvniubi1.recursivecraft.network.BatchPreviewPayload.CODEC.encode(buf, payload);
+                var decoded =
+                        com.slvniubi1.recursivecraft.network.BatchPreviewPayload.CODEC.decode(buf);
+                roundtrip = decoded.list() && decoded.createdAt() == 1234L
+                        && decoded.entries().size() == 3
+                        && decoded.entries().get(0).maxAmount() == 128
+                        && decoded.entries().get(2).missing().get(0).amount() == 8;
+
+                com.slvniubi1.recursivecraft.network.RequestBatchPreviewPayload.CODEC.encode(buf, request);
+                var decodedRequest =
+                        com.slvniubi1.recursivecraft.network.RequestBatchPreviewPayload.CODEC.decode(buf);
+                roundtrip = roundtrip && !decodedRequest.list()
+                        && decodedRequest.target().getItem() == net.minecraft.world.item.Items.STICK
+                        && decodedRequest.count() == 7;
+
+                var listRequest = com.slvniubi1.recursivecraft.network.RequestBatchPreviewPayload.ofList();
+                com.slvniubi1.recursivecraft.network.RequestBatchPreviewPayload.CODEC.encode(buf, listRequest);
+                var decodedList =
+                        com.slvniubi1.recursivecraft.network.RequestBatchPreviewPayload.CODEC.decode(buf);
+                roundtrip = roundtrip && decodedList.list() && decodedList.target().isEmpty();
+            } finally {
+                buf.release();
+            }
+
+            boolean ok = summary && roundtrip;
+            System.out.println("[RCC] batch preview selftest: " + (ok ? "OK" : "MISMATCH")
+                    + " summary=" + summary + " payload=" + roundtrip);
+        } catch (Throwable t) {
+            System.out.println("[RCC] batch preview selftest failed: " + t);
+        }
+    }
+
+    /**
+     * 0.21 整单精算自检：基础材料总需求 / 净缺口拆分与结果包往返。
+     */
+    private static void orderAuditSelfTest(net.minecraft.server.MinecraftServer server) {
+        try {
+            Item iron = net.minecraft.world.item.Items.IRON_INGOT;
+            Item raw = net.minecraft.world.item.Items.RAW_IRON;
+            // 外部库存 5 个粗铁：10 个铁锭的总需求是 10，净缺口应该是 5
+            var plan = new CraftPlanner(server.overworld(), null, java.util.Map.of(raw, 5L))
+                    .run(new ItemStack(iron), 10);
+            long need = plan.baseDemand.getOrDefault(raw, 0L);
+            long shortfall = plan.baseNeeded.getOrDefault(raw, 0L);
+            boolean split = need == 10 && shortfall == 5 && need - shortfall == 5;
+
+            var materials = List.of(new com.slvniubi1.recursivecraft.network.OrderAuditPayload
+                    .MaterialEntry(new ItemStack(raw), 10, 5, 5,
+                    com.slvniubi1.recursivecraft.network.CraftTreePayload.PATTERN_NONE,
+                    "挖矿掉落粗铁，可直接烧炼成锭"));
+            var gaps = List.of(new ItemStack(iron));
+            var payload = new com.slvniubi1.recursivecraft.network.OrderAuditPayload(
+                    true, 3, "背包 + RS", materials, gaps, 10, 5, 5, 2, 1, true, true);
+            boolean summary = payload.shortfallKinds() == 1
+                    && payload.missingPatternKinds() == 1 && !payload.fullyFeasible();
+
+            var request = com.slvniubi1.recursivecraft.network.RequestOrderAuditPayload.ofList();
+            boolean roundtrip;
+            net.minecraft.network.RegistryFriendlyByteBuf buf =
+                    new net.minecraft.network.RegistryFriendlyByteBuf(
+                            io.netty.buffer.Unpooled.buffer(), server.registryAccess());
+            try {
+                com.slvniubi1.recursivecraft.network.OrderAuditPayload.CODEC.encode(buf, payload);
+                var decoded =
+                        com.slvniubi1.recursivecraft.network.OrderAuditPayload.CODEC.decode(buf);
+                roundtrip = decoded.list() && decoded.targetCount() == 3
+                        && decoded.materials().size() == 1
+                        && decoded.materials().get(0).need() == 10
+                        && decoded.materials().get(0).shortfall() == 5
+                        && decoded.patternGaps().size() == 1
+                        && decoded.stockAvailable() && decoded.patternKnown();
+
+                com.slvniubi1.recursivecraft.network.RequestOrderAuditPayload.CODEC.encode(buf, request);
+                var decodedRequest =
+                        com.slvniubi1.recursivecraft.network.RequestOrderAuditPayload.CODEC.decode(buf);
+                roundtrip = roundtrip && decodedRequest.list() && decodedRequest.target().isEmpty();
+            } finally {
+                buf.release();
+            }
+
+            boolean ok = split && summary && roundtrip;
+            System.out.println("[RCC] order audit selftest: " + (ok ? "OK" : "MISMATCH")
+                    + " need=" + need + " shortfall=" + shortfall
+                    + " split=" + split + " summary=" + summary + " payload=" + roundtrip);
+        } catch (Throwable t) {
+            System.out.println("[RCC] order audit selftest failed: " + t);
+        }
+    }
+
+    /**
+     * 0.22 补料清单自检：合并、勾选、清理与两个包往返。
+     */
+    private static void restockSelfTest(net.minecraft.server.MinecraftServer server) {
+        try {
+            Item iron = net.minecraft.world.item.Items.IRON_INGOT;
+            Item stick = net.minecraft.world.item.Items.STICK;
+            List<RestockList.Entry> entries = new java.util.ArrayList<>();
+            boolean first = RestockList.add(entries, new ItemStack(iron), 10);
+            boolean merged = RestockList.add(entries, new ItemStack(iron), 5);
+            boolean second = RestockList.add(entries, new ItemStack(stick), 3);
+            boolean mergeOk = first && merged && second && entries.size() == 2
+                    && entries.get(0).needed() == 10 && entries.get(1).needed() == 3;
+
+            boolean toggled = RestockList.toggle(entries, 0)
+                    && entries.get(0).done() && RestockList.doneCount(entries) == 1;
+            // 重新加入同一物品要清掉勾选（需求又变了，得重新去补）
+            boolean reAdded = RestockList.add(entries, new ItemStack(iron), 7)
+                    && !entries.get(0).done() && entries.get(0).needed() == 10;
+            int cleared = RestockList.clearDone(entries);
+            boolean clearOk = cleared == 0 && entries.size() == 2;
+            RestockList.toggle(entries, 0);
+            cleared = RestockList.clearDone(entries);
+            clearOk = clearOk && cleared == 1 && entries.size() == 1;
+
+            var action = com.slvniubi1.recursivecraft.network.RestockActionPayload.addMissing(
+                    List.of(new ItemStack(iron), new ItemStack(stick)), List.of(10, 3));
+            var list = com.slvniubi1.recursivecraft.network.RestockListPayload.of(
+                    List.of(RestockList.Entry.of(new ItemStack(iron), 10),
+                            RestockList.Entry.of(new ItemStack(stick), 3).withDone(true)));
+            boolean roundtrip;
+            net.minecraft.network.RegistryFriendlyByteBuf buf =
+                    new net.minecraft.network.RegistryFriendlyByteBuf(
+                            io.netty.buffer.Unpooled.buffer(), server.registryAccess());
+            try {
+                com.slvniubi1.recursivecraft.network.RestockActionPayload.CODEC.encode(buf, action);
+                var decodedAction =
+                        com.slvniubi1.recursivecraft.network.RestockActionPayload.CODEC.decode(buf);
+                roundtrip = decodedAction.action()
+                        == com.slvniubi1.recursivecraft.network.RestockActionPayload.Action.ADD_MISSING
+                        && decodedAction.stacks().size() == 2
+                        && decodedAction.counts().get(0) == 10;
+
+                com.slvniubi1.recursivecraft.network.RestockListPayload.CODEC.encode(buf, list);
+                var decodedList =
+                        com.slvniubi1.recursivecraft.network.RestockListPayload.CODEC.decode(buf);
+                roundtrip = roundtrip && decodedList.entries().size() == 2
+                        && decodedList.entries().get(0).needed() == 10
+                        && decodedList.entries().get(1).done();
+            } finally {
+                buf.release();
+            }
+
+            boolean emptyStore = com.slvniubi1.recursivecraft.plan.RestockStore.get(null).isEmpty();
+            boolean ok = mergeOk && toggled && reAdded && clearOk && roundtrip && emptyStore;
+            System.out.println("[RCC] restock selftest: " + (ok ? "OK" : "MISMATCH")
+                    + " merge=" + mergeOk + " toggle=" + toggled
+                    + " reAdd=" + reAdded + " clear=" + clearOk
+                    + " payload=" + roundtrip + " emptyStore=" + emptyStore);
+        } catch (Throwable t) {
+            System.out.println("[RCC] restock selftest failed: " + t);
+        }
+    }
+
+    /** 0.24 配方 / 样板一致性自检：原料比较（忽略顺序）与结果包往返。 */
+    private static void patternMatchSelfTest(net.minecraft.server.MinecraftServer server) {
+        try {
+            Item raw = net.minecraft.world.item.Items.RAW_IRON;
+            Item stick = net.minecraft.world.item.Items.STICK;
+            boolean same = com.slvniubi1.recursivecraft.network.TreeService.sameInputs(
+                    List.of(new ItemStack(raw), new ItemStack(stick)),
+                    List.of(new ItemStack(stick), new ItemStack(raw)));
+            boolean different = !com.slvniubi1.recursivecraft.network.TreeService.sameInputs(
+                    List.of(new ItemStack(raw), new ItemStack(stick)),
+                    List.of(new ItemStack(raw), new ItemStack(raw)));
+
+            var mismatch = new com.slvniubi1.recursivecraft.network.PatternMatchPayload.Mismatch(
+                    new ItemStack(net.minecraft.world.item.Items.IRON_PICKAXE), 3,
+                    List.of(new ItemStack(raw), new ItemStack(stick)),
+                    List.of(new ItemStack(stick), new ItemStack(stick)));
+            var payload = new com.slvniubi1.recursivecraft.network.PatternMatchPayload(
+                    false, 5, true, 1, 1, List.of(mismatch));
+            boolean roundtrip;
+            net.minecraft.network.RegistryFriendlyByteBuf buf =
+                    new net.minecraft.network.RegistryFriendlyByteBuf(
+                            io.netty.buffer.Unpooled.buffer(), server.registryAccess());
+            try {
+                com.slvniubi1.recursivecraft.network.PatternMatchPayload.CODEC.encode(buf, payload);
+                var decoded =
+                        com.slvniubi1.recursivecraft.network.PatternMatchPayload.CODEC.decode(buf);
+                roundtrip = !decoded.list() && decoded.checked() == 5
+                        && decoded.networkFound() && decoded.mismatches().size() == 1
+                        && decoded.mismatches().get(0).planned().size() == 2
+                        && decoded.mismatches().get(0).patterned().size() == 2;
+
+                var request = com.slvniubi1.recursivecraft.network.RequestPatternMatchPayload.ofList();
+                com.slvniubi1.recursivecraft.network.RequestPatternMatchPayload.CODEC.encode(buf, request);
+                var decodedRequest =
+                        com.slvniubi1.recursivecraft.network.RequestPatternMatchPayload.CODEC.decode(buf);
+                roundtrip = roundtrip && decodedRequest.list() && decodedRequest.target().isEmpty();
+            } finally {
+                buf.release();
+            }
+
+            boolean ok = same && different && roundtrip;
+            System.out.println("[RCC] pattern match selftest: " + (ok ? "OK" : "MISMATCH")
+                    + " orderInsensitive=" + same + " detectsDiff=" + different
+                    + " payload=" + roundtrip);
+        } catch (Throwable t) {
+            System.out.println("[RCC] pattern match selftest failed: " + t);
+        }
+    }
+
+    /**
+     * 0.28 批次库自检：名字校验、同名覆盖、上限、灌回清单的纯逻辑，以及操作包与
+     * 列表包（含整份物品与数量）的编解码往返。
+     */
+    private static void craftBatchSelfTest(net.minecraft.server.MinecraftServer server) {
+        try {
+            var batches = new java.util.ArrayList<com.slvniubi1.recursivecraft.plan.CraftBatches.Batch>();
+            List<ItemStack> items = List.of(
+                    new ItemStack(net.minecraft.world.item.Items.IRON_INGOT, 32),
+                    new ItemStack(net.minecraft.world.item.Items.REDSTONE, 16));
+
+            boolean nameOk = com.slvniubi1.recursivecraft.plan.CraftBatches.normalizeName("  主基地  自动化 ").equals("主基地 自动化")
+                    && com.slvniubi1.recursivecraft.plan.CraftBatches.normalizeName("   ") == null;
+            var added = com.slvniubi1.recursivecraft.plan.CraftBatches.put(batches,
+                    new com.slvniubi1.recursivecraft.plan.CraftBatches.Batch("甲", items));
+            var updated = com.slvniubi1.recursivecraft.plan.CraftBatches.put(batches,
+                    new com.slvniubi1.recursivecraft.plan.CraftBatches.Batch("甲", List.of()));
+            boolean putOk = added == com.slvniubi1.recursivecraft.plan.CraftBatches.PutResult.ADDED
+                    && updated == com.slvniubi1.recursivecraft.plan.CraftBatches.PutResult.UPDATED
+                    && batches.size() == 1 && batches.get(0).items().isEmpty();
+
+            // 上限：塞满后再加应为 FULL
+            for (int i = 1; i < com.slvniubi1.recursivecraft.plan.CraftBatches.MAX_BATCHES; i++) {
+                com.slvniubi1.recursivecraft.plan.CraftBatches.put(batches,
+                        new com.slvniubi1.recursivecraft.plan.CraftBatches.Batch("批" + i, items));
+            }
+            var overflow = com.slvniubi1.recursivecraft.plan.CraftBatches.put(batches,
+                    new com.slvniubi1.recursivecraft.plan.CraftBatches.Batch("超", items));
+            boolean capOk = overflow == com.slvniubi1.recursivecraft.plan.CraftBatches.PutResult.FULL
+                    && batches.size() == com.slvniubi1.recursivecraft.plan.CraftBatches.MAX_BATCHES;
+            boolean removed = com.slvniubi1.recursivecraft.plan.CraftBatches.remove(batches, "批1")
+                    && com.slvniubi1.recursivecraft.plan.CraftBatches.find(batches, "批1") == null;
+
+            var action = com.slvniubi1.recursivecraft.network.CraftBatchActionPayload.load("甲");
+            var list = com.slvniubi1.recursivecraft.network.CraftBatchListPayload.of(List.of(
+                    new com.slvniubi1.recursivecraft.plan.CraftBatches.Batch("主基地", items)));
+            boolean roundtrip;
+            net.minecraft.network.RegistryFriendlyByteBuf buf =
+                    new net.minecraft.network.RegistryFriendlyByteBuf(
+                            io.netty.buffer.Unpooled.buffer(), server.registryAccess());
+            try {
+                com.slvniubi1.recursivecraft.network.CraftBatchActionPayload.CODEC.encode(buf, action);
+                var decodedAction =
+                        com.slvniubi1.recursivecraft.network.CraftBatchActionPayload.CODEC.decode(buf);
+                roundtrip = decodedAction.action()
+                        == com.slvniubi1.recursivecraft.network.CraftBatchActionPayload.Action.LOAD
+                        && decodedAction.name().equals("甲");
+
+                com.slvniubi1.recursivecraft.network.CraftBatchListPayload.CODEC.encode(buf, list);
+                var decodedList =
+                        com.slvniubi1.recursivecraft.network.CraftBatchListPayload.CODEC.decode(buf);
+                roundtrip = roundtrip && decodedList.batches().size() == 1
+                        && decodedList.batches().get(0).name().equals("主基地")
+                        && decodedList.batches().get(0).items().size() == 2
+                        && decodedList.batches().get(0).items().get(0).getCount() == 32;
+            } finally {
+                buf.release();
+            }
+
+            boolean emptyStore = com.slvniubi1.recursivecraft.plan.CraftBatchStore.get(null).isEmpty();
+            boolean ok = nameOk && putOk && capOk && removed && roundtrip && emptyStore;
+            System.out.println("[RCC] craft batch selftest: " + (ok ? "OK" : "MISMATCH")
+                    + " name=" + nameOk + " put=" + putOk + " cap=" + capOk
+                    + " remove=" + removed + " payload=" + roundtrip + " emptyStore=" + emptyStore);
+        } catch (Throwable t) {
+            System.out.println("[RCC] craft batch selftest failed: " + t);
+        }
+    }
+
+    /**
+     * 0.27 材料定位自检：从活塞树里定位铁锭，确认能找出用到它的步骤、注册名、
+     * 来源提示与 JEI / REI 查询词；再确认一个树里根本不存在的物品返回空结果。
+     */
+    private static void materialLocatorSelfTest(net.minecraft.server.MinecraftServer server) {
+        try {
+            Item piston = BuiltInRegistries.ITEM.get(ResourceLocation.parse("minecraft:piston"));
+            ItemStack target = new ItemStack(piston);
+            CraftPlanner.Plan plan = new CraftPlanner(server.overworld(), null).run(target, 3);
+            var tree = com.slvniubi1.recursivecraft.network.CraftTreePayload.from(
+                    plan, target, 3, java.util.Set.of());
+
+            var iron = com.slvniubi1.recursivecraft.network.MaterialLocator.of(
+                    tree, net.minecraft.world.item.Items.IRON_INGOT);
+            boolean usesOk = iron.hasUses() && iron.uses().stream().allMatch(
+                    u -> u.inputCount() > 0 && !u.product().isEmpty());
+            boolean idOk = iron.itemId().equals("minecraft:iron_ingot")
+                    && !iron.hint().isEmpty();
+            boolean queryOk = com.slvniubi1.recursivecraft.network.MaterialLocator.viewerQuery(
+                    net.minecraft.world.item.Items.IRON_INGOT).equals("@minecraft:iron_ingot");
+            var absent = com.slvniubi1.recursivecraft.network.MaterialLocator.of(
+                    tree, net.minecraft.world.item.Items.DIAMOND_BLOCK);
+            boolean absentOk = !absent.hasUses() && !absent.producedInTree();
+
+            boolean ok = usesOk && idOk && queryOk && absentOk;
+            System.out.println("[RCC] material locator selftest: " + (ok ? "OK" : "MISMATCH")
+                    + " uses=" + iron.uses().size() + " id=" + iron.itemId()
+                    + " produced=" + iron.producedInTree()
+                    + " query=" + com.slvniubi1.recursivecraft.network.MaterialLocator.viewerQuery(
+                            net.minecraft.world.item.Items.IRON_INGOT)
+                    + " absent=" + absentOk);
+        } catch (Throwable t) {
+            System.out.println("[RCC] material locator selftest failed: " + t);
+        }
+    }
+
+    /** 0.23 材料来源提示自检：命名启发式要给出方向，认不出时要标明推测。 */
+    private static void materialGuideSelfTest() {
+        try {
+            String raw = MaterialGuide.text(net.minecraft.world.item.Items.RAW_IRON);
+            String ore = MaterialGuide.text(net.minecraft.world.item.Items.IRON_ORE);
+            String log = MaterialGuide.text(net.minecraft.world.item.Items.OAK_LOG);
+            String stick = MaterialGuide.text(net.minecraft.world.item.Items.STICK);
+            boolean ok = raw.contains("粗矿") && ore.contains("挖")
+                    && log.contains("砍") && stick.contains("推测");
+            System.out.println("[RCC] material guide selftest: " + (ok ? "OK" : "MISMATCH")
+                    + " raw=" + raw + " ore=" + ore + " log=" + log + " stick=" + stick);
+        } catch (Throwable t) {
+            System.out.println("[RCC] material guide selftest failed: " + t);
+        }
+    }
+
+    /**
+     * 0.8 新增的两个包（提交请求 / 结果回执）的编解码往返。
+     *
+     * <p>无头环境没有客户端，至少保证服务端写出的字段能被原样读回。</p>
+     */
+    private static void autocraftPayloadSelfTest(net.minecraft.server.MinecraftServer server) {
+        try {
+            ItemStack target = new ItemStack(BuiltInRegistries.ITEM.get(
+                    ResourceLocation.parse("minecraft:iron_ingot")));
+            var request = new com.slvniubi1.recursivecraft.network.RequestAutocraftPayload(target, 64);
+            var reply = com.slvniubi1.recursivecraft.network.AutocraftReplyPayload.of(
+                    com.slvniubi1.recursivecraft.network.AutocraftReplyPayload.Kind.SUCCESS,
+                    "已提交：铁锭 × 64");
+
+            net.minecraft.network.RegistryFriendlyByteBuf buf =
+                    new net.minecraft.network.RegistryFriendlyByteBuf(
+                            io.netty.buffer.Unpooled.buffer(), server.registryAccess());
+            try {
+                com.slvniubi1.recursivecraft.network.RequestAutocraftPayload.CODEC.encode(buf, request);
+                var decodedRequest =
+                        com.slvniubi1.recursivecraft.network.RequestAutocraftPayload.CODEC.decode(buf);
+
+                com.slvniubi1.recursivecraft.network.AutocraftReplyPayload.CODEC.encode(buf, reply);
+                var decodedReply =
+                        com.slvniubi1.recursivecraft.network.AutocraftReplyPayload.CODEC.decode(buf);
+
+                boolean ok = decodedRequest.count() == 64
+                        && decodedRequest.target().getItem() == target.getItem()
+                        && decodedReply.kind() == reply.kind()
+                        && decodedReply.message().equals(reply.message());
+
+                System.out.println("[RCC] autocraft payload roundtrip: " + (ok ? "OK" : "MISMATCH")
+                        + " count=" + decodedRequest.count()
+                        + " kind=" + decodedReply.kind()
+                        + " bytes=" + buf.readableBytes());
+            } finally {
+                buf.release();
+            }
+        } catch (Throwable t) {
+            System.out.println("[RCC] autocraft payload selftest failed: " + t);
+        }
+    }
+
+    /**
+     * 0.11 换配方自检。
+     *
+     * <p>用石台阶做样本：它同时有工作台配方和多种切石机配方，候选一定多于一条。
+     * 断言三件事：</p>
+     * <ol>
+     *   <li>默认规划能列出候选，并标出当前用的是第几条；</li>
+     *   <li>强制指定另一条时，树的根节点真的换成了那条配方；</li>
+     *   <li>请求包/树快照能把配方 id 与候选列表无损带过网络；坏 id 静默回退。</li>
+     * </ol>
+     */
+    private static void recipeSelfTest(net.minecraft.server.MinecraftServer server) {
+        try {
+            var level = server.overworld();
+            Item stairs = BuiltInRegistries.ITEM.get(
+                    ResourceLocation.parse("minecraft:stone_stairs"));
+            ItemStack target = new ItemStack(stairs);
+
+            CraftPlanner.Plan basePlan = new CraftPlanner(level, null).run(target, 4);
+            CraftPlanner.Line base = stairsLine(basePlan, stairs);
+            boolean listed = base != null && base.switchable()
+                    && base.recipeOptions().size() > 1
+                    && base.text().getString().contains("配方");
+
+            String altId = "";
+            if (base != null) {
+                for (var option : base.recipeOptions()) {
+                    if (!option.id().equals(base.recipeId())) {
+                        altId = option.id();
+                        break;
+                    }
+                }
+            }
+
+            CraftPlanner.Plan switchedPlan = new CraftPlanner(level, null)
+                    .forceRecipe(stairs, altId)
+                    .run(target, 4);
+            CraftPlanner.Line switched = stairsLine(switchedPlan, stairs);
+            boolean switchedOk = !altId.isEmpty() && switched != null
+                    && switched.recipeId().equals(altId)
+                    && switched.recipeOptions().size() == base.recipeOptions().size()
+                    // 不只是元数据变了：工作站/次数必须跟着新配方重算
+                    && (!switched.station().equals(base.station())
+                        || switched.crafts() != base.crafts());
+
+            // 坏 id：不应该抛异常，也不该把节点变成「不可合成」
+            CraftPlanner.Plan fallbackPlan = new CraftPlanner(level, null)
+                    .forceRecipe(stairs, "minecraft:definitely_not_a_recipe")
+                    .run(target, 4);
+            CraftPlanner.Line fallback = stairsLine(fallbackPlan, stairs);
+            boolean fallbackOk = fallback != null && !fallback.recipeId().isEmpty()
+                    && !fallback.recipeId().equals("minecraft:definitely_not_a_recipe");
+
+            // 树快照往返：配方 id 与候选列表逐项一致
+            var payload = com.slvniubi1.recursivecraft.network.CraftTreePayload.from(
+                    switchedPlan, target, 4, null);
+            boolean payloadOk = false;
+            net.minecraft.network.RegistryFriendlyByteBuf buf =
+                    new net.minecraft.network.RegistryFriendlyByteBuf(
+                            io.netty.buffer.Unpooled.buffer(), server.registryAccess());
+            try {
+                com.slvniubi1.recursivecraft.network.CraftTreePayload.CODEC.encode(buf, payload);
+                var decoded = com.slvniubi1.recursivecraft.network.CraftTreePayload.CODEC.decode(buf);
+                var entry = decoded.entries().stream()
+                        .filter(e -> e.stack().getItem() == stairs && e.switchable())
+                        .findFirst().orElse(null);
+                payloadOk = entry != null && entry.recipeId().equals(altId)
+                        && entry.recipes().stream().allMatch(o -> !o.label().getString().isBlank())
+                        && entry.recipes().size() == payload.entries().stream()
+                                .filter(e -> e.stack().getItem() == stairs && e.switchable())
+                                .findFirst().map(e -> e.recipes().size()).orElse(-1);
+            } finally {
+                buf.release();
+            }
+
+            // 请求包往返：清单模式 + 手动配方选择 + 聚合开关（0.13）
+            var request = new com.slvniubi1.recursivecraft.network.RequestCraftTreePayload(
+                    ItemStack.EMPTY, 0, true, true, java.util.List.of(
+                    new com.slvniubi1.recursivecraft.network.RequestCraftTreePayload.Choice(
+                            new ItemStack(stairs), altId)));
+            boolean requestOk;
+            net.minecraft.network.RegistryFriendlyByteBuf reqBuf =
+                    new net.minecraft.network.RegistryFriendlyByteBuf(
+                            io.netty.buffer.Unpooled.buffer(), server.registryAccess());
+            try {
+                com.slvniubi1.recursivecraft.network.RequestCraftTreePayload.CODEC.encode(reqBuf, request);
+                var decodedReq =
+                        com.slvniubi1.recursivecraft.network.RequestCraftTreePayload.CODEC.decode(reqBuf);
+                requestOk = decodedReq.list() && decodedReq.aggregate()
+                        && decodedReq.choices().size() == 1
+                        && decodedReq.choices().get(0).item().getItem() == stairs
+                        && decodedReq.choices().get(0).recipeId().equals(altId);
+            } finally {
+                reqBuf.release();
+            }
+
+            boolean ok = listed && switchedOk && fallbackOk && payloadOk && requestOk;
+            System.out.println("[RCC] recipe switch selftest: " + (ok ? "OK" : "MISMATCH")
+                    + " options=" + (base == null ? -1 : base.recipeOptions().size())
+                    + " recipe=" + (base == null ? "?" : base.station() + "->"
+                            + (switched == null ? "?" : switched.station()))
+                    + " switched=" + switchedOk + " fallback=" + fallbackOk
+                    + " payload=" + payloadOk + " request=" + requestOk);
+        } catch (Throwable t) {
+            System.out.println("[RCC] recipe switch selftest failed: " + t);
+            t.printStackTrace(System.out);
+        }
+    }
+
+    /**
+     * 0.12 配方对比自检。
+     *
+     * <p>用石台阶（工作台 6 石→4 台阶 / 切石机 1 石→1 台阶）验证：</p>
+     * <ol>
+     *   <li>默认规划的那条排在第一位并标「当前」；</li>
+     *   <li>每条方案的「共 N 件」等于基础材料求和，且不同方案的件数确实不同；</li>
+     *   <li>「最省」唯一，且件数就是所有方案里的最小值；</li>
+     *   <li>指定另一条配方时它会被排到第一列；</li>
+     *   <li>对比请求/结果两个包能无损过网络。</li>
+     * </ol>
+     */
+    private static void compareSelfTest(net.minecraft.server.MinecraftServer server) {
+        try {
+            var level = server.overworld();
+            Item stairs = BuiltInRegistries.ITEM.get(
+                    ResourceLocation.parse("minecraft:stone_stairs"));
+
+            var planner = new CraftPlanner(level, null, null, true);
+            var result = com.slvniubi1.recursivecraft.plan.RecipeComparison.compare(
+                    planner, stairs, 4, "", null);
+
+            boolean listed = result.options().size() >= 2
+                    && result.options().size() <= com.slvniubi1.recursivecraft.plan
+                            .RecipeComparison.MAX_OPTIONS;
+            boolean currentOk = result.options().stream()
+                    .anyMatch(o -> o.id().equals(result.currentId()) && o.current());
+
+            boolean sumOk = true;
+            boolean noManual = true;
+            long min = Long.MAX_VALUE;
+            long max = Long.MIN_VALUE;
+            for (var option : result.options()) {
+                long sum = 0;
+                for (var base : option.bases()) sum += base.amount();
+                if (sum != option.baseUnits() || sum <= 0) sumOk = false;
+                if (option.manualSteps() != -1) noManual = false;
+                min = Math.min(min, option.baseUnits());
+                max = Math.max(max, option.baseUnits());
+            }
+            boolean different = min != max;
+            final long floor = min;
+            boolean bestOk = result.options().stream()
+                    .filter(com.slvniubi1.recursivecraft.plan.RecipeComparison.Option::best)
+                    .count() == 1
+                    && result.options().stream()
+                    .filter(com.slvniubi1.recursivecraft.plan.RecipeComparison.Option::best)
+                    .allMatch(o -> o.baseUnits() == floor);
+
+            // 指定对比里最后一条为「当前」：它必须被排到第一列
+            String lastId = result.options().isEmpty() ? ""
+                    : result.options().get(result.options().size() - 1).id();
+            var pinned = com.slvniubi1.recursivecraft.plan.RecipeComparison.compare(
+                    planner, stairs, 4, lastId, null);
+            boolean pinnedOk = !lastId.isEmpty() && !pinned.options().isEmpty()
+                    && pinned.options().get(0).current()
+                    && pinned.options().get(0).id().equals(lastId);
+
+            // 两条包往返
+            var payload = com.slvniubi1.recursivecraft.network.RecipeComparisonPayload.from(result);
+            var request = new com.slvniubi1.recursivecraft.network.CompareRecipesPayload(
+                    new ItemStack(stairs), 4, result.currentId());
+            boolean payloadOk;
+            boolean requestOk;
+            net.minecraft.network.RegistryFriendlyByteBuf buf =
+                    new net.minecraft.network.RegistryFriendlyByteBuf(
+                            io.netty.buffer.Unpooled.buffer(), server.registryAccess());
+            try {
+                com.slvniubi1.recursivecraft.network.RecipeComparisonPayload.CODEC.encode(buf, payload);
+                var decoded = com.slvniubi1.recursivecraft.network.RecipeComparisonPayload.CODEC.decode(buf);
+                payloadOk = decoded.options().size() == payload.options().size()
+                        && decoded.count() == 4
+                        && decoded.target().getItem() == stairs
+                        && decoded.options().get(0).id().equals(payload.options().get(0).id())
+                        && decoded.options().get(0).bases().size()
+                            == payload.options().get(0).bases().size()
+                        && decoded.options().get(0).baseUnits() == payload.options().get(0).baseUnits()
+                        && !decoded.options().get(0).label().getString().isBlank();
+
+                com.slvniubi1.recursivecraft.network.CompareRecipesPayload.CODEC.encode(buf, request);
+                var decodedReq =
+                        com.slvniubi1.recursivecraft.network.CompareRecipesPayload.CODEC.decode(buf);
+                requestOk = decodedReq.count() == 4
+                        && decodedReq.target().getItem() == stairs
+                        && decodedReq.recipeId().equals(result.currentId());
+            } finally {
+                buf.release();
+            }
+
+            boolean ok = listed && currentOk && sumOk && noManual && different
+                    && bestOk && pinnedOk && payloadOk && requestOk;
+            System.out.println("[RCC] recipe compare selftest: " + (ok ? "OK" : "MISMATCH")
+                    + " options=" + result.options().size()
+                    + " current=" + shortId(result.currentId())
+                    + " best=" + shortId(result.options().stream()
+                            .filter(com.slvniubi1.recursivecraft.plan.RecipeComparison.Option::best)
+                            .map(com.slvniubi1.recursivecraft.plan.RecipeComparison.Option::id)
+                            .findFirst().orElse("?"))
+                    + " units=" + min + ".." + max
+                    + " listed=" + listed + " sum=" + sumOk + " diff=" + different
+                    + " bestIsMin=" + bestOk + " pinned=" + pinnedOk
+                    + " payload=" + payloadOk + " request=" + requestOk);
+        } catch (Throwable t) {
+            System.out.println("[RCC] recipe compare selftest failed: " + t);
+            t.printStackTrace(System.out);
+        }
+    }
+
+    /** 只留配方 id 的路径部分，日志不至于被命名空间撑长 */
+    private static String shortId(String id) {
+        if (id == null || id.isEmpty()) return "?";
+        int slash = id.indexOf(':');
+        return slash < 0 ? id : id.substring(slash + 1);
+    }
+
+    /** 找树里代表目标物品、且真的需要合成的第一行。 */
+    private static CraftPlanner.Line stairsLine(CraftPlanner.Plan plan, Item item) {        for (CraftPlanner.Line line : plan.lines) {
+            if (line.stack().getItem() == item && !line.station().isEmpty()
+                    && (line.kind() == CraftPlanner.Kind.ROOT
+                        || line.kind() == CraftPlanner.Kind.CRAFT)) {
+                return line;
+            }
+        }
+        return null;
+    }
+
+    /**
+     * 0.10 清单自检：纯逻辑增删改、满员保护、多目标合并、两个新包的编解码往返。
+     *
+     * <p>无头环境没有玩家，所以不测玩家的持久化存档，只测与存档无关的部分；
+     * 数量和合并的数学结果可以精确断言。</p>
+     */
+    private static void listSelfTest(net.minecraft.server.MinecraftServer server) {
+        try {
+            var level = server.overworld();
+            Item iron = BuiltInRegistries.ITEM.get(ResourceLocation.parse("minecraft:iron_ingot"));
+            Item stick = BuiltInRegistries.ITEM.get(ResourceLocation.parse("minecraft:stick"));
+
+            // 1) 增删改：同一物品覆盖数量，不重复占位
+            java.util.List<ItemStack> items = new java.util.ArrayList<>();
+            var add = com.slvniubi1.recursivecraft.plan.CraftList.put(items, new ItemStack(iron), 10);
+            var update = com.slvniubi1.recursivecraft.plan.CraftList.put(items, new ItemStack(iron), 20);
+            var addSecond = com.slvniubi1.recursivecraft.plan.CraftList.put(items, new ItemStack(stick), 5);
+            boolean crud = add == com.slvniubi1.recursivecraft.plan.CraftList.PutResult.ADDED
+                    && update == com.slvniubi1.recursivecraft.plan.CraftList.PutResult.UPDATED
+                    && addSecond == com.slvniubi1.recursivecraft.plan.CraftList.PutResult.ADDED
+                    && items.size() == 2
+                    && items.get(0).getItem() == iron && items.get(0).getCount() == 20
+                    && com.slvniubi1.recursivecraft.plan.CraftList.remove(items, 1)
+                    && items.size() == 1;
+
+            // 2) 满员保护：第 25 个不同物品要被拒绝，已有数量不受影响
+            java.util.List<ItemStack> cappedList = new java.util.ArrayList<>();
+            int max = com.slvniubi1.recursivecraft.plan.CraftList.MAX_ITEMS;
+            java.util.List<Item> pool = BuiltInRegistries.ITEM.stream()
+                    .filter(i -> i != net.minecraft.world.item.Items.AIR)
+                    .limit(max + 1)
+                    .toList();
+            for (int i = 0; i < max && i < pool.size(); i++) {
+                com.slvniubi1.recursivecraft.plan.CraftList.put(cappedList, new ItemStack(pool.get(i)), 1);
+            }
+            boolean capped = cappedList.size() == max
+                    && com.slvniubi1.recursivecraft.plan.CraftList.put(cappedList,
+                            new ItemStack(pool.get(max)), 1)
+                        == com.slvniubi1.recursivecraft.plan.CraftList.PutResult.FULL;
+
+            // 3) 多目标合并：铁锭 10 + 5 只需要 15 个粗铁，而不是 10 和 5 各算一遍
+            var multi = new CraftPlanner(level, null).run(java.util.List.of(
+                    new ItemStack(iron, 10), new ItemStack(iron, 5)));
+            long raw = multi.baseNeeded.getOrDefault(net.minecraft.world.item.Items.RAW_IRON, 0L);
+            boolean merged = multi.roots.size() == 2 && raw == 15
+                    && multi.lines.stream().filter(l ->
+                            l.kind() == CraftPlanner.Kind.ROOT).count() == 2;
+
+            // 4) 清单 payload 往返（多目标 + 空清单）
+            java.util.List<ItemStack> targets = java.util.List.of(
+                    new ItemStack(iron, 10), new ItemStack(stick, 8));
+            var plan = new CraftPlanner(level, null).run(targets);
+            var payload = com.slvniubi1.recursivecraft.network.CraftTreePayload.fromList(
+                    plan, targets, java.util.Set.of());
+
+            boolean listRoundtrip;
+            boolean emptyRoundtrip;
+            net.minecraft.network.RegistryFriendlyByteBuf buf =
+                    new net.minecraft.network.RegistryFriendlyByteBuf(
+                            io.netty.buffer.Unpooled.buffer(), server.registryAccess());
+            try {
+                com.slvniubi1.recursivecraft.network.CraftTreePayload.CODEC.encode(buf, payload);
+                var decoded = com.slvniubi1.recursivecraft.network.CraftTreePayload.CODEC.decode(buf);
+                listRoundtrip = decoded.list()
+                        && decoded.targets().size() == 2
+                        && decoded.targets().get(1).count() == 8
+                        && decoded.targets().get(1).stack().getItem() == stick
+                        && decoded.entries().size() == payload.entries().size()
+                        && decoded.bases().size() == payload.bases().size();
+
+                var empty = com.slvniubi1.recursivecraft.network.CraftTreePayload.emptyList();
+                com.slvniubi1.recursivecraft.network.CraftTreePayload.CODEC.encode(buf, empty);
+                var decodedEmpty =
+                        com.slvniubi1.recursivecraft.network.CraftTreePayload.CODEC.decode(buf);
+                emptyRoundtrip = decodedEmpty.list() && decodedEmpty.targets().isEmpty()
+                        && decodedEmpty.entries().isEmpty() && decodedEmpty.target().isEmpty();
+            } finally {
+                buf.release();
+            }
+
+            // 5) 清单操作包往返：ADD 带目标与数量，REMOVE 带下标
+            var addAction = com.slvniubi1.recursivecraft.network.CraftListActionPayload.add(
+                    new ItemStack(iron), 7);
+            var removeAction = com.slvniubi1.recursivecraft.network.CraftListActionPayload.remove(3);
+            boolean actionRoundtrip;
+            net.minecraft.network.RegistryFriendlyByteBuf actionBuf =
+                    new net.minecraft.network.RegistryFriendlyByteBuf(
+                            io.netty.buffer.Unpooled.buffer(), server.registryAccess());
+            try {
+                com.slvniubi1.recursivecraft.network.CraftListActionPayload.CODEC.encode(actionBuf, addAction);
+                var decodedAdd =
+                        com.slvniubi1.recursivecraft.network.CraftListActionPayload.CODEC.decode(actionBuf);
+                com.slvniubi1.recursivecraft.network.CraftListActionPayload.CODEC.encode(actionBuf, removeAction);
+                var decodedRemove =
+                        com.slvniubi1.recursivecraft.network.CraftListActionPayload.CODEC.decode(actionBuf);
+                actionRoundtrip = decodedAdd.action()
+                        == com.slvniubi1.recursivecraft.network.CraftListActionPayload.Action.ADD
+                        && decodedAdd.count() == 7
+                        && decodedAdd.target().getItem() == iron
+                        && decodedRemove.action()
+                        == com.slvniubi1.recursivecraft.network.CraftListActionPayload.Action.REMOVE
+                        && decodedRemove.index() == 3;
+            } finally {
+                actionBuf.release();
+            }
+
+            boolean ok = crud && capped && merged && listRoundtrip && emptyRoundtrip && actionRoundtrip;
+            System.out.println("[RCC] craft list selftest: " + (ok ? "OK" : "MISMATCH")
+                    + " crud=" + crud + " capped=" + capped
+                    + " merged=" + merged + "(raw=" + raw + ")"
+                    + " payload=" + listRoundtrip + " empty=" + emptyRoundtrip
+                    + " action=" + actionRoundtrip);
+        } catch (Throwable t) {
+            System.out.println("[RCC] craft list selftest failed: " + t);
+        }
+    }
+
+    private int rsPhase = -1;
+    private int rsDelay;
+    private net.minecraft.core.BlockPos rsControllerPos;
+    private net.minecraft.core.BlockPos rsStoragePos;
+    private net.minecraft.core.BlockPos rsCrafterPos;
+    private net.minecraft.world.level.block.Block rsCrafterBlock;
+    private net.minecraft.core.BlockPos rsCablePos;
+    private net.minecraft.world.level.block.Block rsCableBlock;
+    /** 0.13：第二张互不相连的网络，用来验证聚合 */
+    private net.minecraft.core.BlockPos rsController2Pos;
+    private net.minecraft.core.BlockPos rsStorage2Pos;
+    private net.minecraft.core.BlockPos rsCable2Pos;
+
+    /**
+     * 无头验证 RS 链路，两阶段：
+     *
+     * <p>阶段 0（网络建立后）：读库存 → 验证无样板守卫 → 往自动合成器注入
+     * 「1 原木 → 4 木板」的真样板。</p>
+     * <p>阶段 1（再等 20 tick）：真正提交一次合成，检查任务入队与取消。</p>
+     */
+    private void refinedStorageSelfTest(net.minecraft.server.level.ServerLevel level) {
+        if (!net.neoforged.fml.ModList.get().isLoaded("refinedstorage")) {
+            System.out.println("[RCC] RS selftest skipped (refinedstorage not loaded)");
+            return;
+        }
+        rsControllerPos = new net.minecraft.core.BlockPos(8, 120, 8);
+        rsStoragePos = rsControllerPos.south().east();
+        rsCrafterPos = rsControllerPos.south(2);
+        rsCablePos = rsControllerPos.south();
+        // 第二张网络放在 7 格之外，不与主网络接触；扫描半径内能同时看到两张
+        rsController2Pos = rsControllerPos.offset(7, 0, 0);
+        rsCable2Pos = rsController2Pos.south();
+        rsStorage2Pos = rsCable2Pos.east();
+        var controller = BuiltInRegistries.BLOCK.get(
+                ResourceLocation.parse("refinedstorage:creative_controller"));
+        var storageBlock = BuiltInRegistries.BLOCK.get(
+                ResourceLocation.parse("refinedstorage:1k_storage_block"));
+        var crafter = BuiltInRegistries.BLOCK.get(
+                ResourceLocation.parse("refinedstorage:autocrafter"));
+        var cable = BuiltInRegistries.BLOCK.get(
+                ResourceLocation.parse("refinedstorage:cable"));
+        if (controller == net.minecraft.world.level.block.Blocks.AIR
+                || storageBlock == net.minecraft.world.level.block.Blocks.AIR
+                || crafter == net.minecraft.world.level.block.Blocks.AIR
+                || cable == net.minecraft.world.level.block.Blocks.AIR) {
+            System.out.println("[RCC] RS selftest skipped (blocks not registered)");
+            return;
+        }
+        level.setBlockAndUpdate(rsControllerPos, controller.defaultBlockState());
+        level.setBlockAndUpdate(rsStoragePos, storageBlock.defaultBlockState());
+        level.setBlockAndUpdate(rsCrafterPos, crafter.defaultBlockState());
+        level.setBlockAndUpdate(rsController2Pos, controller.defaultBlockState());
+        level.setBlockAndUpdate(rsStorage2Pos, storageBlock.defaultBlockState());
+        rsCrafterBlock = crafter;
+        rsCableBlock = cable;
+
+        // 网络在方块实体首次 tick 时才真正建立，等 20 tick 再探测
+        rsPhase = 0;
+        rsDelay = 20;
+        net.neoforged.neoforge.common.NeoForge.EVENT_BUS.addListener(this::onRsProbeTick);
+    }
+
+    private void onRsProbeTick(net.neoforged.neoforge.event.tick.ServerTickEvent.Post event) {
+        if (rsPhase < 0) return;
+        if (--rsDelay > 0) return;
+
+        var level = event.getServer().overworld();
+        boolean finished = false;
+        try {
+            if (rsPhase == 0) {
+                // 机器先就位，最后放线缆：线缆放置时会扫描两侧邻居
+                level.setBlockAndUpdate(rsCablePos, rsCableBlock.defaultBlockState());
+                level.setBlockAndUpdate(rsCable2Pos, rsCableBlock.defaultBlockState());
+                rsPhase = 1;
+                rsDelay = 20;
+                return;
+            }
+
+            if (rsPhase == 1) {
+                System.out.println("[RCC] RS selftest: " + invoke("RefinedStorageStock", "selfTest",
+                        new Class<?>[]{net.minecraft.world.level.Level.class,
+                                net.minecraft.core.BlockPos.class, Item.class, long.class},
+                        level, rsControllerPos, net.minecraft.world.item.Items.DIAMOND, 64L));
+
+                System.out.println("[RCC] RS autocrafting selftest: " + invoke("RefinedStorageAutocrafting",
+                        "selfTest",
+                        new Class<?>[]{net.minecraft.world.level.Level.class,
+                                net.minecraft.core.BlockPos.class, Item.class},
+                        level, rsControllerPos, net.minecraft.world.item.Items.DIAMOND_PICKAXE));
+
+                // 0.5 预览：主网络上没有钻石镐的样板，期望 NO_PATTERN（不发异步请求、不抛异常）
+                System.out.println("[RCC] RS preview (main net, no pattern): "
+                        + invoke("RefinedStorageAutocrafting", "previewBlocking",
+                        new Class<?>[]{net.minecraft.world.level.Level.class,
+                                net.minecraft.core.BlockPos.class, Item.class, long.class, long.class},
+                        level, rsControllerPos, net.minecraft.world.item.Items.DIAMOND_PICKAXE,
+                        1L, 3000L));
+
+                System.out.println("[RCC] RS topology: " + invoke("RsPatternProbe", "topology",
+                        new Class<?>[]{net.minecraft.world.level.Level.class,
+                                net.minecraft.core.BlockPos[].class},
+                        level, new net.minecraft.core.BlockPos[]{
+                                rsControllerPos, rsCablePos, rsStoragePos, rsCrafterPos}));
+
+                System.out.println("[RCC] RS pattern inject: " + invoke("RsPatternProbe", "inject",
+                        new Class<?>[]{net.minecraft.world.level.Level.class,
+                                net.minecraft.core.BlockPos.class},
+                        level, rsCrafterPos));
+
+                // 0.13 多网络聚合：往第二张网络注入只属于它的物品，再从主网络位置扫描
+                System.out.println("[RCC] RS stock aggregate selftest: "
+                        + invoke("RefinedStorageStock", "aggregateSelfTest",
+                        new Class<?>[]{net.minecraft.world.level.Level.class,
+                                net.minecraft.core.BlockPos.class, net.minecraft.core.BlockPos.class,
+                                Item.class, long.class},
+                        level, rsControllerPos, rsController2Pos,
+                        net.minecraft.world.item.Items.GOLD_INGOT, 32L));
+
+                rsPhase = 2;
+                rsDelay = 20;
+                return;
+            }
+
+            System.out.println("[RCC] RS autocraft submit: " + invoke("RsPatternProbe", "probe",
+                    new Class<?>[]{net.minecraft.world.level.Level.class,
+                            net.minecraft.core.BlockPos.class, Item.class, long.class},
+                    level, rsCrafterPos, net.minecraft.world.item.Items.OAK_PLANKS, 4L));
+
+            // 0.9 样板覆盖：注入过原木→木板样板，期望木板有、钻石镐没有
+            System.out.println("[RCC] RS pattern coverage: "
+                    + invoke("RefinedStorageAutocrafting", "selfTestPatterns",
+                    new Class<?>[]{net.minecraft.world.level.Level.class,
+                            net.minecraft.core.BlockPos.class, Item.class, Item.class},
+                    level, rsCrafterPos, net.minecraft.world.item.Items.OAK_PLANKS,
+                    net.minecraft.world.item.Items.DIAMOND_PICKAXE));
+            finished = true;
+        } catch (Throwable t) {
+            System.out.println("[RCC] RS selftest failed: " + t);
+            t.printStackTrace(System.out);
+            finished = true;
+        } finally {
+            if (finished) {
+                rsPhase = -1;
+                level.removeBlock(rsControllerPos, false);
+                level.removeBlock(rsStoragePos, false);
+                level.removeBlock(rsCrafterPos, false);
+                level.removeBlock(rsControllerPos.south(), false);
+                level.removeBlock(rsController2Pos, false);
+                level.removeBlock(rsStorage2Pos, false);
+                level.removeBlock(rsCable2Pos, false);
+            }
+        }
+    }
+
+    /** 反射调用 integration 包里的桥接方法，RS 缺席时不影响主类加载 */
+    private static Object invoke(String simpleName, String method, Class<?>[] types, Object... args)
+            throws ReflectiveOperationException {
+        Class<?> bridge = Class.forName("com.slvniubi1.recursivecraft.integration." + simpleName);
+        return bridge.getMethod(method, types).invoke(null, args);
+    }
+}
