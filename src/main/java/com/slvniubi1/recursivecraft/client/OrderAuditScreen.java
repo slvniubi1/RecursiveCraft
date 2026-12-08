@@ -77,14 +77,14 @@ public final class OrderAuditScreen extends Screen {
     @Override
     public void render(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
         renderBackground(graphics, mouseX, mouseY, partialTick);
-        graphics.fill(left - 1, top - 1, left + panelW + 1, top + panelH + 1, 0xFF0E0E0E);
-        graphics.fill(left, top, left + panelW, top + panelH, 0xF01C1C1C);
+        graphics.fill(left - 1, top - 1, left + panelW + 1, top + panelH + 1, 0xFF000000);
+        graphics.fill(left, top, left + panelW, top + panelH, 0xFF141414);
 
         graphics.drawString(font, (data.list() ? "清单精算 · " : "目标精算 · ")
-                + data.targetCount() + " 项", left + PAD, top + 6, 0xFFFFFF, false);
+                + data.targetCount() + " 项", left + PAD, top + 6, 0xFFFFFF, true);
         String sub = "库存：" + data.stockLabel();
         graphics.drawString(font, font.plainSubstrByWidth(sub, panelW - 110),
-                left + PAD + 50, top + 25, 0x9E9E9E, false);
+                left + PAD + 50, top + 25, 0x9E9E9E, true);
 
         drawBanner(graphics);
 
@@ -92,11 +92,11 @@ public final class OrderAuditScreen extends Screen {
         graphics.enableScissor(left + 2, listTop, left + panelW - 2, listBottom);
         int y = listTop + 2 - scroll;
         graphics.drawString(font, "基础材料账单（需求 / 库存抵 / 还缺）",
-                left + PAD, y, 0x8FD8FF, false);
+                left + PAD, y, 0x8FD8FF, true);
         y += ROW;
         if (data.materials().isEmpty()) {
             graphics.drawString(font, "✓ 没有需要额外准备的基础材料",
-                    left + PAD, y, 0x55FF55, false);
+                    left + PAD, y, 0x55FF55, true);
             y += ROW;
         }
         for (OrderAuditPayload.MaterialEntry entry : data.materials()) {
@@ -108,15 +108,15 @@ public final class OrderAuditScreen extends Screen {
 
         y += 6;
         graphics.drawString(font, "没有 RS 样板的合成步骤（" + data.patternGaps().size() + " 步）",
-                left + PAD, y, 0x8FD8FF, false);
+                left + PAD, y, 0x8FD8FF, true);
         y += ROW;
         if (!data.patternKnown()) {
             graphics.drawString(font, "样板状态未知：没有连上 RS 网络，或当前界面查不到网络",
-                    left + PAD, y, 0xFF5555, false);
+                    left + PAD, y, 0xFF5555, true);
             y += ROW;
         } else if (data.patternGaps().isEmpty()) {
             graphics.drawString(font, "✓ 所有合成步骤都有样板",
-                    left + PAD, y, 0x55FF55, false);
+                    left + PAD, y, 0x55FF55, true);
             y += ROW;
         } else {
             int x = left + PAD;
@@ -128,7 +128,7 @@ public final class OrderAuditScreen extends Screen {
                 if (y + ROW > listTop && y < listBottom) {
                     graphics.renderItem(stack, x, y + 1);
                     graphics.drawString(font, font.plainSubstrByWidth(
-                            stack.getHoverName().getString(), 54), x + 19, y + 5, 0xFFFF55, false);
+                            stack.getHoverName().getString(), 54), x + 19, y + 5, 0xFFFF55, true);
                 }
                 x += 76;
             }
@@ -140,7 +140,7 @@ public final class OrderAuditScreen extends Screen {
         String hint = System.currentTimeMillis() < statusUntil ? status
                 : "点击材料查看详情 / 定位 · Esc 返回";
         graphics.drawString(font, font.plainSubstrByWidth(hint, panelW - 20),
-                left + PAD, listBottom + 6, 0x7F7F7F, false);
+                left + PAD, listBottom + 6, 0xB8B8B8, true);
 
         super.render(graphics, mouseX, mouseY, partialTick);
 
@@ -159,7 +159,7 @@ public final class OrderAuditScreen extends Screen {
         String line1 = ok ? "✓ 整单材料齐、样板全，可直接提交"
                 : "还缺 " + data.shortfallKinds() + " 种材料（" + data.totalShortfall() + " 件）";
         graphics.drawString(font, font.plainSubstrByWidth(line1, panelW - 24),
-                x + 6, y + 4, ok ? 0x55FF55 : 0xFFFF55, false);
+                x + 6, y + 4, ok ? 0x55FF55 : 0xFFFF55, true);
 
         String line2;
         if (!data.stockAvailable()) {
@@ -173,7 +173,7 @@ public final class OrderAuditScreen extends Screen {
                     + " 件 · 库存抵 " + data.totalCovered() + " 件";
         }
         graphics.drawString(font, font.plainSubstrByWidth(line2, panelW - 24),
-                x + 6, y + 17, 0xDDDDDD, false);
+                x + 6, y + 17, 0xDDDDDD, true);
     }
 
     private void drawMaterial(GuiGraphics graphics, OrderAuditPayload.MaterialEntry entry,
@@ -183,16 +183,16 @@ public final class OrderAuditScreen extends Screen {
         graphics.renderItem(entry.stack(), x, y + 1);
         graphics.drawString(font,
                 font.plainSubstrByWidth(entry.stack().getHoverName().getString(), 130),
-                x + 22, y + 5, 0xFFFFFF, false);
+                x + 22, y + 5, 0xFFFFFF, true);
 
         String amounts = entry.need() + " / " + entry.covered() + " / " + entry.shortfall();
         graphics.drawString(font, amounts, right - font.width(amounts) - 4, y + 5,
-                entry.shortfall() > 0 ? 0xFFFF55 : 0x55FF55, false);
+                entry.shortfall() > 0 ? 0xFFFF55 : 0x55FF55, true);
 
         if (entry.pattern() == CraftTreePayload.PATTERN_READY) {
-            graphics.drawString(font, "样板✓", x + 150, y + 5, 0x55FF55, false);
+            graphics.drawString(font, "样板✓", x + 150, y + 5, 0x55FF55, true);
         } else if (entry.pattern() == CraftTreePayload.PATTERN_NONE) {
-            graphics.drawString(font, "无样板", x + 150, y + 5, 0xFF8855, false);
+            graphics.drawString(font, "无样板", x + 150, y + 5, 0xFF8855, true);
         }
 
         if (!entry.hint().isEmpty()

@@ -841,12 +841,12 @@ public final class CraftTreeScreen extends Screen {
         }
 
         graphics.fill(left - 1, top - 1, left + panelW + 1, top + panelH + 1, 0xFF101010);
-        graphics.fill(left, top, left + panelW, top + panelH, 0xF01C1C1C);
+        graphics.fill(left, top, left + panelW, top + panelH, 0xFF141414);
 
         int reserve = headerReserve();
         String title = titleText();
         graphics.drawString(font, font.plainSubstrByWidth(title, panelW - reserve),
-                left + 10, top + 7, 0xFFFFFF, false);
+                left + 10, top + 7, 0xFFFFFF, true);
 
         if (searchOpen && searchBox != null) {
             subtitleHovered = false;
@@ -854,12 +854,12 @@ public final class CraftTreeScreen extends Screen {
                 String hits = searchMatches + " 项";
                 int hitsX = left + panelW - 10 - font.width(hits);
                 graphics.drawString(font, hits, hitsX, top + 21,
-                        searchMatches > 0 ? 0xFFFF55 : 0xFF5555, false);
+                        searchMatches > 0 ? 0xFFFF55 : 0xFF5555, true);
             }
         } else {
             String subtitle = subtitleText();
             String shownSubtitle = font.plainSubstrByWidth(subtitle, panelW - 20);
-            graphics.drawString(font, shownSubtitle, left + 10, top + 20, 0x9E9E9E, false);
+            graphics.drawString(font, shownSubtitle, left + 10, top + 20, 0x9E9E9E, true);
             subtitleHovered = mouseX >= left + 10 && mouseX <= left + 10 + font.width(shownSubtitle)
                     && mouseY >= top + 19 && mouseY <= top + 31;
         }
@@ -919,7 +919,7 @@ public final class CraftTreeScreen extends Screen {
             String empty = listMode
                     ? "清单是空的：在任意合成树里点「＋清单」"
                     : (gapsOnly ? "所有材料都已凑齐" : "没有可展开的配方");
-            graphics.drawString(font, empty, left + 14, listTop + 8, 0x9E9E9E, false);
+            graphics.drawString(font, empty, left + 14, listTop + 8, 0x9E9E9E, true);
             return;
         }
 
@@ -1006,7 +1006,7 @@ public final class CraftTreeScreen extends Screen {
         String shownName = font.plainSubstrByWidth(name, nameRoom);
         drawHighlighted(graphics, shownName, x + 20, textY, color);
         int countX = x + 20 + font.width(shownName) + 6;
-        graphics.drawString(font, countText, countX, textY, 0xFFFFFF, false);
+        graphics.drawString(font, countText, countX, textY, 0xFFFFFF, true);
 
         if (!entry.station().isEmpty()) {
             String station = entry.station() + " " + entry.crafts() + " 次";
@@ -1014,24 +1014,24 @@ public final class CraftTreeScreen extends Screen {
             int room = contentRight - 6 - stationX;
             if (room > 12) {
                 graphics.drawString(font, font.plainSubstrByWidth(station, room),
-                        stationX, textY, 0x55FFFF, false);
+                        stationX, textY, 0x55FFFF, true);
             }
         }
 
         if (!recipeText.isEmpty()) {
             boolean onRecipe = hovered && mouseX >= recipeX && mouseX <= recipeX + recipeW;
             graphics.drawString(font, recipeText, recipeX, textY,
-                    onRecipe ? 0xFFFF55 : 0xFFAA00, false);
+                    onRecipe ? 0xFFFF55 : 0xFFAA00, true);
         }
 
         if (!badge.isEmpty()) {
-            graphics.drawString(font, badge, badgeX, textY, badgeColor, false);
+            graphics.drawString(font, badge, badgeX, textY, badgeColor, true);
         }
 
         if (removable) {
             boolean onRemove = hovered && mouseX >= left + panelW - 20;
             graphics.drawString(font, "×", left + panelW - 13, textY,
-                    onRemove ? 0xFF5555 : 0x886666, false);
+                    onRemove ? 0xFF5555 : 0x886666, true);
         }
 
         if (hovered) {
@@ -1047,12 +1047,12 @@ public final class CraftTreeScreen extends Screen {
     private void drawHighlighted(GuiGraphics graphics, String text, int x, int y, int color) {
         String query = searchText == null ? "" : searchText.trim().toLowerCase(Locale.ROOT);
         if (query.isEmpty() || text.isEmpty()) {
-            graphics.drawString(font, text, x, y, color, false);
+            graphics.drawString(font, text, x, y, color, true);
             return;
         }
         int hit = text.toLowerCase(Locale.ROOT).indexOf(query);
         if (hit < 0) {
-            graphics.drawString(font, text, x, y, color, false);
+            graphics.drawString(font, text, x, y, color, true);
             return;
         }
         int end = Math.min(text.length(), hit + query.length());
@@ -1061,15 +1061,15 @@ public final class CraftTreeScreen extends Screen {
         String after = text.substring(end);
         int cursor = x;
         if (!before.isEmpty()) {
-            graphics.drawString(font, before, cursor, y, color, false);
+            graphics.drawString(font, before, cursor, y, color, true);
             cursor += font.width(before);
         }
         if (!middle.isEmpty()) {
-            graphics.drawString(font, middle, cursor, y, 0xFFFF55, false);
+            graphics.drawString(font, middle, cursor, y, 0xFFFF55, true);
             cursor += font.width(middle);
         }
         if (!after.isEmpty()) {
-            graphics.drawString(font, after, cursor, y, color, false);
+            graphics.drawString(font, after, cursor, y, color, true);
         }
     }
 
@@ -1156,14 +1156,14 @@ public final class CraftTreeScreen extends Screen {
 
         if (listMode && data.targets().isEmpty()) {
             graphics.drawString(font, "清单是空的：在合成树里点「＋清单」添加目标",
-                    left + 10, y + 6, 0x9E9E9E, false);
+                    left + 10, y + 6, 0x9E9E9E, true);
             return;
         }
         if (data.bases().isEmpty()) {
             String done = data.aggregated()
                     ? "✓ 聚合库存足够（自动合成仍按当前网格）"
                     : "✓ 库存足够，可直接合成";
-            graphics.drawString(font, done, left + 10, y + 6, 0x55FF55, false);
+            graphics.drawString(font, done, left + 10, y + 6, 0x55FF55, true);
         } else {
             StringBuilder missing = new StringBuilder("还缺：");
             int shown = Math.min(2, data.bases().size());
@@ -1174,7 +1174,7 @@ public final class CraftTreeScreen extends Screen {
             }
             if (data.bases().size() > shown) missing.append("   …");
             graphics.drawString(font, font.plainSubstrByWidth(missing.toString(), panelW - 20),
-                    left + 10, y + 6, 0xFFFF55, false);
+                    left + 10, y + 6, 0xFFFF55, true);
         }
 
         StringBuilder line = new StringBuilder();
@@ -1199,7 +1199,7 @@ public final class CraftTreeScreen extends Screen {
         }
         if (line.length() > 0) {
             graphics.drawString(font, font.plainSubstrByWidth(line.toString(), panelW - 20),
-                    left + 10, y + 18, 0x55FFFF, false);
+                    left + 10, y + 18, 0x55FFFF, true);
         }
     }
 
@@ -1217,7 +1217,7 @@ public final class CraftTreeScreen extends Screen {
         graphics.fill(x, y, x + boxW, y + boxH, 0xE0202020);
         graphics.fill(x, y, x + 2, y + boxH, statusColor);
         for (int i = 0; i < shown; i++) {
-            graphics.drawString(font, lines.get(i), x + 8, y + 4 + i * 10, statusColor, false);
+            graphics.drawString(font, lines.get(i), x + 8, y + 4 + i * 10, statusColor, true);
         }
     }
 

@@ -111,27 +111,27 @@ public final class PatternPlanScreen extends Screen {
     @Override
     public void render(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
         renderBackground(graphics, mouseX, mouseY, partialTick);
-        graphics.fill(left - 1, top - 1, left + panelW + 1, top + panelH + 1, 0xFF0E0E0E);
-        graphics.fill(left, top, left + panelW, top + panelH, 0xF01C1C1C);
+        graphics.fill(left - 1, top - 1, left + panelW + 1, top + panelH + 1, 0xFF000000);
+        graphics.fill(left, top, left + panelW, top + panelH, 0xFF141414);
 
         graphics.drawString(font, "样板方案库 · " + plans.size() + "/" + PatternPlan.MAX_PLANS,
-                left + PAD, top + 6, 0xFFFFFF, false);
+                left + PAD, top + 6, 0xFFFFFF, true);
         String hint = System.currentTimeMillis() < statusUntil ? status
                 : "点一条查看 · 导入 / 导出都是 JSON 文本，不写 RS 网络";
         graphics.drawString(font, font.plainSubstrByWidth(hint, panelW - 20),
                 left + PAD, top + 27, statusUntil > System.currentTimeMillis()
-                        ? 0x55FF55 : 0x9E9E9E, false);
+                        ? 0x55FF55 : 0x9E9E9E, true);
 
         if (importOpen) {
             graphics.drawString(font, "粘贴 JSON 后按回车保存（同名会覆盖）",
-                    left + PAD, top + 64, 0xFFFF55, false);
+                    left + PAD, top + 64, 0xFFFF55, true);
         }
 
         int y = listTop + (importOpen ? 22 : 0) - scroll;
         graphics.enableScissor(left + 2, listTop, left + panelW - 2, listBottom);
         if (plans.isEmpty()) {
             graphics.drawString(font, "还没有方案：在样板体检里点「导出 JSON」复制，再回来导入",
-                    left + PAD, y + 6, 0x9E9E9E, false);
+                    left + PAD, y + 6, 0x9E9E9E, true);
         }
         for (int i = 0; i < plans.size(); i++) {
             PatternPlan.Plan plan = plans.get(i);
@@ -142,20 +142,20 @@ public final class PatternPlanScreen extends Screen {
             int boxX = left + PAD + 4;
             graphics.fill(boxX, y + 5, boxX + 10, y + 15, 0xFF111111);
             graphics.fill(boxX + 1, y + 6, boxX + 9, y + 14, checked ? 0xFF55AA55 : 0xFF444444);
-            if (checked) graphics.drawString(font, "✓", boxX + 2, y + 6, 0xFFFFFF, false);
+            if (checked) graphics.drawString(font, "✓", boxX + 2, y + 6, 0xFFFFFF, true);
             graphics.drawString(font,
                     font.plainSubstrByWidth(plan.name(), panelW - 150),
-                    left + PAD + 20, y + 6, active ? 0xFFFFFF : 0xDDDDDD, false);
+                    left + PAD + 20, y + 6, active ? 0xFFFFFF : 0xDDDDDD, true);
             String count = plan.suggestions().size() + " 条";
             graphics.drawString(font, count, left + panelW - PAD - font.width(count) - 4,
-                    y + 6, 0x8FD8FF, false);
+                    y + 6, 0x8FD8FF, true);
             y += ROW;
         }
         graphics.disableScissor();
 
         graphics.fill(left + PAD, listBottom, left + panelW - PAD, listBottom + 1, 0xFF3A3A3A);
         graphics.drawString(font, "点行多选 · Shift+点查看 · →清单 合并目标 · Esc 返回",
-                left + PAD, top + panelH - 18, 0x7F7F7F, false);
+                left + PAD, top + panelH - 18, 0xB8B8B8, true);
 
         super.render(graphics, mouseX, mouseY, partialTick);
     }

@@ -47,8 +47,10 @@ public final class MainMenuScreen extends Screen {
     public void render(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
         renderBackground(graphics, mouseX, mouseY, partialTick);
         int bottom = top + items.size() * ROW + 12;
-        graphics.fill(left - 1, top - 1, left + WIDTH + 1, bottom + 1, 0xFF0E0E0E);
-        graphics.fill(left, top, left + WIDTH, bottom, 0xF01C1C1C);
+        // 柔和投影 + 不透明底：面板后面是模糊的世界，半透明会让文字发灰
+        graphics.fill(left - 3, top - 3, left + WIDTH + 3, bottom + 3, 0x60000000);
+        graphics.fill(left - 1, top - 1, left + WIDTH + 1, bottom + 1, 0xFF000000);
+        graphics.fill(left, top, left + WIDTH, bottom, 0xFF141414);
 
         selected = -1;
         int y = top + 6;
@@ -57,16 +59,20 @@ public final class MainMenuScreen extends Screen {
             boolean over = mouseX >= left + PAD && mouseX <= left + WIDTH - PAD
                     && mouseY >= y && mouseY < y + ROW - 2;
             graphics.fill(left + PAD, y, left + WIDTH - PAD, y + ROW - 2,
-                    over ? 0xFF3C4C5C : 0xFF282828);
-            if (over) selected = i;
+                    over ? 0xFF35526E : 0xFF202020);
+            if (over) {
+                selected = i;
+                // 左侧强调条，鼠标在哪一行一眼能看出来
+                graphics.fill(left + PAD, y, left + PAD + 2, y + ROW - 2, 0xFFFFC94A);
+            }
             graphics.renderItem(item.icon(), left + PAD + 4, y + 6);
-            graphics.drawString(font, item.name(), left + PAD + 26, y + 6, 0xFFFFFF, false);
+            graphics.drawString(font, item.name(), left + PAD + 26, y + 6, 0xFFFFFF, true);
             graphics.drawString(font, item.key(), left + WIDTH - PAD - font.width(item.key()) - 5,
-                    y + 6, 0x7F7F7F, false);
+                    y + 6, 0xB8B8B8, true);
             y += ROW;
         }
 
-        graphics.drawString(font, "Esc / H 关闭", left + PAD, bottom - 14, 0x7F7F7F, false);
+        graphics.drawString(font, "Esc / H 关闭", left + PAD, bottom - 14, 0xB8B8B8, true);
         super.render(graphics, mouseX, mouseY, partialTick);
     }
 

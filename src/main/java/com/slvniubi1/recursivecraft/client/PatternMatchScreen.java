@@ -80,11 +80,11 @@ public final class PatternMatchScreen extends Screen {
     @Override
     public void render(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
         renderBackground(graphics, mouseX, mouseY, partialTick);
-        graphics.fill(left - 1, top - 1, left + panelW + 1, top + panelH + 1, 0xFF0E0E0E);
-        graphics.fill(left, top, left + panelW, top + panelH, 0xF01C1C1C);
+        graphics.fill(left - 1, top - 1, left + panelW + 1, top + panelH + 1, 0xFF000000);
+        graphics.fill(left, top, left + panelW, top + panelH, 0xFF141414);
 
         graphics.drawString(font, "配方 / 样板一致性 · 检查 " + data.checked() + " 步",
-                left + PAD, top + 6, 0xFFFFFF, false);
+                left + PAD, top + 6, 0xFFFFFF, true);
         String summary;
         int color;
         if (!data.networkFound()) {
@@ -104,12 +104,12 @@ public final class PatternMatchScreen extends Screen {
             color = 0xFFFF55;
         }
         graphics.drawString(font, font.plainSubstrByWidth(summary, panelW - 20),
-                left + PAD, top + 22, color, false);
+                left + PAD, top + 22, color, true);
 
         graphics.enableScissor(left + 2, listTop, left + panelW - 2, listBottom);
         if (data.networkFound() && data.mismatches().isEmpty()) {
             graphics.drawString(font, "树里选的配方与网络里的样板用同一批原料，可以放心提交",
-                    left + PAD, listTop + 10, 0x9E9E9E, false);
+                    left + PAD, listTop + 10, 0x9E9E9E, true);
         }
         int y = listTop + 2 - scroll;
         for (int i = 0; i < data.mismatches().size(); i++) {
@@ -125,7 +125,7 @@ public final class PatternMatchScreen extends Screen {
         String hint = System.currentTimeMillis() < statusUntil ? status
                 : "点条目回树定位 · Esc 返回";
         graphics.drawString(font, font.plainSubstrByWidth(hint, panelW - 20),
-                left + PAD, listBottom + 6, 0x7F7F7F, false);
+                left + PAD, listBottom + 6, 0xB8B8B8, true);
 
         super.render(graphics, mouseX, mouseY, partialTick);
     }
@@ -144,13 +144,13 @@ public final class PatternMatchScreen extends Screen {
         String head = mismatch.stack().getHoverName().getString() + " × "
                 + mismatch.crafts() + " 次";
         graphics.drawString(font, font.plainSubstrByWidth(head, panelW - 30),
-                x + 24, y + 3, 0xFFFFFF, false);
+                x + 24, y + 3, 0xFFFFFF, true);
         graphics.drawString(font,
                 font.plainSubstrByWidth("树里选的：" + names(mismatch.planned()), panelW - 30),
-                x + 24, y + 15, 0x8FD8FF, false);
+                x + 24, y + 15, 0x8FD8FF, true);
         graphics.drawString(font,
                 font.plainSubstrByWidth("网络样板：" + names(mismatch.patterned()), panelW - 30),
-                x + 24, y + 28, 0xFFAA66, false);
+                x + 24, y + 28, 0xFFAA66, true);
     }
 
     private static String names(List<ItemStack> stacks) {
