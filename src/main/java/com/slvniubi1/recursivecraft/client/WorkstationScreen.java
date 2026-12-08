@@ -11,6 +11,8 @@ import net.minecraft.network.chat.Component;
 import net.neoforged.neoforge.network.PacketDistributor;
 
 import java.util.List;
+import java.util.LinkedHashMap;
+import java.util.Map;
 
 /** RS 网格内的已绑定工作站管理界面。 */
 public final class WorkstationScreen extends Screen {
@@ -21,6 +23,7 @@ public final class WorkstationScreen extends Screen {
     private int top;
     private int left;
     private EditBox nameInput;
+    private String expandedGroup = "";
 
     private WorkstationScreen(Screen parent) {
         super(Component.literal("Recursive Craft · 工作站"));
@@ -48,18 +51,39 @@ public final class WorkstationScreen extends Screen {
         rebuildStationWidgets();
     }
 
+    private Map<String, List<WorkstationListPayload.Entry>> groupedEntries() {
+        Map<String, List<WorkstationListPayload.Entry>> groups = new LinkedHashMap<>();
+        for (WorkstationListPayload.Entry entry : entries) {
+            String group = entry.name().replaceFirst(" \\d+$", "");
+            groups.computeIfAbsent(group, ignored -> new java.util.ArrayList<>()).add(entry);
+        }
+        return groups;
+    }
+
     private void rebuildStationWidgets() {
         clearWidgets();
         int y = top + 52;
-        for (WorkstationListPayload.Entry entry : entries) {
-            final String name = entry.name();
-            addRenderableWidget(Button.builder(Component.literal("切换"), b ->
-                    PacketDistributor.sendToServer(new WorkstationActionPayload("use", name)))
-                    .bounds(left + 190, y, 52, 20).build());
-            addRenderableWidget(Button.builder(Component.literal("移除"), b ->
-                    PacketDistributor.sendToServer(new WorkstationActionPayload("remove", name)))
-                    .bounds(left + 246, y, 52, 20).build());
-            y += 28;
+        for (var group : groupedEntries().entrySet()) {
+            String groupName = group.getKey();
+            List<WorkstationListPayload.Entry> members = group.getValue();
+            boolean expanded = groupName.equals(expandedGroup);
+            String label = (expanded ? "▼ " : "▶ ") + groupName + "  (" + members.size() + ")";
+            addRenderableWidget(Button.builder(Component.literal(label), b -> {
+                expandedGroup = expanded ? "" : groupName;
+                rebuildStationWidgets();
+            }).bounds(left + 8, y, 294, 20).build());
+            y += 23;
+            if (!expanded) continue;
+            for (WorkstationListPayload.Entry entry : members) {
+                final String name = entry.name();
+                addRenderableWidget(Button.builder(Component.literal("切换"), b ->
+                        PacketDistributor.sendToServer(new WorkstationActionPayload("use", name)))
+                        .bounds(left + 190, y, 52, 20).build());
+                addRenderableWidget(Button.builder(Component.literal("移除"), b ->
+                        PacketDistributor.sendToServer(new WorkstationActionPayload("remove", name)))
+                        .bounds(left + 246, y, 52, 20).build());
+                y += 25;
+            }
         }
         nameInput = new EditBox(font, left + 8, top + 286, 170, 20, Component.literal("工作站名称"));
         nameInput.setMaxLength(24);
@@ -88,14 +112,25 @@ public final class WorkstationScreen extends Screen {
             g.drawCenteredString(font, "潜行 + 右键点击机器即可快速绑定", width / 2, top + 101, 0x909090);
             g.drawCenteredString(font, "也可在下方输入名称绑定准星目标", width / 2, top + 116, 0x55CCFF);
         } else {
-            int y = top + 58;
-            for (WorkstationListPayload.Entry entry : entries) {
-                boolean current = entry.name().equals(selected);
-                g.fill(left + 8, y - 4, left + 184, y + 20, current ? 0xFF244638 : 0xFF292929);
-                g.drawString(font, (current ? "▶ " : "") + entry.name(), left + 14, y, current ? 0x77FFAA : 0xFFFFFF, false);
-                g.drawString(font, entry.dimension() + "  " + entry.x() + "," + entry.y() + "," + entry.z(),
-                        left + 14, y + 11, 0x909090, false);
-                y += 28;
+            int y = top + 57;
+            for (var group : groupedEntries().entrySet()) {
+                String groupName = group.getKey();
+                boolean expanded = groupName.equals(expandedGroup);
+                int count = group.getValue().size();
+                g.fill(left + 8, y - 4, left + 302, y + 17, expanded ? 0xFF244638 : 0xFF292929);
+                g.drawString(font, (expanded ? "▼ " : "▶ ") + groupName + "  (" + count + ")",
+                        left + 14, y, 0xFFFFFF, false);
+                y += 23;
+                if (!expanded) continue;
+                for (WorkstationListPayload.Entry entry : group.getValue()) {
+                    boolean current = entry.name().equals(selected);
+                    g.fill(left + 16, y - 3, left + 184, y + 20, current ? 0xFF244638 : 0xFF202020);
+                    g.drawString(font, (current ? "▶ " : "") + entry.name(),
+                            left + 22, y, current ? 0x77FFAA : 0xFFFFFF, false);
+                    g.drawString(font, entry.dimension() + " " + entry.x() + "," + entry.y() + "," + entry.z(),
+                            left + 22, y + 10, 0x909090, false);
+                    y += 25;
+                }
             }
         }
         super.render(g, mouseX, mouseY, partialTick);
