@@ -157,6 +157,21 @@ public final class AutocraftGateway {
         }
     }
 
+    /** 验证玩家准星指向的方块是否属于 RS 网络。 */
+    public static boolean hasNetworkAt(ServerPlayer player, net.minecraft.core.BlockPos pos) {
+        if (player == null || pos == null || unavailable
+                || !ModList.get().isLoaded("refinedstorage")) return false;
+        try {
+            Class<?> bridge = Class.forName(
+                    "com.slvniubi1.recursivecraft.integration.RefinedStorageStock");
+            Method method = bridge.getMethod("hasNetworkAt",
+                    net.minecraft.world.level.Level.class, net.minecraft.core.BlockPos.class);
+            return Boolean.TRUE.equals(method.invoke(null, player.serverLevel(), pos));
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
     public static boolean present() {
         return ModList.get().isLoaded("refinedstorage");
     }
