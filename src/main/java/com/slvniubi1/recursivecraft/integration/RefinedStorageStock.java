@@ -8,10 +8,14 @@ import com.refinedmods.refinedstorage.api.storage.Actor;
 import com.refinedmods.refinedstorage.common.api.support.network.item.NetworkItemContext;
 import com.refinedmods.refinedstorage.common.grid.AbstractGridContainerMenu;
 import com.refinedmods.refinedstorage.common.support.resource.ItemResource;
+import com.slvniubi1.recursivecraft.plan.BoundWorkstationStore;
 import com.slvniubi1.recursivecraft.stock.ExternalStock;
 import com.slvniubi1.recursivecraft.stock.MergedStock;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.resources.ResourceKey;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.entity.BlockEntity;
@@ -88,6 +92,34 @@ public final class RefinedStorageStock implements ExternalStock {
      */
     public static ExternalStock find(ServerPlayer player, boolean aggregate) {
         if (player == null) return null;
+        // 玩家显式选择了绑定工作站时，以它为准；不可用时不静默退回当前网格。
+        BoundWorkstationStore.Station selected = BoundWorkstationStore.selected(player);
+        if (selected != null) {
+            ServerLevel selectedLevel = player.getServer().getLevel(
+                    ResourceKey.create(Registries.DIMENSION, selected.dimension()));
+            if (selectedLevel == null) return null;
+            Network selectedNetwork = RsNetworks.at(selectedLevel, selected.pos());
+            if (selectedNetwork == null) return null;
+            ExternalStock primary = snapshot(selectedNetwork, "工作站：" + selected.name());
+            if (!aggregate) return primary;
+            List<ExternalStock> parts = new ArrayList<>();
+            if (!primary.contents().isEmpty()) parts.add(primary);
+            List<Network> nearby = RsNetworks.findAll(selectedLevel, selected.pos(), MAX_SOURCES);
+            int scanned = 0;
+            for (Network network : nearby) {
+                if (network == null || network == selectedNetwork) continue;
+                ExternalStock part = snapshot(network, "");
+                if (part.contents().isEmpty()) continue;
+                scanned++;
+                parts.add(new RefinedStorageStock(new HashMap<>(part.contents()),
+                        "附近 RS 网络 #" + scanned));
+            }
+            if (parts.isEmpty()) return primary;
+            if (parts.size() == 1) return parts.get(0);
+            return MergedStock.of(parts, "工作站：" + selected.name() + " + "
+                    + (parts.size() - 1) + " 网络");
+        }
+
         Level level = player.serverLevel();
 
         AbstractGridContainerMenu menu = player.containerMenu instanceof AbstractGridContainerMenu m
