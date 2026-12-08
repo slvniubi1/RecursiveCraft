@@ -622,9 +622,10 @@ public final class TreeService {
         }
 
         UUID uuid = player.getUUID();
+        // 同一玩家已有批次时不重复发起 RS 任务；当前批次完成或超时后可再次刷新。
+        if (BATCHES.containsKey(uuid)) return;
         Batch batch = new Batch(player, payload.list(), targets);
-        Batch previous = BATCHES.put(uuid, batch);
-        if (previous != null) previous.sent = true;
+        BATCHES.put(uuid, batch);
 
         for (int i = 0; i < targets.size(); i++) {
             final int index = i;
