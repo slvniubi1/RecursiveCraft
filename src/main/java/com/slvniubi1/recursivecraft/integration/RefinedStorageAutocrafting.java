@@ -24,7 +24,11 @@ import com.refinedmods.refinedstorage.common.support.resource.ItemResource;
 import com.slvniubi1.recursivecraft.autocraft.AutocraftPreview;
 import com.slvniubi1.recursivecraft.autocraft.AutocraftResult;
 import com.slvniubi1.recursivecraft.autocraft.AutocraftTask;
+import com.slvniubi1.recursivecraft.plan.BoundWorkstationStore;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.resources.ResourceKey;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.item.Item;
@@ -68,10 +72,24 @@ public final class RefinedStorageAutocrafting {
 
     private RefinedStorageAutocrafting() {}
 
+    /** 当前选中绑定工作站的网络；null 表示玩家尚未绑定工作站。 */
+    private static Network selectedNetwork(ServerPlayer player) {
+        BoundWorkstationStore.Station station = BoundWorkstationStore.selected(player);
+        if (station == null || player == null || player.getServer() == null) return null;
+        ServerLevel level = player.getServer().getLevel(
+                ResourceKey.create(Registries.DIMENSION, station.dimension()));
+        return level == null ? null : RsNetworks.at(level, station.pos());
+    }
+
     /** 由 {@code AutocraftGateway} 反射调用。 */
     public static AutocraftResult submit(ServerPlayer player, Item item, long amount) {
-        // 0.8：玩家开着网格时直接走这张网格自己的网络。
-        // 无线网格/便携网格可能离控制器很远，按坐标扫描是找不到的。
+        BoundWorkstationStore.Station selected = BoundWorkstationStore.selected(player);
+        if (selected != null) {
+            Network network = selectedNetwork(player);
+            if (network == null) return AutocraftResult.of(AutocraftResult.Status.NO_NETWORK, 0, 0);
+            return submitOn(network, item, amount, new PlayerActor(player));
+        }
+        // 未绑定工作站时沿用当前网格 / 附近网络行为。
         PreviewProvider provider = gridProvider(player);
         if (provider != null) {
             return submitOnProvider(provider, player, item, amount);
@@ -98,7 +116,11 @@ public final class RefinedStorageAutocrafting {
      */
     public static Set<Item> patternedAmong(ServerPlayer player, Collection<Item> candidates) {
         if (player == null) return null;
-        // 开着网格：用网格自己的那张网络，无线网格离基地再远也准
+        if (BoundWorkstationStore.selected(player) != null) {
+            Network selected = selectedNetwork(player);
+            return selected == null ? null : patternedOn(selected, candidates);
+        }
+        // 未绑定时开着网格：用网格自己的那张网络，无线网格离基地再远也准
         if (player.containerMenu instanceof AbstractGridContainerMenu menu) {
             Grid grid = gridOf(menu);
             if (grid != null && grid.isGridActive()) {
@@ -250,7 +272,31 @@ public final class RefinedStorageAutocrafting {
      */
     public static void preview(ServerPlayer player, Item item, long amount,
                                Consumer<AutocraftPreview> callback) {
-        // 0.8：开着网格时用网格自己的网络预览——无线网格离基地再远也能算
+        // 玩家选中绑定工作站后，预演必须针对该工作站所属网络。
+        if (BoundWorkstationStore.selected(player) != null) {
+            Network selected = selectedNetwork(player);
+            if (selected == null) {
+                callback.accept(AutocraftPreview.of(AutocraftPreview.Type.NO_NETWORK));
+                return;
+            }
+            AutocraftingNetworkComponent component =
+                    selected.getComponent(AutocraftingNetworkComponent.class);
+            if (component == null) {
+                callback.accept(AutocraftPreview.of(AutocraftPreview.Type.NO_COMPONENT));
+                return;
+            }
+            ItemResource resource = new ItemResource(item);
+            if (component.getPatternsByOutput(resource).isEmpty()) {
+                callback.accept(AutocraftPreview.of(AutocraftPreview.Type.NO_PATTERN));
+                return;
+            }
+            runPreview(player,
+                    () -> component.getPreview(resource, amount, CancellationToken.NONE),
+                    () -> component.getMaxAmount(resource, CancellationToken.NONE),
+                    callback);
+            return;
+        }
+        // 未绑定时沿用当前网格 / 附近网络。
         PreviewProvider provider = gridProvider(player);
         if (provider != null) {
             ItemResource resource = new ItemResource(item);
