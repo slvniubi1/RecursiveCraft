@@ -198,7 +198,7 @@ public final class CraftPlanner {
             if (!s.isEmpty()) bag.merge(s.getItem(), (long) s.getCount(), CraftPlanner::saturatingAdd);
         }
         for (ItemStack s : inv.offhand) {
-            if (!s.isEmpty()) bag.merge(s.getItem(), (long) s.getCount(), Long::sum);
+            if (!s.isEmpty()) bag.merge(s.getItem(), (long) s.getCount(), CraftPlanner::saturatingAdd);
         }
         return bag;
     }
