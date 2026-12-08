@@ -15,6 +15,7 @@ import net.neoforged.bus.api.IEventBus;
 import net.neoforged.fml.common.Mod;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.event.RegisterCommandsEvent;
+import net.neoforged.neoforge.event.entity.player.PlayerEvent;
 import net.neoforged.neoforge.event.server.ServerStartedEvent;
 
 @Mod(RecursiveCraft.MOD_ID)
@@ -25,6 +26,7 @@ public final class RecursiveCraft {
     public RecursiveCraft(IEventBus modBus) {
         modBus.addListener(com.slvniubi1.recursivecraft.network.TreeNetworking::register);
         NeoForge.EVENT_BUS.addListener(this::onRegisterCommands);
+        NeoForge.EVENT_BUS.addListener(this::onPlayerLoggedOut);
         if (Boolean.getBoolean("recursivecraft.selftest")) {
             NeoForge.EVENT_BUS.addListener(this::onServerStarted);
         }
@@ -32,6 +34,12 @@ public final class RecursiveCraft {
 
     private void onRegisterCommands(RegisterCommandsEvent event) {
         CraftCommand.register(event.getDispatcher(), event.getBuildContext());
+    }
+
+    private void onPlayerLoggedOut(PlayerEvent.PlayerLoggedOutEvent event) {
+        if (event.getEntity() instanceof net.minecraft.server.level.ServerPlayer player) {
+            com.slvniubi1.recursivecraft.network.TreeService.clearPlayer(player);
+        }
     }
 
     /** 仅用于无头环境自检：-Drecursivecraft.selftest=true */
@@ -837,6 +845,25 @@ public final class RecursiveCraft {
                         && decodedList.batches().get(0).name().equals("主基地")
                         && decodedList.batches().get(0).items().size() == 2
                         && decodedList.batches().get(0).items().get(0).getCount() == 32;
+
+                String json = com.slvniubi1.recursivecraft.plan.CraftBatchJson.toJson(list.batches());
+                var parsed = com.slvniubi1.recursivecraft.plan.CraftBatchJson.fromJson(json);
+                boolean jsonOk = parsed.size() == 1
+                        && parsed.get(0).name().equals("主基地")
+                        && parsed.get(0).items().size() == 2
+                        && parsed.get(0).items().get(0).getCount() == 32;
+                var importPayload = new com.slvniubi1.recursivecraft.network.CraftBatchImportPayload(parsed);
+                var importBuf = new net.minecraft.network.RegistryFriendlyByteBuf(
+                        io.netty.buffer.Unpooled.buffer(), server.registryAccess());
+                try {
+                    com.slvniubi1.recursivecraft.network.CraftBatchImportPayload.CODEC.encode(importBuf, importPayload);
+                    var decodedImport = com.slvniubi1.recursivecraft.network.CraftBatchImportPayload.CODEC.decode(importBuf);
+                    jsonOk = jsonOk && decodedImport.batches().size() == 1
+                            && decodedImport.batches().get(0).items().size() == 2;
+                } finally {
+                    importBuf.release();
+                }
+                roundtrip = roundtrip && jsonOk;
             } finally {
                 buf.release();
             }

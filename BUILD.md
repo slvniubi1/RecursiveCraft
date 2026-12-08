@@ -1,6 +1,6 @@
 # 本地开发说明
 
-这是 RecursiveCraft **0.28.0** 的完整工程包（Refined Storage 1.21.1 NeoForge 附属，源码 + 构建脚本 + 依赖 + 成品 jar）。
+这是 RecursiveCraft **0.29.0** 的完整工程包（Refined Storage 1.21.1 NeoForge 附属，源码 + 构建脚本 + 依赖 + 成品 jar）。
 模组功能与命令用法见 [README.md](README.md)，这里只讲怎么在自己电脑上跑起来。
 
 ## 环境要求
@@ -9,18 +9,19 @@
 |---|---|
 | JDK | **21**（必须，NeoForge 21.1 要求） |
 | Gradle | 不需要单独装，仓库自带 wrapper（9.3.0） |
-| 网络 | **仅首次构建**需要：下载 Gradle 发行包、NeoForge 21.1.229、Minecraft 1.21.1 资源，合计约 500 MB |
+| 网络 | **仅首次构建**需要：下载 Gradle 发行包、NeoForge 21.1.252、Minecraft 1.21.1 资源，合计约 500 MB |
 | 磁盘 | 建议预留 3 GB（Gradle 缓存 + 反编译产物 + 运行目录） |
 
 ## 目录结构
 
 ```
-RecursiveCraft-0.28.0/
+RecursiveCraft-0.29.0/
 ├── src/main/java/com/slvniubi1/recursivecraft/
 │   ├── RecursiveCraft.java              模组入口、命令注册、无头自检
 │   ├── plan/CraftPlanner.java           递归规划核心（多目标合并、需求收敛、燃料估算、重复/循环标记、强制配方）
 │   ├── plan/CraftList.java              清单纯逻辑（增删改、24 项上限、累加合并）
 │   ├── plan/CraftBatches.java           清单批次纯逻辑（命名/覆盖/上限）
+│   ├── plan/CraftBatchJson.java         批次 JSON 导入 / 导出（0.29）
 │   ├── plan/CraftBatchStore.java        清单批次存档（player.dat）
 │   ├── plan/CraftListStore.java         清单存档（玩家 persistentData）
 │   ├── plan/RecipeStep.java             配方步骤模型（含配方 id 与候选描述）
@@ -47,6 +48,7 @@ RecursiveCraft-0.28.0/
 │   ├── network/PatternMatchPayload.java 配方 / 样板一致性结果 S2C（0.24）
 │   ├── network/MaterialLocator.java     材料定位：树内引用/产出/注册名（0.27）
 │   ├── network/CraftBatchActionPayload.java 批次保存/加载/删除 C2S（0.28）
+│   ├── network/CraftBatchImportPayload.java 批次 JSON 导入 C2S（0.29）
 │   ├── network/CraftBatchListPayload.java   批次列表 S2C（0.28）
 │   ├── network/RequestPatternMatchPayload.java 一致性检查请求 C2S（0.24）
 │   ├── network/ProcessView.java         工序视图：拓扑排序 + 工作站分组 + 文本导出
@@ -66,7 +68,7 @@ RecursiveCraft-0.28.0/
 │   ├── client/PatternMatchScreen.java   一致性 Screen：逐项对比树配方与样板原料（0.24）
 │   ├── client/HelpScreen.java           内置帮助与快捷键总览（0.25）
 │   ├── client/MaterialLocatorScreen.java 材料定位 Screen：来源/引用/产出/复制 @id（0.27）
-│   ├── client/CraftBatchScreen.java     批次库 Screen：保存/加载/删除整份清单（0.28）
+│   ├── client/CraftBatchScreen.java     批次库 Screen：保存/加载/删除/JSON 导入导出（0.29）
 │   ├── client/RcMainSideButton.java     RS 网格统一入口侧边按钮（0.26）
 │   ├── client/MainMenuScreen.java      统一入口菜单：树/清单/任务/帮助（0.26）
 │   ├── client/TasksSideButton.java      RS 网格第三个侧按钮：时钟图标（0.18）
@@ -74,7 +76,7 @@ RecursiveCraft-0.28.0/
 │   └── command/CraftCommand.java        /rccraft 子命令
 ├── src/main/resources/META-INF/neoforge.mods.toml
 ├── libs/refinedstorage-neoforge-2.0.9.jar   RS API，编译期 compileOnly
-├── dist/RecursiveCraft-0.28.0.jar            已构建好的成品，可直接丢进 mods/
+├── dist/RecursiveCraft-0.29.0.jar            已构建好的成品，可直接丢进 mods/
 ├── run-server/                               无头自检运行目录（eula 已同意）
 ├── gradlew / gradlew.bat / gradle/           Gradle wrapper
 ├── dev-test.sh / dev-test.bat                一键构建 + 自检
@@ -89,7 +91,7 @@ Linux / macOS / Windows 的 Git Bash：
 ```bash
 export JAVA_HOME=/path/to/jdk-21
 ./gradlew build
-# 产物：build/libs/RecursiveCraft-0.28.0.jar
+# 产物：build/libs/RecursiveCraft-0.29.0.jar
 ```
 
 Windows CMD / PowerShell：
@@ -156,7 +158,7 @@ mkdir -p run/mods && cp libs/refinedstorage-neoforge-2.0.9.jar run/mods/
    `AutocraftGateway` / `ExternalStockLoader` 的反射入口，避免类加载期炸掉。
 3. **改版本号**要同步两处：`build.gradle` 的 `version` 与 `neoforge.mods.toml` 的 `version`；
    改了网络包字段还要同步 `TreeNetworking` 的 `registrar("N")` 通道号。
-4. 0.28 新增批次库的两个网络包，通道升到 18；0.25 / 0.26 / 0.27 沿用通道 17
+4. 0.29 新增批次导入包，通道升到 19；0.28 为 18，0.25 / 0.26 / 0.27 为 17
 5. 提交前至少跑一次 `./dev-test.sh`，确认各 `[RCC]` 自检阶段都通过（尤其 `craft list selftest`、`recipe switch selftest`、`recipe compare selftest`、`process view selftest`、`pattern audit selftest`、`pattern plan selftest`、`recipe choice selftest`、`tasks selftest`、`plans to list selftest`、`batch preview selftest`、`order audit selftest`、`restock selftest`、`material guide selftest`、`material locator selftest`、`craft batch selftest`、`pattern match selftest`、`RS stock aggregate selftest` 与 `RS pattern coverage`）。
 
 ## 常见问题
@@ -168,3 +170,4 @@ mkdir -p run/mods && cp libs/refinedstorage-neoforge-2.0.9.jar run/mods/
 | `Failed to create mod ... NoClassDefFoundError` | `run-server/mods/rs.jar` 缺失，跑一次 `dev-test.sh` 会自动补 |
 | 服务端启动后没看到 `[RCC]` | 自检只在 `-Drecursivecraft.selftest=true` 时执行，`dev-test.sh` 已带上 |
 | 中文输出乱码 | 源码统一 UTF-8，`build.gradle` 已设 `options.encoding = 'UTF-8'` |
+

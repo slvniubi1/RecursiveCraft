@@ -587,6 +587,13 @@ public final class TreeService {
 
     private static final Map<UUID, Batch> BATCHES = new java.util.HashMap<>();
 
+    /** 玩家退出时丢弃未完成的批量预演，避免静态表按 UUID 泄漏。 */
+    public static void clearPlayer(ServerPlayer player) {
+        if (player == null) return;
+        Batch batch = BATCHES.remove(player.getUUID());
+        if (batch != null) batch.sent = true;
+    }
+
     private static final class Batch {
         final ServerPlayer player;
         final boolean list;
@@ -811,6 +818,39 @@ public final class TreeService {
         PacketDistributor.sendToPlayer(player,
                 CraftBatchListPayload.of(CraftBatchStore.get(player)));
         if (loaded) sendList(player);
+    }
+
+    /** 0.29：合并客户端从剪贴板解析出的批次；同名覆盖，满员跳过。 */
+    public static void importCraftBatches(ServerPlayer player, CraftBatchImportPayload payload) {
+        int added = 0;
+        int updated = 0;
+        int skipped = 0;
+        for (CraftBatches.Batch batch : payload.batches()) {
+            String name = CraftBatches.normalizeName(batch.name());
+            List<ItemStack> items = new ArrayList<>();
+            for (ItemStack stack : batch.items()) {
+                if (stack == null || stack.isEmpty()) continue;
+                int count = Math.max(1, Math.min(CraftList.MAX_COUNT, stack.getCount()));
+                items.add(new ItemStack(stack.getItem(), count));
+                if (items.size() >= CraftList.MAX_ITEMS) break;
+            }
+            if (name == null || items.isEmpty()) {
+                skipped++;
+                continue;
+            }
+            CraftBatches.PutResult result = CraftBatchStore.put(player, name, items);
+            switch (result) {
+                case ADDED -> added++;
+                case UPDATED -> updated++;
+                case FULL, INVALID -> skipped++;
+            }
+        }
+        String message = "导入完成：新增 " + added + "，覆盖 " + updated;
+        if (skipped > 0) message += "，跳过 " + skipped;
+        player.displayClientMessage(Component.literal(message).withStyle(
+                added + updated > 0 ? ChatFormatting.GREEN : ChatFormatting.RED), false);
+        PacketDistributor.sendToPlayer(player,
+                CraftBatchListPayload.of(CraftBatchStore.get(player)));
     }
 
     private static String explain(String name, int count, AutocraftPreview preview) {

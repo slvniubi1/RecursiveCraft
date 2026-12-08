@@ -19,9 +19,9 @@ public final class TreeNetworking {
     private TreeNetworking() {}
 
     public static void register(RegisterPayloadHandlersEvent event) {
-        // 通道版本 18：0.28 新增合成清单批次库的保存 / 加载 / 删除与列表
-        // （0.24 为 17；0.25 / 0.26 / 0.27 纯客户端改动沿用 17）
-        PayloadRegistrar registrar = event.registrar("18");
+        // 通道版本 19：0.29 新增剪贴板批次导入
+        // （0.28 为 18；0.29 前版本客户端不能连接此版本服务端）
+        PayloadRegistrar registrar = event.registrar("19");
 
         registrar.playToServer(RequestCraftTreePayload.TYPE, RequestCraftTreePayload.CODEC,
                 (payload, context) -> context.enqueueWork(() -> {
@@ -50,6 +50,13 @@ public final class TreeNetworking {
                 (payload, context) -> context.enqueueWork(() -> {
                     if (context.player() instanceof ServerPlayer player) {
                         TreeService.craftBatchAction(player, payload);
+                    }
+                }));
+
+        registrar.playToServer(CraftBatchImportPayload.TYPE, CraftBatchImportPayload.CODEC,
+                (payload, context) -> context.enqueueWork(() -> {
+                    if (context.player() instanceof ServerPlayer player) {
+                        TreeService.importCraftBatches(player, payload);
                     }
                 }));
 

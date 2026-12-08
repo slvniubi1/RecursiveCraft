@@ -1,7 +1,9 @@
 package com.slvniubi1.recursivecraft.client;
 
 import com.slvniubi1.recursivecraft.network.CraftBatchActionPayload;
+import com.slvniubi1.recursivecraft.network.CraftBatchImportPayload;
 import com.slvniubi1.recursivecraft.network.CraftBatchListPayload;
+import com.slvniubi1.recursivecraft.plan.CraftBatchJson;
 import com.slvniubi1.recursivecraft.plan.CraftBatches;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
@@ -58,7 +60,7 @@ public final class CraftBatchScreen extends Screen {
         left = (width - panelW) / 2;
         top = (height - panelH) / 2;
         listTop = top + 52;
-        listBottom = top + panelH - 18;
+        listBottom = top + panelH - 42;
 
         nameBox = new EditBox(font, left + PAD, top + 28, panelW - PAD * 2 - 66, 16,
                 Component.literal("批次名"));
@@ -73,6 +75,19 @@ public final class CraftBatchScreen extends Screen {
                                 + CraftBatches.MAX_BATCHES + " 份）")))
                 .build();
         addRenderableWidget(save);
+
+        Button export = Button.builder(Component.literal("导出 JSON"), b -> exportJson())
+                .bounds(left + PAD, top + panelH - 22, 78, 16)
+                .tooltip(Tooltip.create(Component.literal(
+                        "把整个批次库复制成 JSON，可发给队友或备份")))
+                .build();
+        Button importButton = Button.builder(Component.literal("导入剪贴板"), b -> importJson())
+                .bounds(left + PAD + 84, top + panelH - 22, 92, 16)
+                .tooltip(Tooltip.create(Component.literal(
+                        "读取剪贴板里的批次 JSON；同名批次会被覆盖")))
+                .build();
+        addRenderableWidget(export);
+        addRenderableWidget(importButton);
 
         rebuildRowButtons();
         scroll = Mth.clamp(scroll, 0, maxScroll());
@@ -113,6 +128,30 @@ public final class CraftBatchScreen extends Screen {
         PacketDistributor.sendToServer(CraftBatchActionPayload.save(name));
     }
 
+    private void exportJson() {
+        Minecraft minecraft = Minecraft.getInstance();
+        if (minecraft == null) return;
+        minecraft.keyboardHandler.setClipboard(CraftBatchJson.toJson(data.batches()));
+        setStatus("已复制 " + data.batches().size() + " 个批次的 JSON 到剪贴板");
+    }
+
+    private void importJson() {
+        Minecraft minecraft = Minecraft.getInstance();
+        if (minecraft == null) return;
+        try {
+            var batches = CraftBatchJson.fromJson(minecraft.keyboardHandler.getClipboard());
+            PacketDistributor.sendToServer(new CraftBatchImportPayload(batches));
+            setStatus("已发送 " + batches.size() + " 个批次，等待服务器合并");
+        } catch (IllegalArgumentException error) {
+            setStatus("导入失败：" + error.getMessage());
+        }
+    }
+
+    private void setStatus(String text) {
+        this.status = text;
+        this.statusUntil = System.currentTimeMillis() + 5000L;
+    }
+
     /** 服务端回包：更新数据并重绘行按钮。 */
     public void onBatches(CraftBatchListPayload payload) {
         this.data = payload;
@@ -133,7 +172,7 @@ public final class CraftBatchScreen extends Screen {
                         + "/" + CraftBatches.MAX_BATCHES,
                 left + PAD, top + 6, 0xFFFFFF, false);
         String hint = System.currentTimeMillis() < statusUntil ? status
-                : "保存当前清单为命名批次 · 加载会替换当前清单 · 存于玩家存档";
+                : "保存 / 加载会操作当前清单 · 导出 / 导入 JSON 用于备份或分享";
         graphics.drawString(font, font.plainSubstrByWidth(hint, panelW - 20),
                 left + PAD, top + 43, statusUntil > System.currentTimeMillis()
                         ? 0x55FF55 : 0x9E9E9E, false);

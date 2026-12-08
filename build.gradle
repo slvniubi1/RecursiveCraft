@@ -4,17 +4,29 @@ plugins {
 }
 
 group = 'com.slvniubi1.recursivecraft'
-version = '0.28.0'
+version = '0.29.0'
 
 base { archivesName = 'RecursiveCraft' }
 
 repositories {
+    maven {
+        name = 'Modrinth'
+        url = 'https://api.modrinth.com/maven'
+    }
     flatDir { dirs 'libs' }
 }
 
 dependencies {
-    // Refined Storage 是必需的运行时依赖（mods.toml 里 required），编译期只要 API 签名
-    compileOnly files('libs/refinedstorage-neoforge-2.0.9.jar')
+    // 本地开发用 libs/ 里的 jar；CI 干净的 checkout 用 Modrinth Maven，
+    // 这样 GitHub Actions 不需要手动下载运行时依赖。
+    def localRs = file('libs/refinedstorage-neoforge-2.0.9.jar')
+    if (localRs.exists()) {
+        compileOnly files(localRs)
+        runtimeOnly files(localRs)
+    } else {
+        compileOnly 'maven.modrinth:KDvYkUg3:lHHiI26k'
+        runtimeOnly 'maven.modrinth:KDvYkUg3:lHHiI26k'
+    }
 }
 
 java {

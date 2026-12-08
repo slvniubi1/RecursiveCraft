@@ -1,16 +1,18 @@
 package com.slvniubi1.recursivecraft.client;
 
+import com.slvniubi1.recursivecraft.RecursiveCraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
 import net.minecraft.util.Mth;
+import net.neoforged.fml.ModList;
 import org.lwjgl.glfw.GLFW;
 
 import java.util.ArrayList;
 import java.util.List;
 
 /**
- * 内置帮助与快捷键总览（0.25）。
+ * 内置帮助与快捷键总览（0.29）。
  *
  * <p>功能多了之后快捷键散落在各个界面里，玩家记不住。这里按界面分类列出所有按钮与
  * 快捷键，任何界面按 {@code H} 都能打开，{@code Esc} 回到原处。</p>
@@ -64,7 +66,7 @@ public final class HelpScreen extends Screen {
         lines.add(Line.item("E        整单精算：按材料合并缺口、核对样板"));
         lines.add(Line.item("G        补料清单：带出门逐条勾选的缺口材料"));
         lines.add(Line.item("M        配方 / 样板一致性检查"));
-        lines.add(Line.item("K        合成清单批次库：保存 / 加载整份清单"));
+        lines.add(Line.item("K        批次库：保存 / 加载 / 导出 / 导入整份清单"));
         lines.add(Line.item("Ctrl+F   树内搜索（保留祖先链、高亮命中）"));
         lines.add(Line.item("Ctrl+C   复制缺料清单"));
         lines.add(Line.item("F5       按当前库存重新展开"));
@@ -102,6 +104,12 @@ public final class HelpScreen extends Screen {
         lines.add(Line.item("鼠标滚轮 / ↑↓ 滚动长列表"));
     }
 
+    private static String version() {
+        return ModList.get().getModContainerById(RecursiveCraft.MOD_ID)
+                .map(container -> container.getModInfo().getVersion().toString())
+                .orElse("0.29.0");
+    }
+
     @Override
     protected void init() {
         panelW = Math.max(260, Math.min(MAX_WIDTH, width - 12));
@@ -119,7 +127,7 @@ public final class HelpScreen extends Screen {
         graphics.fill(left - 1, top - 1, left + panelW + 1, top + panelH + 1, 0xFF0E0E0E);
         graphics.fill(left, top, left + panelW, top + panelH, 0xF01C1C1C);
 
-        graphics.drawString(font, "帮助与快捷键 · Recursive Craft 0.25",
+        graphics.drawString(font, "帮助与快捷键 · Recursive Craft " + version(),
                 left + PAD, top + 8, 0xFFFFFF, false);
 
         graphics.enableScissor(left + 2, listTop, left + panelW - 2, listBottom);
