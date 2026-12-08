@@ -243,7 +243,7 @@ public final class RefinedStorageStock implements ExternalStock {
         if (storage != null) {
             for (ResourceAmount amount : storage.getAll()) {
                 if (amount.resource() instanceof ItemResource resource && amount.amount() > 0) {
-                    items.merge(resource.item(), amount.amount(), Long::sum);
+                    items.merge(resource.item(), amount.amount(), RefinedStorageStock::saturatingAdd);
                 }
             }
         }
