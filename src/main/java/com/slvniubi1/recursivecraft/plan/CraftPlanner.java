@@ -148,6 +148,8 @@ public final class CraftPlanner {
     /** 每条配方的槽位候选物品快照，避免规划期间反复分配 Ingredient.getItems() 数组。 */
     private final Map<RecipeStep, List<Item[]>> inputOptionsByStep = new IdentityHashMap<>();
 
+    private record InputEvaluation(boolean covered, double score) {}
+
     /** 每种物品的总需求 */
     private final Map<Item, Long> demand = new LinkedHashMap<>();
     /** 每种物品计划通过合成产出的数量 */
@@ -614,10 +616,11 @@ public final class CraftPlanner {
         double bestInput = Double.MAX_VALUE;
 
         for (RecipeStep step : candidates) {
-            boolean covered = isCovered(step);
+            InputEvaluation evaluation = evaluateInputs(step);
+            boolean covered = evaluation.covered();
             double cost = step.costPerItem();
             int priority = stationPriority(step.station());
-            double inputs = inputScore(step);
+            double inputs = evaluation.score();
 
             boolean better;
             if (best == null) {
@@ -686,22 +689,6 @@ public final class CraftPlanner {
         };
     }
 
-    /** 这条配方的每个原料槽位都能在库存里找到至少一件 */
-    private boolean isCovered(RecipeStep step) {
-        for (Item[] options : inputOptionsByStep.getOrDefault(step, List.of())) {
-            if (options.length == 0) continue;
-            boolean any = false;
-            for (Item option : options) {
-                if (option != null && countStock(option) > 0) {
-                    any = true;
-                    break;
-                }
-            }
-            if (!any) return false;
-        }
-        return true;
-    }
-
     private boolean isDecompression(Item target, RecipeStep step) {
         int slots = 0;
         for (Ingredient ing : step.inputs()) {
@@ -730,13 +717,31 @@ public final class CraftPlanner {
      * 原料的获取难度启发式：粗矿最容易（挖到直接烧），矿石方块需要精准采集，
      * 其他物品居中。用于同成本配方之间的平手比较。
      */
-    private double inputScore(RecipeStep step) {
+    /**
+     * 单次遍历同时计算库存覆盖与原料难度评分，避免候选配方的槽位被扫描两遍。
+     * 每个槽位仍按库存最多的候选材料计分，平手时保持原有首次出现优先。
+     */
+    private InputEvaluation evaluateInputs(RecipeStep step) {
+        boolean covered = true;
         double score = 0;
         for (Item[] options : inputOptionsByStep.getOrDefault(step, List.of())) {
             if (options.length == 0) continue;
-            score += materialScore(chooseOption(options));
+            Item best = null;
+            long bestStock = Long.MIN_VALUE;
+            boolean anyAvailable = false;
+            for (Item option : options) {
+                if (option == null) continue;
+                long available = countStock(option);
+                if (available > 0) anyAvailable = true;
+                if (best == null || available > bestStock) {
+                    best = option;
+                    bestStock = available;
+                }
+            }
+            if (!anyAvailable) covered = false;
+            if (best != null) score += materialScore(best);
         }
-        return score;
+        return new InputEvaluation(covered, score);
     }
 
     private static int materialScore(Item item) {
