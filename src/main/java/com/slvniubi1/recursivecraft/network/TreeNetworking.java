@@ -110,18 +110,28 @@ public final class TreeNetworking {
             java.util.ArrayList<String> lines = new java.util.ArrayList<>();
             lines.add("状态：" + (snapshot.active() ? "运行中" : "空闲"));
             lines.add("进度：" + snapshot.progress() + " / " + snapshot.totalProgress());
+
+            // 核心库存和配方摘要优先显示；适配器详情只能占用剩余行数，
+            // 避免铁魔法等长配方目录挤掉输出槽或可用配方数量。
             lines.add("输入槽：");
-            snapshot.inputs().stream().limit(8).forEach(s ->
-                    lines.add("  " + s.getHoverName().getString() + " × " + s.getCount()));
-            snapshot.details().stream().limit(24).forEach(lines::add);
+            snapshot.inputs().stream().limit(8).forEach(stack ->
+                    lines.add("  " + stack.getHoverName().getString() + " × " + stack.getCount()));
             lines.add("输出槽：");
-            snapshot.outputs().stream().limit(8).forEach(s ->
-                    lines.add("  " + s.getHoverName().getString() + " × " + s.getCount()));
+            snapshot.outputs().stream().limit(8).forEach(stack ->
+                    lines.add("  " + stack.getHoverName().getString() + " × " + stack.getCount()));
             lines.add("可用配方：" + snapshot.availableRecipes().size());
             snapshot.availableRecipes().stream().limit(4).forEach(recipe ->
                     lines.add("  " + recipe.id() + "（" + recipe.durationTicks() + " tick）"));
+
+            List<String> details = snapshot.details();
+            int detailBudget = Math.max(0, 32 - lines.size());
+            int detailCount = Math.min(details.size(), detailBudget);
+            lines.addAll(details.subList(0, detailCount));
+            if (detailCount < details.size() && lines.size() < 32) {
+                lines.add("其余详情已省略（共 " + details.size() + " 条）");
+            }
             PacketDistributor.sendToPlayer(player, new MachineStatusPayload(name, "读取成功 · 只读快照",
-                    lines.stream().limit(32).toList()));
+                    lines));
         } catch (Throwable error) {
             System.err.println("[RCC] machine status adapter failed for " + machine.blockId() + ": " + error);
             PacketDistributor.sendToPlayer(player, new MachineStatusPayload(name, "读取失败",
