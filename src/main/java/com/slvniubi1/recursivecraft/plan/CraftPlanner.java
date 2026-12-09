@@ -150,6 +150,9 @@ public final class CraftPlanner {
 
     private record InputEvaluation(boolean covered, double score) {}
 
+    /** 库存快照不变时，配方的覆盖状态与原料评分可跨多次规划复用。 */
+    private final Map<RecipeStep, InputEvaluation> inputEvaluationCache = new IdentityHashMap<>();
+
     /** 每种物品的总需求 */
     private final Map<Item, Long> demand = new LinkedHashMap<>();
     /** 每种物品计划通过合成产出的数量 */
@@ -616,7 +619,7 @@ public final class CraftPlanner {
         double bestInput = Double.MAX_VALUE;
 
         for (RecipeStep step : candidates) {
-            InputEvaluation evaluation = evaluateInputs(step);
+            InputEvaluation evaluation = inputEvaluationCache.computeIfAbsent(step, this::evaluateInputs);
             boolean covered = evaluation.covered();
             double cost = step.costPerItem();
             int priority = stationPriority(step.station());
@@ -713,10 +716,6 @@ public final class CraftPlanner {
         return false;
     }
 
-    /**
-     * 原料的获取难度启发式：粗矿最容易（挖到直接烧），矿石方块需要精准采集，
-     * 其他物品居中。用于同成本配方之间的平手比较。
-     */
     /**
      * 单次遍历同时计算库存覆盖与原料难度评分，避免候选配方的槽位被扫描两遍。
      * 每个槽位仍按库存最多的候选材料计分，平手时保持原有首次出现优先。
