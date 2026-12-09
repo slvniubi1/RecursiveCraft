@@ -23,6 +23,7 @@ import java.lang.reflect.Field;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -143,6 +144,9 @@ public final class CraftPlanner {
 
     /** 配方产物 -> 所有配方输入物品，用于常数时间判断反向拆包关系。 */
     private final Map<Item, Set<Item>> inputsByOutput = new HashMap<>();
+
+    /** 每条配方的槽位候选物品快照，避免规划期间反复分配 Ingredient.getItems() 数组。 */
+    private final Map<RecipeStep, List<Item[]>> inputOptionsByStep = new IdentityHashMap<>();
 
     /** 每种物品的总需求 */
     private final Map<Item, Long> demand = new LinkedHashMap<>();
@@ -318,9 +322,7 @@ public final class CraftPlanner {
                 List<Item> inputs;
                 if (firstExpansion) {
                     inputs = new ArrayList<>();
-                    for (Ingredient ing : step.inputs()) {
-                        if (ing.isEmpty()) continue;
-                        ItemStack[] options = ing.getItems();
+                    for (Item[] options : inputOptionsByStep.getOrDefault(step, List.of())) {
                         if (options.length == 0) continue;
                         inputs.add(chooseOption(options));
                     }
@@ -481,14 +483,24 @@ public final class CraftPlanner {
         for (Map.Entry<Item, List<RecipeStep>> entry : byOutput.entrySet()) {
             Set<Item> inputs = new HashSet<>();
             for (RecipeStep step : entry.getValue()) {
+                List<Item[]> slots = new ArrayList<>(step.inputs().size());
                 for (Ingredient ingredient : step.inputs()) {
-                    if (ingredient.isEmpty()) continue;
-                    for (ItemStack option : ingredient.getItems()) {
-                        if (option != null && !option.isEmpty()) {
-                            inputs.add(option.getItem());
-                        }
+                    if (ingredient.isEmpty()) {
+                        slots.add(new Item[0]);
+                        continue;
                     }
+                    ItemStack[] stacks = ingredient.getItems();
+                    Item[] options = new Item[stacks.length];
+                    for (int i = 0; i < stacks.length; i++) {
+                        ItemStack stack = stacks[i];
+                        if (stack == null || stack.isEmpty()) continue;
+                        Item input = stack.getItem();
+                        options[i] = input;
+                        inputs.add(input);
+                    }
+                    slots.add(options);
                 }
+                inputOptionsByStep.put(step, List.copyOf(slots));
             }
             if (!inputs.isEmpty()) {
                 inputsByOutput.put(entry.getKey(), inputs);
@@ -677,11 +689,11 @@ public final class CraftPlanner {
 
     /** 这条配方的每个原料槽位都能在库存里找到至少一件 */
     private boolean isCovered(RecipeStep step) {
-        for (Ingredient ing : step.inputs()) {
-            if (ing.isEmpty()) continue;
+        for (Item[] options : inputOptionsByStep.getOrDefault(step, List.of())) {
+            if (options.length == 0) continue;
             boolean any = false;
-            for (ItemStack option : ing.getItems()) {
-                if (countStock(option.getItem()) > 0) {
+            for (Item option : options) {
+                if (option != null && countStock(option) > 0) {
                     any = true;
                     break;
                 }
@@ -696,15 +708,13 @@ public final class CraftPlanner {
         for (Ingredient ing : step.inputs()) {
             if (!ing.isEmpty()) slots++;
         }
-        for (Ingredient ing : step.inputs()) {
-            if (ing.isEmpty()) continue;
-            for (ItemStack opt : ing.getItems()) {
-                Item source = opt.getItem();
+        for (Item[] options : inputOptionsByStep.getOrDefault(step, List.of())) {
+            for (Item source : options) {
+                if (source == null) continue;
                 // 输入就是产物本身：复制 / 拆包配方（例如模板复制：1 模板 + 7 钻石 → 2 模板），
                 // 拿它当获取途径会变成「有模板才能造模板」的循环论证
                 if (source == target) return true;
                 // source 的任意配方只要消耗 target，就满足反向关系。
-                // 通过构造阶段的反向索引查询，避免在每个候选配方上重复扫描全部 srcSteps。
                 Set<Item> sourceInputs = inputsByOutput.get(source);
                 if (sourceInputs != null && sourceInputs.contains(target)
                         && step.perCraft() > slots) {
@@ -723,9 +733,7 @@ public final class CraftPlanner {
      */
     private double inputScore(RecipeStep step) {
         double score = 0;
-        for (Ingredient ing : step.inputs()) {
-            if (ing.isEmpty()) continue;
-            ItemStack[] options = ing.getItems();
+        for (Item[] options : inputOptionsByStep.getOrDefault(step, List.of())) {
             if (options.length == 0) continue;
             score += materialScore(chooseOption(options));
         }
@@ -742,15 +750,15 @@ public final class CraftPlanner {
     }
 
     /** 在多个候选材料里挑一个：优先库存多的，其次保持首次出现的顺序 */
-    private Item chooseOption(ItemStack[] options) {
-        Item best = options[0].getItem();
-        long bestStock = countStock(best);
-        for (int i = 1; i < options.length; i++) {
-            Item candidate = options[i].getItem();
-            long stock = countStock(candidate);
-            if (stock > bestStock) {
+    private Item chooseOption(Item[] options) {
+        Item best = null;
+        long bestStock = Long.MIN_VALUE;
+        for (Item candidate : options) {
+            if (candidate == null) continue;
+            long available = countStock(candidate);
+            if (best == null || available > bestStock) {
                 best = candidate;
-                bestStock = stock;
+                bestStock = available;
             }
         }
         return best;
