@@ -99,19 +99,19 @@ public final class MaterialLocatorScreen extends RcScreen {
 
         graphics.drawString(font, located.stack().getHoverName().copy()
                         .withStyle(net.minecraft.ChatFormatting.GOLD),
-                left + PAD, top + 8, 0xFFFFFF, true);
+                left + PAD, top + 8, 0xFFFFFF, false);
         graphics.renderItem(located.stack(), left + PAD, top + 22);
         if (!amountLabel.isEmpty()) {
-            graphics.drawString(font, amountLabel, left + PAD + 22, top + 26, 0xFFFF55, true);
+            graphics.drawString(font, amountLabel, left + PAD + 22, top + 26, 0xFFFF55, false);
         }
 
         String hint = located.hint();
         if (!hint.isEmpty()) {
             graphics.drawString(font, font.plainSubstrByWidth("来源：" + hint, panelW - PAD * 2),
-                    left + PAD, top + 46, 0x9ED8FF, true);
+                    left + PAD, top + 46, 0x9ED8FF, false);
         }
         graphics.drawString(font, font.plainSubstrByWidth("ID：" + located.itemId(), panelW - PAD * 2),
-                left + PAD, top + 60, 0x8E8E8E, true);
+                left + PAD, top + 60, 0x8E8E8E, false);
 
         String viewers;
         if (jei || rei) {
@@ -125,15 +125,15 @@ public final class MaterialLocatorScreen extends RcScreen {
             viewers = "未检测到 JEI / REI · 仍可复制 ID 或回树定位";
         }
         graphics.drawString(font, font.plainSubstrByWidth(viewers, panelW - PAD * 2),
-                left + PAD, top + 74, jei || rei ? 0x55FF55 : 0x9E9E9E, true);
+                left + PAD, top + 74, jei || rei ? 0x55FF55 : 0x9E9E9E, false);
 
         int y = listTop - 2 - scroll;
         // 被用到的步骤
         graphics.drawString(font, "用到这一步的材料（" + located.uses().size() + "）",
-                left + PAD, y, 0xFFFFAA, true);
+                left + PAD, y, 0xFFFFAA, false);
         y += ROW;
         if (located.uses().isEmpty()) {
-            graphics.drawString(font, "树里没有步骤把它当原料", left + PAD + 6, y, 0xB8B8B8, true);
+            graphics.drawString(font, "树里没有步骤把它当原料", left + PAD + 6, y, 0x7F7F7F, false);
             y += ROW;
         } else {
             for (MaterialLocator.Use use : located.uses()) {
@@ -143,7 +143,7 @@ public final class MaterialLocatorScreen extends RcScreen {
                             + (use.station().isEmpty() ? "" : " @" + use.station())
                             + " ×" + use.inputCount();
                     graphics.drawString(font, font.plainSubstrByWidth(line, panelW - PAD * 2),
-                            left + PAD + 4, y, 0xDDDDDD, true);
+                            left + PAD + 4, y, 0xDDDDDD, false);
                 }
                 y += ROW;
             }
@@ -151,16 +151,16 @@ public final class MaterialLocatorScreen extends RcScreen {
 
         // 产出配方
         y += 4;
-        graphics.drawString(font, "它自己能否合成", left + PAD, y, 0xFFFFAA, true);
+        graphics.drawString(font, "它自己能否合成", left + PAD, y, 0xFFFFAA, false);
         y += ROW;
         if (!located.producedInTree()) {
             graphics.drawString(font, "树里没有合成它的步骤（视为基础材料）",
-                    left + PAD + 6, y, 0x55FF55, true);
+                    left + PAD + 6, y, 0x55FF55, false);
         } else {
             String prod = located.producer().getHoverName().getString()
                     + (located.producerStation().isEmpty() ? "" : " @" + located.producerStation());
             graphics.drawString(font, font.plainSubstrByWidth(prod, panelW - PAD * 2),
-                    left + PAD + 6, y, 0xFFFFFF, true);
+                    left + PAD + 6, y, 0xFFFFFF, false);
             y += ROW;
             StringBuilder ing = new StringBuilder("原料：");
             for (ItemStack item : located.producerIngredients()) {
@@ -168,13 +168,13 @@ public final class MaterialLocatorScreen extends RcScreen {
                 ing.append(item.getHoverName().getString()).append('×').append(item.getCount());
             }
             graphics.drawString(font, font.plainSubstrByWidth(ing.toString(), panelW - PAD * 2),
-                    left + PAD + 6, y, 0xBBBBBB, true);
+                    left + PAD + 6, y, 0xBBBBBB, false);
         }
 
         String msg = System.currentTimeMillis() < statusUntil ? status : "";
         if (!msg.isEmpty()) {
             graphics.drawString(font, font.plainSubstrByWidth(msg, panelW - PAD * 2),
-                    left + PAD, top + panelH - 33, 0x55FF55, true);
+                    left + PAD, top + panelH - 33, 0x55FF55, false);
         }
 
         super.render(graphics, mouseX, mouseY, partialTick);

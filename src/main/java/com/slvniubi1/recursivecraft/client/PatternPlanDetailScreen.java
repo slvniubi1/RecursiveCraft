@@ -89,15 +89,15 @@ public final class PatternPlanDetailScreen extends RcScreen {
     @Override
     public void render(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
         renderBackground(graphics, mouseX, mouseY, partialTick);
-        graphics.fill(left - 1, top - 1, left + panelW + 1, top + panelH + 1, 0xFF000000);
-        graphics.fill(left, top, left + panelW, top + panelH, 0xFF141414);
+        graphics.fill(left - 1, top - 1, left + panelW + 1, top + panelH + 1, 0xFF0E0E0E);
+        graphics.fill(left, top, left + panelW, top + panelH, 0xF01C1C1C);
 
         graphics.drawString(font, font.plainSubstrByWidth(plan.name(), panelW - 70),
-                left + PAD, top + 6, 0xFFFFFF, true);
+                left + PAD, top + 6, 0xFFFFFF, false);
         String sub = "目标 " + display(plan.target()) + " × " + plan.targetCount()
                 + " · " + plan.suggestions().size() + " 条建议";
         graphics.drawString(font, font.plainSubstrByWidth(sub, panelW - 20),
-                left + PAD, top + 25, 0x9E9E9E, true);
+                left + PAD, top + 25, 0x9E9E9E, false);
 
         hovered = -1;
         graphics.enableScissor(left + 2, listTop, left + panelW - 2, listBottom);
@@ -115,7 +115,7 @@ public final class PatternPlanDetailScreen extends RcScreen {
         String hint = System.currentTimeMillis() < statusUntil ? status
                 : "点击一条复制它的文本 · Esc 返回方案库";
         graphics.drawString(font, font.plainSubstrByWidth(hint, panelW - 20),
-                left + PAD, listBottom + 6, 0xB8B8B8, true);
+                left + PAD, listBottom + 6, 0x7F7F7F, false);
 
         super.render(graphics, mouseX, mouseY, partialTick);
 
@@ -139,9 +139,9 @@ public final class PatternPlanDetailScreen extends RcScreen {
         String head = "#" + (index + 1) + "  " + display(suggestion.output())
                 + " × " + suggestion.outputCount();
         graphics.drawString(font, font.plainSubstrByWidth(head, panelW - 30),
-                x + 4, y + 3, 0xFFFFFF, true);
+                x + 4, y + 3, 0xFFFFFF, false);
         graphics.drawString(font, font.plainSubstrByWidth("工作站：" + suggestion.station(), panelW - 30),
-                x + 4, y + 14, 0x8FD8FF, true);
+                x + 4, y + 14, 0x8FD8FF, false);
 
         StringBuilder inputs = new StringBuilder("输入：");
         for (PatternPlan.Ingredient ing : suggestion.inputs()) {
@@ -150,7 +150,7 @@ public final class PatternPlanDetailScreen extends RcScreen {
         if (!suggestion.inputs().isEmpty()) inputs.setLength(inputs.length() - 1);
         else inputs.append("—");
         graphics.drawString(font, font.plainSubstrByWidth(inputs.toString(), panelW - 30),
-                x + 4, y + 25, 0xFFAA66, true);
+                x + 4, y + 25, 0xFFAA66, false);
     }
 
     private String tooltip(PatternPlan.Suggestion suggestion) {

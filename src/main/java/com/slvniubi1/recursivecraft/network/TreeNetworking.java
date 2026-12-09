@@ -85,6 +85,14 @@ public final class TreeNetworking {
                     }
                 }));
 
+        // 0.29：粘贴 JSON 导入批次库，客户端只做解析，合并仍由服务端权威执行
+        registrar.playToServer(CraftBatchImportPayload.TYPE, CraftBatchImportPayload.CODEC,
+                (payload, context) -> context.enqueueWork(() -> {
+                    if (context.player() instanceof ServerPlayer player) {
+                        TreeService.importCraftBatches(player, payload);
+                    }
+                }));
+
         registrar.playToServer(PatternPlanActionPayload.TYPE, PatternPlanActionPayload.CODEC,
                 (payload, context) -> context.enqueueWork(() -> {
                     if (context.player() instanceof ServerPlayer player) {

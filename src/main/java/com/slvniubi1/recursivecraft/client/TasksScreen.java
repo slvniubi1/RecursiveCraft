@@ -89,27 +89,27 @@ public final class TasksScreen extends RcScreen {
     @Override
     public void render(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
         renderBackground(graphics, mouseX, mouseY, partialTick);
-        graphics.fill(left - 1, top - 1, left + panelW + 1, top + panelH + 1, 0xFF000000);
-        graphics.fill(left, top, left + panelW, top + panelH, 0xFF141414);
+        graphics.fill(left - 1, top - 1, left + panelW + 1, top + panelH + 1, 0xFF0E0E0E);
+        graphics.fill(left, top, left + panelW, top + panelH, 0xF01C1C1C);
 
         if (autoRefresh && System.currentTimeMillis() >= nextRefresh) {
             refresh();
         }
 
         graphics.drawString(font, "自动合成任务 · " + tasks.size() + " 个",
-                left + PAD, top + 6, 0xFFFFFF, true);
+                left + PAD, top + 6, 0xFFFFFF, false);
         String hint = System.currentTimeMillis() < statusUntil ? status
                 : "任务属于当前网格所在的 RS 网络，聚合库存不会改变提交目标";
         graphics.drawString(font, font.plainSubstrByWidth(hint, panelW - 140),
                 left + PAD, top + 25, statusUntil > System.currentTimeMillis()
-                        ? 0x55FF55 : 0x9E9E9E, true);
+                        ? 0x55FF55 : 0x9E9E9E, false);
 
         graphics.enableScissor(left + 2, listTop, left + panelW - 2, listBottom);
         if (tasks.isEmpty()) {
             graphics.drawString(font, "当前网络没有正在进行的自动合成任务",
-                    left + PAD, listTop + 10, 0x9E9E9E, true);
+                    left + PAD, listTop + 10, 0x9E9E9E, false);
             graphics.drawString(font, "在合成树里点「提交 RS 自动合成」后，进度会显示在这里",
-                    left + PAD, listTop + 24, 0xB8B8B8, true);
+                    left + PAD, listTop + 24, 0x7F7F7F, false);
         }
         int y = listTop + 2 - scroll;
         for (TasksPayload.TaskEntry task : tasks) {
@@ -122,7 +122,7 @@ public final class TasksScreen extends RcScreen {
 
         graphics.fill(left + PAD, listBottom, left + panelW - PAD, listBottom + 1, 0xFF3A3A3A);
         graphics.drawString(font, "Esc 返回 · R 强制刷新 · 每 2 秒自动更新",
-                left + PAD, listBottom + 6, 0xB8B8B8, true);
+                left + PAD, listBottom + 6, 0x7F7F7F, false);
 
         super.render(graphics, mouseX, mouseY, partialTick);
     }
@@ -134,10 +134,10 @@ public final class TasksScreen extends RcScreen {
 
         graphics.drawString(font,
                 font.plainSubstrByWidth(task.label(), panelW - 110),
-                x + 4, y + 4, 0xFFFFFF, true);
+                x + 4, y + 4, 0xFFFFFF, false);
         String meta = "×" + task.amount() + " · " + task.state();
         graphics.drawString(font, meta, right - font.width(meta) - 4, y + 4,
-                stateColor(task.state()), true);
+                stateColor(task.state()), false);
 
         int barX = x + 4;
         int barY = y + 17;
@@ -147,7 +147,7 @@ public final class TasksScreen extends RcScreen {
                 barX + Math.max(0, barW * task.percent() / 100), barY + 8, 0xFF55CC55);
         String percent = task.percent() + "%";
         graphics.drawString(font, percent, right - font.width(percent) - 4, barY - 1,
-                0xDDDDDD, true);
+                0xDDDDDD, false);
     }
 
     private static int stateColor(String state) {

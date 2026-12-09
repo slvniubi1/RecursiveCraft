@@ -2,6 +2,9 @@
 .gradle/
 build/
 
+# 本地 RS 依赖（仅供离线构建，CI 走 Modrinth Maven）
+libs/
+
 # 运行目录（包含世界存档与日志）
 run/
 run-server/

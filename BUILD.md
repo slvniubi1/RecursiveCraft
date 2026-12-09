@@ -48,6 +48,11 @@ RecursiveCraft-0.30.1/
 │   ├── network/MaterialLocator.java     材料定位：树内引用/产出/注册名（0.27）
 │   ├── network/CraftBatchActionPayload.java 批次保存/加载/删除 C2S（0.28）
 │   ├── network/CraftBatchListPayload.java   批次列表 S2C（0.28）
+│   ├── network/CraftBatchImportPayload.java 剪贴板 JSON 导入批次 C2S（0.29）
+│   ├── plan/CraftBatchJson.java         批次库 JSON 编解码：只带注册名与数量（0.29）
+│   ├── plan/BoundWorkstationStore.java  工作站绑定存档：最多 8 台 + 当前选中（0.29）
+│   ├── network/WorkstationActionPayload.java 工作站绑定/切换/移除 C2S（0.29）
+│   ├── network/WorkstationListPayload.java   工作站列表 S2C（0.29）
 │   ├── network/RequestPatternMatchPayload.java 一致性检查请求 C2S（0.24）
 │   ├── network/ProcessView.java         工序视图：拓扑排序 + 工作站分组 + 文本导出
 │   ├── network/PatternAudit.java        样板体检：缺样板步骤、影响排序、样板建议
@@ -66,9 +71,11 @@ RecursiveCraft-0.30.1/
 │   ├── client/PatternMatchScreen.java   一致性 Screen：逐项对比树配方与样板原料（0.24）
 │   ├── client/HelpScreen.java           内置帮助与快捷键总览（0.25）
 │   ├── client/MaterialLocatorScreen.java 材料定位 Screen：来源/引用/产出/复制 @id（0.27）
-│   ├── client/CraftBatchScreen.java     批次库 Screen：保存/加载/删除整份清单（0.28）
+│   ├── client/CraftBatchScreen.java     批次库 Screen：保存/加载/删除 + JSON 导入导出（0.28 / 0.29）
+│   ├── client/WorkstationScreen.java    工作站管理 Screen：绑定列表、切换、移除（0.29）
+│   ├── client/RcScreen.java             界面基类：背景每帧只画一次，修默认模糊下发虚（0.30.1）
 │   ├── client/RcMainSideButton.java     RS 网格统一入口侧边按钮（0.26）
-│   ├── client/MainMenuScreen.java      统一入口菜单：树/清单/任务/帮助（0.26）
+│   ├── client/MainMenuScreen.java      统一入口菜单：树/清单/任务/工作站/帮助，1–5 数字键（0.26 / 0.29）
 │   ├── client/TasksSideButton.java      RS 网格第三个侧按钮：时钟图标（0.18）
 │   ├── client/                          合成树/清单/对比/工序/任务 Screen、搜索、换配方、聚合开关、下钻历史、三个 RS 网格侧按钮
 │   └── command/CraftCommand.java        /rccraft 子命令
@@ -156,7 +163,7 @@ mkdir -p run/mods && cp libs/refinedstorage-neoforge-2.0.9.jar run/mods/
    `AutocraftGateway` / `ExternalStockLoader` 的反射入口，避免类加载期炸掉。
 3. **改版本号**要同步两处：`build.gradle` 的 `version` 与 `neoforge.mods.toml` 的 `version`；
    改了网络包字段还要同步 `TreeNetworking` 的 `registrar("N")` 通道号。
-4. 0.28 新增批次库的两个网络包，通道升到 18；0.25 / 0.26 / 0.27 沿用通道 17
+4. 0.29 新增工作站绑定与批次 JSON 导入的网络包，通道升到 19（0.28 为 18；0.25 / 0.26 / 0.27 沿用 17）
 5. 提交前至少跑一次 `./dev-test.sh`，确认各 `[RCC]` 自检阶段都通过（尤其 `craft list selftest`、`recipe switch selftest`、`recipe compare selftest`、`process view selftest`、`pattern audit selftest`、`pattern plan selftest`、`recipe choice selftest`、`tasks selftest`、`plans to list selftest`、`batch preview selftest`、`order audit selftest`、`restock selftest`、`material guide selftest`、`material locator selftest`、`craft batch selftest`、`pattern match selftest`、`RS stock aggregate selftest` 与 `RS pattern coverage`）。
 
 ## 常见问题

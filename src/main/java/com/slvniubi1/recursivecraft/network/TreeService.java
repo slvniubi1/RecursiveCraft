@@ -766,6 +766,43 @@ public final class TreeService {
     }
 
     /**
+     * 批次库 JSON 导入（0.29）：客户端解析好的批次逐条合并，同名覆盖、满员跳过。
+     *
+     * <p>数量与条目都在服务端再裁一次，避免客户端发来超长清单或负数堆叠。</p>
+     */
+    public static void importCraftBatches(ServerPlayer player, CraftBatchImportPayload payload) {
+        int added = 0;
+        int updated = 0;
+        int skipped = 0;
+        for (CraftBatches.Batch batch : payload.batches()) {
+            String name = CraftBatches.normalizeName(batch.name());
+            List<ItemStack> items = new ArrayList<>();
+            for (ItemStack stack : batch.items()) {
+                if (stack == null || stack.isEmpty()) continue;
+                int count = Math.max(1, Math.min(CraftList.MAX_COUNT, stack.getCount()));
+                items.add(new ItemStack(stack.getItem(), count));
+                if (items.size() >= CraftList.MAX_ITEMS) break;
+            }
+            if (name == null || items.isEmpty()) {
+                skipped++;
+                continue;
+            }
+            CraftBatches.PutResult result = CraftBatchStore.put(player, name, items);
+            switch (result) {
+                case ADDED -> added++;
+                case UPDATED -> updated++;
+                case FULL, INVALID -> skipped++;
+            }
+        }
+        String message = "导入完成：新增 " + added + "，覆盖 " + updated;
+        if (skipped > 0) message += "，跳过 " + skipped;
+        player.displayClientMessage(Component.literal(message).withStyle(
+                added + updated > 0 ? ChatFormatting.GREEN : ChatFormatting.RED), false);
+        PacketDistributor.sendToPlayer(player,
+                CraftBatchListPayload.of(CraftBatchStore.get(player)));
+    }
+
+    /**
      * 合成清单批次库（0.28）：保存当前清单 / 加载批次到清单 / 删除 / 请求列表。
      *
      * <p>始终回一份最新的批次列表；加载成功后再回一棵清单树，让界面立刻反映新清单。</p>
