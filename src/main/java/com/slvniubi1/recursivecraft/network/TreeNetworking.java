@@ -25,6 +25,16 @@ public final class TreeNetworking {
 
     private TreeNetworking() {}
 
+    public static void sendMachineWorkstations(ServerPlayer player) {
+        List<MachineWorkstationListPayload.Entry> entries = BoundMachineStore.get(player).stream()
+                .map(m -> new MachineWorkstationListPayload.Entry(m.name(), m.dimension().toString(),
+                        m.pos().getX(), m.pos().getY(), m.pos().getZ(), m.blockId().toString()))
+                .toList();
+        BoundMachineStore.Machine selected = BoundMachineStore.selected(player);
+        PacketDistributor.sendToPlayer(player, new MachineWorkstationListPayload(entries,
+                selected == null ? "" : selected.name()));
+    }
+
     public static void register(RegisterPayloadHandlersEvent event) {
         // 通道版本 20：RS 网络管理与模组机器管理拆分为独立请求和列表
         // （0.24 为 17；0.25 / 0.26 / 0.27 纯客户端改动沿用 17）
