@@ -302,41 +302,49 @@ public final class CraftPlanner {
                 long stock = countStock(item);
                 long already = produced.getOrDefault(item, 0L);
                 long gap = remainingGap(total, stock, already);
-                if (gap <= 0) continue;
+                if (gap <= 0 || cyclicItems.contains(item)) continue;
 
-                RecipeStep step = findStep(item);
+                // 配方选择只依赖候选、库存与手动指定，不依赖本轮需求量。
+                // 一个物品第一次展开后复用已选步骤和输入，避免每轮重复评分与拆解 Ingredient。
+                RecipeStep step = usedStep.get(item);
+                boolean firstExpansion = step == null;
+                if (firstExpansion) step = findStep(item);
                 if (step == null) continue;
                 plan.craftItems.add(item);
 
                 int per = step.perCraft();
                 long crafts = ceilDivPositive(gap, per);
 
-                List<Item> inputs = new ArrayList<>();
-                for (Ingredient ing : step.inputs()) {
-                    if (ing.isEmpty()) continue;
-                    ItemStack[] options = ing.getItems();
-                    if (options.length == 0) continue;
-                    inputs.add(chooseOption(options));
-                }
-
-                // 在增加需求之前检查依赖路径。这样三段及更长的循环也会被截断，
-                // 不会靠 MAX_ROUNDS 被动停止并制造不断增长的虚假材料需求。
-                boolean cycle = false;
-                for (Item input : inputs) {
-                    if (input == item || hasDependencyPath(input, item, expandInputs)) {
-                        cycle = true;
-                        break;
+                List<Item> inputs;
+                if (firstExpansion) {
+                    inputs = new ArrayList<>();
+                    for (Ingredient ing : step.inputs()) {
+                        if (ing.isEmpty()) continue;
+                        ItemStack[] options = ing.getItems();
+                        if (options.length == 0) continue;
+                        inputs.add(chooseOption(options));
                     }
-                }
-                if (cycle) {
-                    cyclicItems.add(item);
-                    plan.error = "检测到循环配方，已停止相关分支展开";
-                    continue;
+
+                    // 在首次增加需求之前检查依赖路径；后续增量沿用同一条已验证依赖边。
+                    boolean cycle = false;
+                    for (Item input : inputs) {
+                        if (input == item || hasDependencyPath(input, item, expandInputs)) {
+                            cycle = true;
+                            break;
+                        }
+                    }
+                    if (cycle) {
+                        cyclicItems.add(item);
+                        plan.error = "检测到循环配方，已停止相关分支展开";
+                        continue;
+                    }
+                    usedStep.put(item, step);
+                    expandInputs.put(item, inputs);
+                } else {
+                    inputs = expandInputs.getOrDefault(item, List.of());
                 }
 
                 produced.merge(item, saturatingMultiply(crafts, per), CraftPlanner::saturatingAdd);
-                usedStep.put(item, step);
-                expandInputs.put(item, inputs);
                 for (Item input : inputs) {
                     demand.merge(input, crafts, CraftPlanner::saturatingAdd);
                     changed = true;
