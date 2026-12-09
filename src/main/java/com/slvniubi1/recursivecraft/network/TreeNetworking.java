@@ -128,80 +128,6 @@ public final class TreeNetworking {
         }
     }
 
-    private static void inspectBoundMachine(ServerPlayer player, String name) {
-        BoundMachineStore.Machine machine = BoundMachineStore.get(player).stream()
-                .filter(m -> m.name().equalsIgnoreCase(name)).findFirst().orElse(null);
-        if (machine == null) {
-            PacketDistributor.sendToPlayer(player, new MachineStatusPayload(name, "找不到这台绑定机器", List.of()));
-            return;
-        }
-        var server = player.getServer();
-        var level = server == null ? null : server.getLevel(net.minecraft.resources.ResourceKey.create(
-                net.minecraft.core.registries.Registries.DIMENSION, machine.dimension()));
-        if (level == null || !level.hasChunkAt(machine.pos())) {
-            PacketDistributor.sendToPlayer(player, new MachineStatusPayload(name,
-                    "机器所在维度或区块未加载；为避免强制加载，已停止读取", List.of()));
-            return;
-        }
-        var actualBlockId = net.minecraft.core.registries.BuiltInRegistries.BLOCK
-                .getKey(level.getBlockState(machine.pos()).getBlock());
-        if (!machine.blockId().equals(actualBlockId)) {
-            PacketDistributor.sendToPlayer(player, new MachineStatusPayload(name,
-                    "绑定位置的方块已改变，请重新绑定", List.of()));
-            return;
-        }
-        var blockEntity = level.getBlockEntity(machine.pos());
-        if (blockEntity == null) {
-            PacketDistributor.sendToPlayer(player, new MachineStatusPayload(name,
-                    "机器方块实体不存在或尚未加载", List.of()));
-            return;
-        }
-        try {
-            var snapshot = com.slvniubi1.recursivecraft.integration.machine.MachineRecipeAdapterRegistry
-                    .inspect(player, level, machine.pos(), machine.blockId(), blockEntity);
-            if (snapshot == null) {
-                PacketDistributor.sendToPlayer(player, new MachineStatusPayload(name,
-                        "暂不支持读取：该机器尚未注册配方适配器",
-                        List.of("机器方块：" + machine.blockId(), "当前仅支持已实现专用适配器的机器。")));
-                return;
-            }
-            List<String> lines = new java.util.ArrayList<>();
-            lines.add("运行状态：" + (snapshot.active() ? "运行中" : "空闲"));
-            lines.add("加工进度：" + snapshot.progress() + " / " + snapshot.totalProgress()
-                    + (snapshot.totalProgress() > 0 ? " (" + (snapshot.progress() * 100 / snapshot.totalProgress()) + "%)" : ""));
-            lines.add("输入：");
-            appendMachineStacks(lines, snapshot.inputs());
-            lines.add("输出：");
-            appendMachineStacks(lines, snapshot.outputs());
-            lines.add("可用配方：");
-            for (var recipe : snapshot.availableRecipes().stream().limit(6).toList()) {
-                String resultText = recipe.results().stream().limit(2)
-                        .map(stack -> stack.getHoverName().getString() + " ×" + stack.getCount())
-                        .collect(java.util.stream.Collectors.joining(", "));
-                lines.add(recipe.id() + " → " + (resultText.isEmpty() ? "无结果描述" : resultText)
-                        + "；耗时 " + recipe.durationTicks() + " tick");
-            }
-            if (snapshot.availableRecipes().isEmpty()) lines.add("适配器未提供可用配方列表");
-            PacketDistributor.sendToPlayer(player, new MachineStatusPayload(name,
-                    "读取成功 · " + machine.blockId(), lines));
-        } catch (Throwable error) {
-            System.err.println("[RCC] machine recipe adapter failed for " + machine.blockId() + ": " + error);
-            PacketDistributor.sendToPlayer(player, new MachineStatusPayload(name,
-                    "读取失败：机器适配器发生异常", List.of("请检查对应模组适配器日志。")));
-        }
-    }
-
-    private static void appendMachineStacks(List<String> lines, List<net.minecraft.world.item.ItemStack> stacks) {
-        int shown = 0;
-        for (var stack : stacks) {
-            if (stack == null || stack.isEmpty()) continue;
-            if (shown++ >= 6) break;
-            lines.add("  " + stack.getHoverName().getString() + " ×" + stack.getCount());
-        }
-        if (shown == 0) lines.add("  （空）");
-        else if (stacks.size() > 6) lines.add("  ……");
-    }
-
     public static void sendMachineWorkstations(ServerPlayer player) {
         List<MachineWorkstationListPayload.Entry> entries = BoundMachineStore.get(player).stream()
                 .map(m -> new MachineWorkstationListPayload.Entry(m.name(), m.dimension().toString(),
@@ -355,9 +281,6 @@ public final class TreeNetworking {
 
         registrar.playToClient(MachineWorkstationListPayload.TYPE, MachineWorkstationListPayload.CODEC,
                 (payload, context) -> context.enqueueWork(() -> ClientBridge.machineWorkstations(payload)));
-
-        registrar.playToClient(MachineStatusPayload.TYPE, MachineStatusPayload.CODEC,
-                (payload, context) -> context.enqueueWork(() -> ClientBridge.machineStatus(payload)));
 
         registrar.playToClient(WorkstationListPayload.TYPE, WorkstationListPayload.CODEC,
                 (payload, context) -> context.enqueueWork(() -> ClientBridge.workstations(payload)));
