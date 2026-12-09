@@ -168,6 +168,8 @@ public final class CraftPlanner {
     private final Map<Item, String> forcedRecipes = new HashMap<>();
     /** 过滤掉解压配方后的候选列表，供 findStep 与换配方 UI 共用 */
     private final Map<Item, List<RecipeStep>> candidateCache = new HashMap<>();
+    /** 配方候选的展示标签按物品缓存，避免每次渲染都重新构造 Component。 */
+    private final Map<Item, List<RecipeOption>> recipeOptionCache = new HashMap<>();
 
     /** 当前这一次规划的产出；{@link #reset()} 会换一个新实例，配方索引与库存快照保留 */
     private Plan plan = new Plan();
@@ -669,13 +671,15 @@ public final class CraftPlanner {
 
     /** 给当前选中的配方生成 UI 描述；只有一条候选时返回空列表，不占界面空间。 */
     private List<RecipeOption> optionsFor(Item item, RecipeStep chosen) {
-        List<RecipeStep> candidates = candidatesFor(item);
-        if (candidates.size() < 2 || candidates.size() > MAX_RECIPE_OPTIONS) return List.of();
-        List<RecipeOption> options = new ArrayList<>(candidates.size());
-        for (RecipeStep step : candidates) {
-            options.add(new RecipeOption(step.id(), step.label()));
-        }
-        return options;
+        return recipeOptionCache.computeIfAbsent(item, key -> {
+            List<RecipeStep> candidates = candidatesFor(key);
+            if (candidates.size() < 2 || candidates.size() > MAX_RECIPE_OPTIONS) return List.of();
+            List<RecipeOption> options = new ArrayList<>(candidates.size());
+            for (RecipeStep step : candidates) {
+                options.add(new RecipeOption(step.id(), step.label()));
+            }
+            return List.copyOf(options);
+        });
     }
 
 
