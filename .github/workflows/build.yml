@@ -9,14 +9,43 @@ on:
 permissions:
   contents: read
 
+# A push and its pull_request event describe the same tree. Group by the head
+# commit instead of the ref so only one of the two runs, instead of both.
 concurrency:
-  group: build-${{ github.workflow }}-${{ github.ref }}
+  group: build-${{ github.event.pull_request.head.sha || github.sha }}
   cancel-in-progress: true
 
 jobs:
+  version:
+    name: Version metadata
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: build.gradle and neoforge.mods.toml agree
+        shell: bash
+        run: |
+          set -euo pipefail
+          gradle_version=$(sed -n "s/^version = '\([^']*\)'.*/\1/p" build.gradle | head -1)
+          mod_version=$(sed -n 's/^version="\([^"]*\)".*/\1/p' src/main/resources/META-INF/neoforge.mods.toml | head -1)
+          echo "build.gradle   = ${gradle_version:-<missing>}"
+          echo "neoforge.mods.toml = ${mod_version:-<missing>}"
+          if [[ -z "$gradle_version" || -z "$mod_version" ]]; then
+            echo "Could not read one of the versions"
+            exit 1
+          fi
+          if [[ "$gradle_version" != "$mod_version" ]]; then
+            echo "Version mismatch: bump both files in the same commit"
+            exit 1
+          fi
+
   build:
     name: Java 21 / NeoForge build
+    needs: version
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - name: Check out source
         uses: actions/checkout@v4
@@ -31,14 +60,24 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
 
       - name: Build mod
-        run: ./gradlew --no-daemon clean build
+        run: ./gradlew --no-daemon --stacktrace clean build
+
+      - name: Prepare dev server directory
+        shell: bash
+        # run-server/ is gitignored, so a clean runner has no eula.txt and the
+        # dev server would exit before the self-tests ever run.
+        run: |
+          mkdir -p run-server
+          if [[ ! -f run-server/eula.txt ]]; then
+            printf 'eula=true\n' > run-server/eula.txt
+          fi
 
       - name: Run headless server self-tests with Refined Storage
         shell: bash
         run: |
           set -o pipefail
           set +e
-          timeout 180s ./gradlew --no-daemon runServer 2>&1 | tee server-selftest.log
+          timeout 180s ./gradlew --no-daemon --stacktrace runServer 2>&1 | tee server-selftest.log
           server_status=${PIPESTATUS[0]}
           set -e
 
@@ -58,7 +97,17 @@ jobs:
             exit 1
           fi
 
+      - name: Upload self-test log on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: server-selftest-log-${{ github.sha }}
+          path: server-selftest.log
+          if-no-files-found: ignore
+          retention-days: 14
+
       - name: Upload mod jar
+        if: success()
         uses: actions/upload-artifact@v4
         with:
           name: RecursiveCraft-${{ github.sha }}

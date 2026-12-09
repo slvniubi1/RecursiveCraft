@@ -22,7 +22,7 @@ import java.util.List;
  *
  * <p>这里只读服务端已经发来的树快照，不发新包、不改存档；勾选只存在本次会话。</p>
  */
-public final class ProcessViewScreen extends Screen {
+public final class ProcessViewScreen extends RcScreen {
 
     private static final int MAX_WIDTH = 480;
     private static final int MAX_HEIGHT = 330;
@@ -129,17 +129,17 @@ public final class ProcessViewScreen extends Screen {
     @Override
     public void render(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
         renderBackground(graphics, mouseX, mouseY, partialTick);
-        graphics.fill(left - 1, top - 1, left + panelW + 1, top + panelH + 1, 0xFF0E0E0E);
-        graphics.fill(left, top, left + panelW, top + panelH, 0xF01C1C1C);
+        graphics.fill(left - 1, top - 1, left + panelW + 1, top + panelH + 1, 0xFF000000);
+        graphics.fill(left, top, left + panelW, top + panelH, 0xFF141414);
 
         String title = data.list() ? "工序视图 · 合成清单"
                 : "工序视图 · " + data.target().getHoverName().getString() + " × " + data.count();
         graphics.drawString(font, font.plainSubstrByWidth(title, panelW - 20),
-                left + PAD, top + 5, 0xFFFFFF, false);
+                left + PAD, top + 5, 0xFFFFFF, true);
         String subtitle = "共 " + view.ordered().size() + " 步 · " + view.totalCrafts()
                 + " 次操作 · " + (grouped ? "按工作站分组" : "按依赖顺序");
         graphics.drawString(font, font.plainSubstrByWidth(subtitle, panelW - 20),
-                left + PAD, top + 19, 0x9E9E9E, false);
+                left + PAD, top + 19, 0x9E9E9E, true);
 
         layout();
         hoveredStepIndex = -1;
@@ -157,7 +157,7 @@ public final class ProcessViewScreen extends Screen {
                 : "按依赖顺序执行 · G 切到工作站分组 · Esc 返回合成树";
         if (System.currentTimeMillis() < statusUntil) hint = status;
         graphics.drawString(font, font.plainSubstrByWidth(hint, panelW - 20),
-                left + PAD, listBottom + 6, 0x7F7F7F, false);
+                left + PAD, listBottom + 6, 0xB8B8B8, true);
 
         super.render(graphics, mouseX, mouseY, partialTick);
 
@@ -226,10 +226,10 @@ public final class ProcessViewScreen extends Screen {
                 ProcessView.Group group = row.group();
                 graphics.fill(x, row.y(), right, row.y() + SMALL_ROW, 0xFF2A3540);
                 String label = "【" + group.station() + "】 " + group.crafts() + " 次";
-                graphics.drawString(font, label, x + 4, row.y() + 3, 0x8FD8FF, false);
+                graphics.drawString(font, label, x + 4, row.y() + 3, 0x8FD8FF, true);
                 if (!group.fuel().isEmpty()) {
                     graphics.drawString(font, group.fuel(), right - font.width(group.fuel()) - 4,
-                            row.y() + 3, 0xFFAA66, false);
+                            row.y() + 3, 0xFFAA66, true);
                 }
             }
             case 1 -> {
@@ -249,10 +249,10 @@ public final class ProcessViewScreen extends Screen {
                 int boxY = row.y() + 6;
                 graphics.fill(boxX, boxY, boxX + 10, boxY + 10, 0xFF111111);
                 graphics.fill(boxX + 1, boxY + 1, boxX + 9, boxY + 9, done ? 0xFF55AA55 : 0xFF444444);
-                if (done) graphics.drawString(font, "✓", boxX + 2, boxY + 1, 0xFFFFFF, false);
+                if (done) graphics.drawString(font, "✓", boxX + 2, boxY + 1, 0xFFFFFF, true);
 
                 String no = String.format("%02d", step.no());
-                graphics.drawString(font, no, x + 19, row.y() + 6, 0x7F7F7F, false);
+                graphics.drawString(font, no, x + 19, row.y() + 6, 0xB8B8B8, true);
                 graphics.renderItem(step.stack(), x + 40, row.y() + 4);
 
                 int textX = x + 62;
@@ -263,9 +263,9 @@ public final class ProcessViewScreen extends Screen {
                 int nameColor = done ? 0x777777 : 0xFFFFFF;
                 graphics.drawString(font,
                         font.plainSubstrByWidth(step.stack().getHoverName().getString(), nameRoom),
-                        textX, row.y() + 5, nameColor, false);
+                        textX, row.y() + 5, nameColor, true);
                 graphics.drawString(font, amount, rightX - amountW, row.y() + 5,
-                        done ? 0x666666 : 0xFFFFFF, false);
+                        done ? 0x666666 : 0xFFFFFF, true);
 
                 StringBuilder inputs = new StringBuilder("原料：");
                 if (step.inputs().isEmpty()) {
@@ -284,20 +284,20 @@ public final class ProcessViewScreen extends Screen {
                 }
                 graphics.drawString(font,
                         font.plainSubstrByWidth(inputs.toString(), rightX - textX),
-                        textX, row.y() + 17, done ? 0x555555 : 0x9E9E9E, false);
+                        textX, row.y() + 17, done ? 0x555555 : 0x9E9E9E, true);
             }
             case 2 -> {
                 CraftTreePayload.BaseEntry base = row.base();
                 graphics.renderItem(base.stack(), x + 2, row.y());
                 graphics.drawString(font,
                         font.plainSubstrByWidth(base.stack().getHoverName().getString(), 180),
-                        x + 22, row.y() + 3, 0xFFFF55, false);
+                        x + 22, row.y() + 3, 0xFFFF55, true);
                 String amount = "×" + base.amount();
                 graphics.drawString(font, amount, right - font.width(amount) - 2,
-                        row.y() + 3, 0xFFFFFF, false);
+                        row.y() + 3, 0xFFFFFF, true);
             }
             case 3 -> graphics.drawString(font, font.plainSubstrByWidth(row.note(), panelW - 20),
-                    x + 2, row.y() + 3, 0x9E9E9E, false);
+                    x + 2, row.y() + 3, 0x9E9E9E, true);
             default -> {
             }
         }

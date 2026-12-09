@@ -595,6 +595,10 @@ public final class CraftPlanner {
     }
 
     private boolean isDecompression(Item target, RecipeStep step) {
+        int slots = 0;
+        for (Ingredient ing : step.inputs()) {
+            if (!ing.isEmpty()) slots++;
+        }
         for (Ingredient ing : step.inputs()) {
             if (ing.isEmpty()) continue;
             for (ItemStack opt : ing.getItems()) {
@@ -607,7 +611,11 @@ public final class CraftPlanner {
                 for (RecipeStep src : srcSteps) {
                     for (Ingredient srcIng : src.inputs()) {
                         for (ItemStack srcOpt : srcIng.getItems()) {
-                            if (srcOpt.is(target)) return true;
+                            // 只有「拆包」方向才算解压：一次产出比消耗的槽位多
+                            // （1 铁块 → 9 铁锭）。成对的压缩方向（9 铁锭 → 1 铁块）
+                            // 产出 1 件、消耗 1 槽，必须保留，否则铁块、干草块、钻石块
+                            // 这类「k 件 ↔ 1 方块」的配方会整对消失，目标退化成基础材料。
+                            if (srcOpt.is(target) && step.perCraft() > slots) return true;
                         }
                     }
                 }
