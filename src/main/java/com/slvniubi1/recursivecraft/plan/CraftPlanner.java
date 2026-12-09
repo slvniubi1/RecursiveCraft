@@ -151,6 +151,9 @@ public final class CraftPlanner {
     /** 每条配方的槽位候选物品快照，避免规划期间反复分配 Ingredient.getItems() 数组。 */
     private final Map<RecipeStep, List<Item[]>> inputOptionsByStep = new IdentityHashMap<>();
 
+    /** Ingredient 身份 -> 候选物品快照；索引与矿石输入筛选共用同一份解析结果。 */
+    private final Map<Ingredient, Item[]> ingredientOptionsCache = new IdentityHashMap<>();
+
     private record InputEvaluation(boolean covered, double score) {}
 
     /** 库存快照不变时，配方的覆盖状态与原料评分可跨多次规划复用。 */
@@ -513,19 +516,9 @@ public final class CraftPlanner {
                         slots.add(new Item[0]);
                         continue;
                     }
-                    ItemStack[] stacks = ingredient.getItems();
-                    // 直接填充最终数组，避免每个 Ingredient 槽位先分配 ArrayList
-                    // 再由 toArray() 复制一次；大型模组包的配方索引会经过大量槽位。
-                    Item[] alternatives = new Item[stacks.length];
-                    int alternativeCount = 0;
-                    for (ItemStack stack : stacks) {
-                        if (stack == null || stack.isEmpty()) continue;
-                        Item input = stack.getItem();
-                        alternatives[alternativeCount++] = input;
-                        inputs.add(input);
-                    }
-                    slots.add(alternativeCount == alternatives.length
-                            ? alternatives : Arrays.copyOf(alternatives, alternativeCount));
+                    Item[] alternatives = ingredientOptions(ingredient);
+                    slots.add(alternatives);
+                    inputs.addAll(Arrays.asList(alternatives));
                 }
                 inputOptionsByStep.put(step, List.copyOf(slots));
             }
@@ -598,12 +591,25 @@ public final class CraftPlanner {
     }
 
     /** 原料里是否包含矿石方块 */
-    private static boolean isOreInput(Ingredient ingredient) {
-        for (ItemStack option : ingredient.getItems()) {
-            var key = net.minecraft.core.registries.BuiltInRegistries.ITEM.getKey(option.getItem());
+    private boolean isOreInput(Ingredient ingredient) {
+        for (Item option : ingredientOptions(ingredient)) {
+            var key = net.minecraft.core.registries.BuiltInRegistries.ITEM.getKey(option);
             if (key != null && key.getPath().endsWith("_ore")) return true;
         }
         return false;
+    }
+
+    /** 同一个 Ingredient 在整个规划器生命周期内只展开一次候选物品。 */
+    private Item[] ingredientOptions(Ingredient ingredient) {
+        return ingredientOptionsCache.computeIfAbsent(ingredient, key -> {
+            ItemStack[] stacks = key.getItems();
+            Item[] options = new Item[stacks.length];
+            int count = 0;
+            for (ItemStack stack : stacks) {
+                if (stack != null && !stack.isEmpty()) options[count++] = stack.getItem();
+            }
+            return count == options.length ? options : Arrays.copyOf(options, count);
+        });
     }
 
     /** 锭 / 粒这类必须烧炼才能得到的产物 */
