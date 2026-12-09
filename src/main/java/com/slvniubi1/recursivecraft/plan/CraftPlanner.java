@@ -807,38 +807,60 @@ public final class CraftPlanner {
     // 渲染
     // ------------------------------------------------------------------
 
-    /**
-     * 小配方通常只有 1–4 个输入槽位；用短线性检查避免为每个渲染节点分配 HashSet。
-     * 只保留最后一次出现的位置，和原先逆序入栈 + LIFO 出栈的显示顺序一致。
-     */
-    private static boolean isLastInputOccurrence(List<Item> inputs, int index) {
-        Item item = inputs.get(index);
-        for (int i = index + 1; i < inputs.size(); i++) {
-            if (inputs.get(i) == item) return false;
+    private record RenderTask(Item item, int depth, boolean exit) {}
+
+    private static void pushInputsForRender(ArrayDeque<RenderTask> pending,
+                                            List<Item> inputs, int depth) {
+        if (inputs.size() <= 8) {
+            for (int i = inputs.size() - 1; i >= 0; i--) {
+                if (isLastInputOccurrence(inputs, i)) {
+                    pending.push(new RenderTask(inputs.get(i), depth, false));
+                }
+            }
+        } else {
+            // 大型模组配方保留 HashSet 路径，避免二次扫描造成 O(n²)。
+            Set<Item> seenInputs = new HashSet<>();
+            for (int i = inputs.size() - 1; i >= 0; i--) {
+                Item input = inputs.get(i);
+                if (seenInputs.add(input)) {
+                    pending.push(new RenderTask(input, depth, false));
+                }
+            }
         }
-        return true;
     }
 
-    /** 无头 CI：验证重复输入去重后仍按原有 DFS 顺序输出。 */
+    /** 无头 CI：验证小型与大型输入列表均去重且保持 DFS 展示顺序。 */
     public static boolean renderInputDedupSelfTest() {
-        List<Item> inputs = List.of(
+        List<Item> small = List.of(
                 net.minecraft.world.item.Items.STICK,
                 net.minecraft.world.item.Items.PAPER,
                 net.minecraft.world.item.Items.STICK,
                 net.minecraft.world.item.Items.BOOK,
                 net.minecraft.world.item.Items.PAPER);
-        List<Item> poppedOrder = new ArrayList<>();
-        for (int i = inputs.size() - 1; i >= 0; i--) {
-            if (isLastInputOccurrence(inputs, i)) poppedOrder.add(inputs.get(i));
-        }
-        java.util.Collections.reverse(poppedOrder);
-        return poppedOrder.equals(List.of(
+        List<Item> large = List.of(
+                net.minecraft.world.item.Items.STICK,
+                net.minecraft.world.item.Items.PAPER,
+                net.minecraft.world.item.Items.BOOK,
                 net.minecraft.world.item.Items.STICK,
                 net.minecraft.world.item.Items.BOOK,
-                net.minecraft.world.item.Items.PAPER));
+                net.minecraft.world.item.Items.IRON_INGOT,
+                net.minecraft.world.item.Items.PAPER,
+                net.minecraft.world.item.Items.GOLD_INGOT,
+                net.minecraft.world.item.Items.IRON_INGOT);
+        ArrayDeque<RenderTask> pending = new ArrayDeque<>();
+        pushInputsForRender(pending, small, 1);
+        List<Item> smallOrder = new ArrayList<>();
+        while (!pending.isEmpty()) smallOrder.add(pending.pop().item());
+        pushInputsForRender(pending, large, 1);
+        List<Item> largeOrder = new ArrayList<>();
+        while (!pending.isEmpty()) largeOrder.add(pending.pop().item());
+        return smallOrder.equals(List.of(net.minecraft.world.item.Items.STICK,
+                        net.minecraft.world.item.Items.BOOK, net.minecraft.world.item.Items.PAPER))
+                && largeOrder.equals(List.of(net.minecraft.world.item.Items.STICK,
+                        net.minecraft.world.item.Items.PAPER, net.minecraft.world.item.Items.BOOK,
+                        net.minecraft.world.item.Items.IRON_INGOT,
+                        net.minecraft.world.item.Items.GOLD_INGOT));
     }
-
-    private record RenderTask(Item item, int depth, boolean exit) {}
 
     /**
      * 使用显式栈按深度优先顺序渲染，避免超深配方链耗尽 Java 调用栈。
@@ -936,24 +958,9 @@ public final class CraftPlanner {
             path.add(item);
             pending.push(new RenderTask(item, currentDepth, true));
 
-            // 同一配方里的重复输入槽只渲染一次；常见小配方走无分配快路径。
-            List<Item> inputs = expandInputs.getOrDefault(item, List.of());
-            if (inputs.size() <= 8) {
-                for (int i = inputs.size() - 1; i >= 0; i--) {
-                    if (isLastInputOccurrence(inputs, i)) {
-                        pending.push(new RenderTask(inputs.get(i), currentDepth + 1, false));
-                    }
-                }
-            } else {
-                // 超过 8 个输入槽时退回线性期望复杂度，避免二次扫描大型配方。
-                Set<Item> seenInputs = new HashSet<>();
-                for (int i = inputs.size() - 1; i >= 0; i--) {
-                    Item input = inputs.get(i);
-                    if (seenInputs.add(input)) {
-                        pending.push(new RenderTask(input, currentDepth + 1, false));
-                    }
-                }
-            }
+            // 同一配方里的重复输入槽只渲染一次；按槽位数量选择低分配/线性期望路径。
+            pushInputsForRender(pending, expandInputs.getOrDefault(item, List.of()),
+                    currentDepth + 1);
         }
     }
 
