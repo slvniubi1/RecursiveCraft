@@ -33,6 +33,7 @@ public final class MachineExecutionAdapterRegistry {
         INPUTS_UNAVAILABLE,
         OUTPUT_BLOCKED,
         MACHINE_BUSY,
+        PREPARATION_FAILED,
         FAILED
     }
 
@@ -74,15 +75,41 @@ public final class MachineExecutionAdapterRegistry {
         }
     }
 
-    @FunctionalInterface
+    /**
+     * Opaque, adapter-owned snapshot produced by the read-only prepare phase.
+     * Implementations should keep only immutable data here, never live inventory
+     * or world references.
+     */
+    public interface PreparedOperation {}
+
+    public record Preparation(Status status, PreparedOperation operation, String message) {
+        public Preparation {
+            if (status == null) status = Status.PREPARATION_FAILED;
+            message = message == null ? "" : message;
+        }
+
+        public boolean ready() {
+            return status == Status.SUCCESS && operation != null;
+        }
+    }
+
     public interface Adapter {
         /**
-         * Execute one machine operation. Implementations must validate all expected
-         * inputs/outputs against the live machine state before mutation. On failure,
-         * do not consume inputs. Do not schedule delayed work using these references.
+         * Read-only preflight: verify the recipe, inputs, machine state and output
+         * capacity. This method must not mutate inventories, fluids, progress or
+         * machine state. Return an adapter-owned immutable operation snapshot.
+         */
+        Preparation prepare(ServerPlayer player, ServerLevel level, BlockPos pos,
+                            BlockEntity blockEntity, Request request);
+
+        /**
+         * Commit the prepared operation synchronously on the server thread. Re-check
+         * live inputs and output capacity immediately before mutation. If any check
+         * fails, leave the machine unchanged. Never schedule delayed work.
          */
         ExecutionResult execute(ServerPlayer player, ServerLevel level, BlockPos pos,
-                                 BlockEntity blockEntity, Request request);
+                                BlockEntity blockEntity, Request request,
+                                PreparedOperation prepared);
     }
 
     private static final Map<ResourceLocation, Adapter> ADAPTERS = new ConcurrentHashMap<>();
@@ -133,8 +160,24 @@ public final class MachineExecutionAdapterRegistry {
         }
 
         try {
-            ExecutionResult execution = adapter.execute(player, validation.level(), target.pos(),
+            Preparation preparation = adapter.prepare(player, validation.level(), target.pos(),
                     validation.blockEntity(), request);
+            if (preparation == null || !preparation.ready()) {
+                return result(preparation == null ? Status.PREPARATION_FAILED : preparation.status(),
+                        preparation == null || preparation.message().isBlank()
+                                ? "机器预检未通过" : preparation.message());
+            }
+
+            // Revalidate after preflight and immediately before the commit phase.
+            MachineTargetValidator.Result commitValidation =
+                    MachineTargetValidator.validate(player, target);
+            if (!commitValidation.valid()) {
+                return result(Status.TARGET_INVALID,
+                        "提交前机器目标校验失败：" + commitValidation.status());
+            }
+
+            ExecutionResult execution = adapter.execute(player, commitValidation.level(), target.pos(),
+                    commitValidation.blockEntity(), request, preparation.operation());
             return execution == null
                     ? result(Status.FAILED, "机器适配器未返回执行结果")
                     : execution;
