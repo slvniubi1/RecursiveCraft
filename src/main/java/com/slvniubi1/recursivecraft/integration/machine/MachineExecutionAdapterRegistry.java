@@ -112,6 +112,11 @@ public final class MachineExecutionAdapterRegistry {
         if (request == null) {
             return result(Status.RECIPE_UNAVAILABLE, "缺少机器配方请求");
         }
+        // Never allow a caller to substitute a different recipe ID for the planned step.
+        ResourceLocation plannedRecipeId = ResourceLocation.tryParse(step.id());
+        if (plannedRecipeId == null || !plannedRecipeId.equals(request.recipeId())) {
+            return result(Status.RECIPE_UNAVAILABLE, "请求配方与规划工序不匹配");
+        }
         if (player.getServer() == null || !player.getServer().isSameThread()) {
             return result(Status.FAILED, "机器工序必须在服务端主线程执行");
         }
