@@ -26,7 +26,7 @@ public final class TreeNetworking {
     private TreeNetworking() {}
 
     public static void register(RegisterPayloadHandlersEvent event) {
-        // 通道版本 19：新增工作站绑定管理请求与列表回传
+        // 通道版本 20：RS 网络管理与模组机器管理拆分为独立请求和列表
         // （0.24 为 17；0.25 / 0.26 / 0.27 纯客户端改动沿用 17）
         PayloadRegistrar registrar = event.registrar("20");
 
