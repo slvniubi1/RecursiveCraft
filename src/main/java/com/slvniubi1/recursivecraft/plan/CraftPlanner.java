@@ -362,13 +362,8 @@ public final class CraftPlanner {
                 }
 
                 // 在首次增加需求之前检查依赖路径，阻止新边闭合成环。
-                boolean cycle = false;
-                for (Item input : inputs) {
-                    if (input == item || hasDependencyPath(input, item, expandInputs)) {
-                        cycle = true;
-                        break;
-                    }
-                }
+                boolean cycle = inputs.contains(item)
+                        || hasDependencyPath(inputs, item, expandInputs);
                 if (cycle) {
                     cyclicItems.add(item);
                     plan.error = "检测到循环配方，已停止相关分支展开";
@@ -399,17 +394,21 @@ public final class CraftPlanner {
         return plan;
     }
 
-    /** 在已接受的配方依赖图中判断 start 是否能到达 target；迭代实现避免深链递归。 */
-    private static boolean hasDependencyPath(Item start, Item target,
+    /**
+     * 从一组新输入同时检查是否能到达 target。
+     * 多输入槽位共享一次 DFS 和 visited 集合，避免逐槽位重复遍历同一段依赖图。
+     */
+    private static boolean hasDependencyPath(List<Item> starts, Item target,
                                               Map<Item, List<Item>> graph) {
         Set<Item> visited = new HashSet<>();
-        List<Item> pending = new ArrayList<>();
-        pending.add(start);
+        ArrayDeque<Item> pending = new ArrayDeque<>(starts);
         while (!pending.isEmpty()) {
-            Item current = pending.remove(pending.size() - 1);
+            Item current = pending.removeLast();
             if (current == target) return true;
             if (!visited.add(current)) continue;
-            pending.addAll(graph.getOrDefault(current, List.of()));
+            for (Item dependency : graph.getOrDefault(current, List.of())) {
+                if (!visited.contains(dependency)) pending.addLast(dependency);
+            }
         }
         return false;
     }
@@ -424,9 +423,9 @@ public final class CraftPlanner {
         graph.put(b, List.of(d));
         graph.put(d, List.of(a));
         // 验证从环中任意节点都能沿依赖边回到起点，并确保无环图不会误判。
-        return hasDependencyPath(d, a, graph)
-                && hasDependencyPath(a, d, graph)
-                && !hasDependencyPath(a, d, Map.of(a, List.of(b)));
+        return hasDependencyPath(List.of(d), a, graph)
+                && hasDependencyPath(List.of(a), d, graph)
+                && !hasDependencyPath(List.of(a), d, Map.of(a, List.of(b)));
     }
 
     private static ItemStack withCount(ItemStack stack, long count) {
