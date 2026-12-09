@@ -6,9 +6,10 @@ cd /d "%~dp0"
 if "%JAVA_HOME%"=="" goto nojava
 if not exist "%JAVA_HOME%\bin\javac.exe" goto nojava
 
-if not exist run-server\mods mkdir run-server\mods
-if not exist run-server\mods\rs.jar copy /y libs\refinedstorage-neoforge-2.0.9.jar run-server\mods\rs.jar >nul
+if not exist run-server mkdir run-server
 if not exist run-server\eula.txt echo eula=true> run-server\eula.txt
+
+REM Refined Storage 由 Gradle 从 Modrinth Maven 拉取并自动加载（见 build.gradle），不需要手动放 jar。
 
 echo [dev] build
 call gradlew.bat build -q
