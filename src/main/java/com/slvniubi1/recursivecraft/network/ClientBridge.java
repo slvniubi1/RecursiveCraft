@@ -13,7 +13,13 @@ public final class ClientBridge {
 
     private ClientBridge() {}
 
-    public static void machineWorkstations(MachineWorkstationListPayload payload) {\n        if (FMLEnvironment.dist == Dist.CLIENT) {\n            com.slvniubi1.recursivecraft.client.MachineWorkstationScreen.update(payload);\n        }\n    }\n\n    public static void workstations(WorkstationListPayload payload) {
+    public static void machineWorkstations(MachineWorkstationListPayload payload) {
+        if (FMLEnvironment.dist == Dist.CLIENT) {
+            com.slvniubi1.recursivecraft.client.MachineWorkstationScreen.update(payload);
+        }
+    }
+
+    public static void workstations(WorkstationListPayload payload) {
         if (FMLEnvironment.dist == Dist.CLIENT) {
             com.slvniubi1.recursivecraft.client.WorkstationScreen.update(payload);
         }
