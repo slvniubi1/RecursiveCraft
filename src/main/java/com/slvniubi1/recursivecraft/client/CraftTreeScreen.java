@@ -120,6 +120,9 @@ public final class CraftTreeScreen extends RcScreen {
     /** 右侧概览滚动条拖动状态。 */
     private boolean dashboardScrollbarDragging;
     private int dashboardScrollbarDragOffset;
+    /** 当前帧右侧概览栏的悬停提示，延后到控件绘制后显示。 */
+    private ItemStack dashboardHoveredStack;
+    private String dashboardHoveredText;
 
     private boolean gapsOnly;
     private List<CraftTreePayload.Entry> visible = List.of();
@@ -891,7 +894,9 @@ public final class CraftTreeScreen extends RcScreen {
         hoveredEntry = null;
         hoveredVisibleIndex = -1;
         renderList(graphics, mouseX, mouseY);
-        if (panelW >= 560) renderDashboard(graphics);
+        dashboardHoveredStack = null;
+        dashboardHoveredText = null;
+        if (panelW >= 560) renderDashboard(graphics, mouseX, mouseY);
         renderFooter(graphics);
         renderStatus(graphics);
 
@@ -903,6 +908,10 @@ public final class CraftTreeScreen extends RcScreen {
             hoveredEntry = null;
         } else if (subtitleHovered) {
             renderStockTooltip(graphics, mouseX, mouseY);
+        } else if (dashboardHoveredStack != null && !dashboardHoveredStack.isEmpty()) {
+            graphics.renderTooltip(font, dashboardHoveredStack, mouseX, mouseY);
+        } else if (dashboardHoveredText != null && !dashboardHoveredText.isBlank()) {
+            graphics.renderTooltip(font, Component.literal(dashboardHoveredText), mouseX, mouseY);
         }
     }
 
@@ -1240,7 +1249,7 @@ public final class CraftTreeScreen extends RcScreen {
     }
 
     /** 右侧概览栏：独立滚动，左侧配方树位置不受影响。 */
-    private void renderDashboard(GuiGraphics graphics) {
+    private void renderDashboard(GuiGraphics graphics, int mouseX, int mouseY) {
         dashboardMissingBounds.clear();
         dashboardMissingStacks.clear();
         dashboardTargetBounds.clear();
@@ -1286,6 +1295,10 @@ public final class CraftTreeScreen extends RcScreen {
                 if (addDashboardHitbox(dashboardTargetBounds, x, right, y - 3, y + 15,
                         viewTop, viewBottom)) {
                     dashboardTargetStacks.add(target.stack().copy());
+                    if (mouseX >= x && mouseX <= right && mouseY >= Math.max(y - 3, viewTop)
+                            && mouseY < Math.min(y + 15, viewBottom)) {
+                        dashboardHoveredStack = target.stack().copy();
+                    }
                 }
                 String label = target.stack().getHoverName().getString() + " ×" + target.count();
                 graphics.drawString(font, font.plainSubstrByWidth(label, right - x - 26),
@@ -1307,6 +1320,10 @@ public final class CraftTreeScreen extends RcScreen {
                 if (addDashboardHitbox(dashboardStationBounds, x, right, y - 2, y + 15,
                         viewTop, viewBottom)) {
                     dashboardStationNames.add(station.name());
+                    if (mouseX >= x && mouseX <= right && mouseY >= Math.max(y - 2, viewTop)
+                            && mouseY < Math.min(y + 15, viewBottom)) {
+                        dashboardHoveredText = label;
+                    }
                 }
                 y += 19;
             }
@@ -1341,6 +1358,10 @@ public final class CraftTreeScreen extends RcScreen {
                 if (addDashboardHitbox(dashboardMissingBounds, x, right, y - 3, y + 25,
                         viewTop, viewBottom)) {
                     dashboardMissingStacks.add(base.stack().copy());
+                    if (mouseX >= x && mouseX <= right && mouseY >= Math.max(y - 3, viewTop)
+                            && mouseY < Math.min(y + 25, viewBottom)) {
+                        dashboardHoveredStack = base.stack().copy();
+                    }
                 }
                 String label = base.stack().getHoverName().getString();
                 graphics.drawString(font, font.plainSubstrByWidth(label, right - x - 26),
