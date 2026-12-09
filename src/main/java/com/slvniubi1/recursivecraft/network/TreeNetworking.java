@@ -113,6 +113,7 @@ public final class TreeNetworking {
             lines.add("输入槽：");
             snapshot.inputs().stream().limit(8).forEach(s ->
                     lines.add("  " + s.getHoverName().getString() + " × " + s.getCount()));
+            snapshot.details().stream().limit(8).forEach(lines::add);
             lines.add("输出槽：");
             snapshot.outputs().stream().limit(8).forEach(s ->
                     lines.add("  " + s.getHoverName().getString() + " × " + s.getCount()));
