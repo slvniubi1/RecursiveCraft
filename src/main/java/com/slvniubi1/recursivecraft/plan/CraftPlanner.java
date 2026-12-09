@@ -490,15 +490,14 @@ public final class CraftPlanner {
                         continue;
                     }
                     ItemStack[] stacks = ingredient.getItems();
-                    Item[] options = new Item[stacks.length];
-                    for (int i = 0; i < stacks.length; i++) {
-                        ItemStack stack = stacks[i];
+                    List<Item> alternatives = new ArrayList<>(stacks.length);
+                    for (ItemStack stack : stacks) {
                         if (stack == null || stack.isEmpty()) continue;
                         Item input = stack.getItem();
-                        options[i] = input;
+                        alternatives.add(input);
                         inputs.add(input);
                     }
-                    slots.add(options);
+                    slots.add(alternatives.toArray(Item[]::new));
                 }
                 inputOptionsByStep.put(step, List.copyOf(slots));
             }
