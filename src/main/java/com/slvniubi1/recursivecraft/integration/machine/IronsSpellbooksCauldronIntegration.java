@@ -98,11 +98,11 @@ public final class IronsSpellbooksCauldronIntegration {
         Class<?> recipeManagerClass = Class.forName("net.minecraft.world.item.crafting.RecipeManager");
         Method getAllRecipes = recipeManagerClass.getMethod("getAllRecipesFor", recipeTypeClass);
 
-        appendRecipeCategory(registryClass, recipeManager, getAllRecipes,
+        appendRecipeCategorySafely(registryClass, recipeManager, getAllRecipes,
                 "ALCHEMIST_CAULDRON_FILL_TYPE", "装液配方", "fill", details);
-        appendRecipeCategory(registryClass, recipeManager, getAllRecipes,
+        appendRecipeCategorySafely(registryClass, recipeManager, getAllRecipes,
                 "ALCHEMIST_CAULDRON_EMPTY_TYPE", "取液配方", "empty", details);
-        appendRecipeCategory(registryClass, recipeManager, getAllRecipes,
+        appendRecipeCategorySafely(registryClass, recipeManager, getAllRecipes,
                 "ALCHEMIST_CAULDRON_BREW_TYPE", "酿造配方", "brew", details);
     }
 
