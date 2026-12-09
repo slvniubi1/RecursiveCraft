@@ -70,6 +70,64 @@ public final class TreeNetworking {
         }
     }
 
+    private static void inspectBoundMachine(ServerPlayer player, String name) {
+        BoundMachineStore.Machine machine = BoundMachineStore.get(player).stream()
+                .filter(m -> m.name().equalsIgnoreCase(name)).findFirst().orElse(null);
+        if (machine == null) {
+            PacketDistributor.sendToPlayer(player, new MachineStatusPayload(name, "查询失败",
+                    List.of("找不到这台绑定机器。")));
+            return;
+        }
+        var server = player.getServer();
+        var level = server == null ? null : server.getLevel(net.minecraft.resources.ResourceKey.create(
+                net.minecraft.core.registries.Registries.DIMENSION, machine.dimension()));
+        if (level == null || !level.hasChunkAt(machine.pos())) {
+            PacketDistributor.sendToPlayer(player, new MachineStatusPayload(name, "机器不可用",
+                    List.of("机器所在维度或区块未加载。为避免强制加载区块，已停止查询。")));
+            return;
+        }
+        var actualBlockId = net.minecraft.core.registries.BuiltInRegistries.BLOCK
+                .getKey(level.getBlockState(machine.pos()).getBlock());
+        if (!machine.blockId().equals(actualBlockId)) {
+            PacketDistributor.sendToPlayer(player, new MachineStatusPayload(name, "绑定已失效",
+                    List.of("绑定位置的方块已改变，请重新绑定机器。")));
+            return;
+        }
+        var blockEntity = level.getBlockEntity(machine.pos());
+        if (blockEntity == null) {
+            PacketDistributor.sendToPlayer(player, new MachineStatusPayload(name, "机器不可用",
+                    List.of("机器方块实体不存在。")));
+            return;
+        }
+        try {
+            var snapshot = com.slvniubi1.recursivecraft.integration.machine.MachineRecipeAdapterRegistry
+                    .inspect(player, level, machine.pos(), machine.blockId(), blockEntity);
+            if (snapshot == null) {
+                PacketDistributor.sendToPlayer(player, new MachineStatusPayload(name, "暂不支持读取",
+                        List.of("该机器尚未注册状态/配方适配器。", "当前不会修改机器内容。")));
+                return;
+            }
+            java.util.ArrayList<String> lines = new java.util.ArrayList<>();
+            lines.add("状态：" + (snapshot.active() ? "运行中" : "空闲"));
+            lines.add("进度：" + snapshot.progress() + " / " + snapshot.totalProgress());
+            lines.add("输入槽：");
+            snapshot.inputs().stream().limit(8).forEach(s ->
+                    lines.add("  " + s.getHoverName().getString() + " × " + s.getCount()));
+            lines.add("输出槽：");
+            snapshot.outputs().stream().limit(8).forEach(s ->
+                    lines.add("  " + s.getHoverName().getString() + " × " + s.getCount()));
+            lines.add("可用配方：" + snapshot.availableRecipes().size());
+            snapshot.availableRecipes().stream().limit(4).forEach(recipe ->
+                    lines.add("  " + recipe.id() + "（" + recipe.durationTicks() + " tick）"));
+            PacketDistributor.sendToPlayer(player, new MachineStatusPayload(name, "读取成功 · 只读快照",
+                    lines.stream().limit(12).toList()));
+        } catch (Throwable error) {
+            System.err.println("[RCC] machine status adapter failed for " + machine.blockId() + ": " + error);
+            PacketDistributor.sendToPlayer(player, new MachineStatusPayload(name, "读取失败",
+                    List.of("机器适配器发生异常；请检查服务端日志。")));
+        }
+    }
+
     public static void sendMachineWorkstations(ServerPlayer player) {
         List<MachineWorkstationListPayload.Entry> entries = BoundMachineStore.get(player).stream()
                 .map(m -> new MachineWorkstationListPayload.Entry(m.name(), m.dimension().toString(),
@@ -118,6 +176,7 @@ public final class TreeNetworking {
                         case "use" -> BoundMachineStore.select(player, payload.name());
                         case "remove" -> BoundMachineStore.remove(player, payload.name());
                         case "open" -> openBoundMachineGui(player, payload.name());
+                        case "inspect" -> inspectBoundMachine(player, payload.name());
                         default -> { }
                     }
                     sendMachineWorkstations(player);
