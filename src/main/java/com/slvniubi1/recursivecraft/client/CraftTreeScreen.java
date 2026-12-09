@@ -1110,6 +1110,16 @@ public final class CraftTreeScreen extends RcScreen {
             lines.add(Component.literal(entry.station() + " " + entry.crafts() + " 次")
                     .withStyle(ChatFormatting.AQUA));
         }
+        if (entry.machineTarget() != null) {
+            var machine = entry.machineTarget();
+            lines.add(Component.literal("绑定机器：" + machine.name())
+                    .withStyle(ChatFormatting.AQUA));
+            lines.add(Component.literal("位置：" + machine.dimension() + " "
+                    + machine.pos().getX() + ", " + machine.pos().getY() + ", "
+                    + machine.pos().getZ()).withStyle(ChatFormatting.GRAY));
+            lines.add(Component.literal("方块：" + machine.blockId())
+                    .withStyle(ChatFormatting.DARK_GRAY));
+        }
         if (entry.pattern() == CraftTreePayload.PATTERN_READY) {
             lines.add(Component.literal("RS 样板：有").withStyle(ChatFormatting.GREEN));
         } else if (entry.pattern() == CraftTreePayload.PATTERN_NONE) {
