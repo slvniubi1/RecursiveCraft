@@ -1428,7 +1428,7 @@ public final class CraftTreeScreen extends RcScreen {
                 ? "聚合库存仅用于规划" : "库存按当前 RS 网络统计",
                 x, footerY + 9, 0xFF9BB7A8, false);
         String dashboardHint = font.plainSubstrByWidth(
-                "滚轮 / Shift+PgUp/PgDn 翻页 · P 工序 · B 样板", right - x);
+                "滚轮 · Shift+↑↓滚动 Pg翻页 Home/End定位 · P工序 B样板", right - x);
         graphics.drawString(font, dashboardHint, x, footerY + 22, 0xFF83BFA5, false);
 
         int[] scrollbar = dashboardScrollbarGeometry();
@@ -1929,7 +1929,7 @@ public final class CraftTreeScreen extends RcScreen {
         }
 
         // Shift + 方向键控制右侧概览；普通方向键仍控制左侧配方树。
-        if (modifiers == GLFW.GLFW_MOD_SHIFT) {
+        if ((modifiers & GLFW.GLFW_MOD_SHIFT) != 0) {
             int dashboardMax = maxDashboardScroll();
             switch (keyCode) {
                 case GLFW.GLFW_KEY_UP -> {
