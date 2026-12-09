@@ -459,6 +459,8 @@ public final class CraftTreeScreen extends RcScreen {
     }
 
     private void refreshVisible() {
+        // 可见行索引会因搜索/筛选变化而重排，避免旧索引误高亮另一条材料。
+        clearTreeFocus();
         List<CraftTreePayload.Entry> entries = data.entries();
         String query = searchText == null ? "" : searchText.trim().toLowerCase(Locale.ROOT);
         boolean searching = !query.isEmpty();
@@ -1496,6 +1498,12 @@ public final class CraftTreeScreen extends RcScreen {
         scroll = 0;
     }
 
+    /** 清除上一条定位状态，防止连续点击后残留旧目标。 */
+    private void clearTreeFocus() {
+        focusedTreeRow = -1;
+        focusedTreeUntil = 0;
+    }
+
     /** 记录定位目标，短暂闪烁强调后自动恢复普通行样式。 */
     private void focusTreeRow(int visibleIndex) {
         focusedTreeRow = visibleIndex;
@@ -1510,6 +1518,7 @@ public final class CraftTreeScreen extends RcScreen {
 
     /** 点击右侧工作站卡片后，定位左侧对应的机器合成步骤。 */
     private void focusStationInTree(String stationName) {
+        clearTreeFocus();
         if (stationName == null || stationName.isBlank()) return;
         for (int attempt = 0; attempt < 2; attempt++) {
             for (int i = 0; i < visible.size(); i++) {
@@ -1527,12 +1536,12 @@ public final class CraftTreeScreen extends RcScreen {
 
     /** 点击右侧材料卡片后，在左侧树中定位对应物品。 */
     private void focusItemInTree(ItemStack stack) {
+        clearTreeFocus();
         if (stack == null || stack.isEmpty()) return;
         for (int attempt = 0; attempt < 2; attempt++) {
             for (int i = 0; i < visible.size(); i++) {
                 CraftTreePayload.Entry entry = visible.get(i);
                 if (ItemStack.isSameItem(entry.stack(), stack)) {
-                    scroll = Mth.clamp(i * ROW, 0, maxScroll());
                     focusTreeRow(i);
                     setStatus("已定位：" + stack.getHoverName().getString(), 0xFF8DDBB5, 2200);
                     return;
