@@ -159,6 +159,9 @@ public final class CraftPlanner {
     /** 库存快照不变时，配方的覆盖状态与原料评分可跨多次规划复用。 */
     private final Map<RecipeStep, InputEvaluation> inputEvaluationCache = new IdentityHashMap<>();
 
+    /** 候选槽位数组 -> 按当前固定库存选出的最佳原料；供评分与实际展开共用。 */
+    private final Map<Item[], Item> chosenInputCache = new IdentityHashMap<>();
+
     /** 每种物品的总需求 */
     private final Map<Item, Long> demand = new LinkedHashMap<>();
     /** 每种物品计划通过合成产出的数量 */
@@ -757,19 +760,8 @@ public final class CraftPlanner {
         double score = 0;
         for (Item[] options : inputOptionsByStep.getOrDefault(step, List.of())) {
             if (options.length == 0) continue;
-            Item best = null;
-            long bestStock = Long.MIN_VALUE;
-            boolean anyAvailable = false;
-            for (Item option : options) {
-                if (option == null) continue;
-                long available = countStock(option);
-                if (available > 0) anyAvailable = true;
-                if (best == null || available > bestStock) {
-                    best = option;
-                    bestStock = available;
-                }
-            }
-            if (!anyAvailable) covered = false;
+            Item best = chooseOption(options);
+            if (best == null || countStock(best) <= 0) covered = false;
             if (best != null) score += materialScore(best);
         }
         return new InputEvaluation(covered, score);
@@ -786,6 +778,9 @@ public final class CraftPlanner {
 
     /** 在多个候选材料里挑一个：优先库存多的，其次保持首次出现的顺序 */
     private Item chooseOption(Item[] options) {
+        Item cached = chosenInputCache.get(options);
+        if (cached != null) return cached;
+
         Item best = null;
         long bestStock = Long.MIN_VALUE;
         for (Item candidate : options) {
@@ -796,6 +791,7 @@ public final class CraftPlanner {
                 bestStock = available;
             }
         }
+        if (best != null) chosenInputCache.put(options, best);
         return best;
     }
 
