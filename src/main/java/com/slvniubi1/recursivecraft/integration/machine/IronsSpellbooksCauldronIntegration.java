@@ -73,12 +73,61 @@ public final class IronsSpellbooksCauldronIntegration {
             }
             if (fluidIndex == 0) details.add("流体库存：空");
             details.add("流体总量：" + totalFluid + " / 1000 mB");
-            details.add("说明：只读快照；未读取或改变配方、物品和流体库存。");
+
+            appendRecipeCatalog(level, details);
+            details.add("说明：配方目录仅列出静态配方 ID；动态药水交互不在此目录中。");
+            details.add("说明：只读快照；未改变配方、物品和流体库存。");
 
             return new MachineRecipeAdapterRegistry.MachineSnapshot(
                     inputs, List.of(), 0, 0, totalFluid > 0, List.of(), details);
         } catch (ReflectiveOperationException | ClassCastException error) {
             throw new IllegalStateException("Unable to inspect Iron's Spells alchemist cauldron", error);
         }
+    }
+
+    /**
+     * Lists the three registered cauldron recipe categories without linking against
+     * Iron's Spells classes. Fluid recipes are not converted into ordinary item steps.
+     */
+    private static void appendRecipeCatalog(ServerLevel level, List<String> details)
+            throws ReflectiveOperationException {
+        Class<?> registryClass = Class.forName(
+                "io.redspace.ironsspellbooks.registries.RecipeRegistry");
+        Object recipeManager = level.getRecipeManager();
+        Class<?> recipeTypeClass = Class.forName("net.minecraft.world.item.crafting.RecipeType");
+        Method getAllRecipes = recipeManager.getClass().getMethod("getAllRecipesFor", recipeTypeClass);
+
+        appendRecipeCategory(registryClass, recipeManager, getAllRecipes,
+                "ALCHEMIST_CAULDRON_FILL_TYPE", "装液配方", details);
+        appendRecipeCategory(registryClass, recipeManager, getAllRecipes,
+                "ALCHEMIST_CAULDRON_EMPTY_TYPE", "取液配方", details);
+        appendRecipeCategory(registryClass, recipeManager, getAllRecipes,
+                "ALCHEMIST_CAULDRON_BREW_TYPE", "酿造配方", details);
+    }
+
+    private static void appendRecipeCategory(Class<?> registryClass, Object recipeManager,
+                                             Method getAllRecipes, String fieldName,
+                                             String category, List<String> details)
+            throws ReflectiveOperationException {
+        Object holder = registryClass.getField(fieldName).get(null);
+        Object recipeType = holder.getClass().getMethod("get").invoke(holder);
+        Object rawRecipes = getAllRecipes.invoke(recipeManager, recipeType);
+        if (!(rawRecipes instanceof Iterable<?> recipes)) {
+            details.add(category + "：当前环境无法读取");
+            return;
+        }
+
+        List<String> ids = new ArrayList<>();
+        int count = 0;
+        for (Object recipeHolder : recipes) {
+            count++;
+            if (ids.size() < 12) {
+                Object id = recipeHolder.getClass().getMethod("id").invoke(recipeHolder);
+                ids.add(String.valueOf(id));
+            }
+        }
+        String suffix = count > ids.size() ? "（另有 " + (count - ids.size()) + " 项）" : "";
+        String entries = ids.isEmpty() ? "无" : String.join("、", ids);
+        details.add(category + "（" + count + "）：" + entries + suffix);
     }
 }
