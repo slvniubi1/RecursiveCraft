@@ -163,7 +163,12 @@ public final class MachineExecutionAdapterRegistry {
             Preparation preparation = adapter.prepare(player, validation.level(), target.pos(),
                     validation.blockEntity(), request);
             if (preparation == null || !preparation.ready()) {
-                return result(preparation == null ? Status.PREPARATION_FAILED : preparation.status(),
+                // SUCCESS without an opaque prepared operation is an invalid adapter response,
+                // not a successful execution status.
+                Status preparationStatus = preparation == null
+                        || preparation.status() == Status.SUCCESS
+                        ? Status.PREPARATION_FAILED : preparation.status();
+                return result(preparationStatus,
                         preparation == null || preparation.message().isBlank()
                                 ? "机器预检未通过" : preparation.message());
             }
