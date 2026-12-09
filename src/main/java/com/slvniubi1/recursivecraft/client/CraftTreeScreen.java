@@ -1500,6 +1500,12 @@ public final class CraftTreeScreen extends RcScreen {
     private void focusTreeRow(int visibleIndex) {
         focusedTreeRow = visibleIndex;
         focusedTreeUntil = System.currentTimeMillis() + 1800;
+
+        // 把目标行放在可视区域中央；首尾行则由边界自动钳制到顶部/底部。
+        int viewHeight = Math.max(0, listBottom - listTop);
+        int rowCenter = listTop + 2 + visibleIndex * ROW + ROW / 2;
+        int viewportCenter = listTop + viewHeight / 2;
+        scroll = Mth.clamp(rowCenter - viewportCenter, 0, maxScroll());
     }
 
     /** 点击右侧工作站卡片后，定位左侧对应的机器合成步骤。 */
@@ -1509,7 +1515,6 @@ public final class CraftTreeScreen extends RcScreen {
             for (int i = 0; i < visible.size(); i++) {
                 CraftTreePayload.Entry entry = visible.get(i);
                 if (stationName.equals(entry.station())) {
-                    scroll = Mth.clamp(i * ROW, 0, maxScroll());
                     focusTreeRow(i);
                     setStatus("已定位工作站：" + stationName, 0xFF8DDBB5, 2200);
                     return;
