@@ -189,6 +189,13 @@ public final class CraftTreeScreen extends RcScreen {
         int dashboardViewHeight = Math.max(24, panelH - 70);
         int maxDashboardScroll = Math.max(0, dashboardContentHeight() - dashboardViewHeight);
         dashboardScroll = Mth.clamp(dashboardScroll, 0, maxDashboardScroll);
+        // init 可能由窗口缩放触发；首帧绘制前不能让旧布局的点击热区继续生效。
+        dashboardMissingBounds.clear();
+        dashboardMissingStacks.clear();
+        dashboardTargetBounds.clear();
+        dashboardTargetStacks.clear();
+        dashboardStationBounds.clear();
+        dashboardStationNames.clear();
         left = (width - panelW) / 2;
         top = (height - panelH) / 2;
         contentRight = left + (panelW >= 560 ? panelW * 72 / 100 : panelW);
@@ -1701,7 +1708,9 @@ public final class CraftTreeScreen extends RcScreen {
                     return true;
                 }
             }
-            if (panelW >= 560 && mouseX >= sideLeft) {
+            if (panelW >= 560
+                    && mouseX >= sideLeft && mouseX < left + panelW - 12
+                    && mouseY >= top + 12 && mouseY < top + panelH - 58) {
                 for (int i = 0; i < dashboardTargetBounds.size(); i++) {
                     int[] bounds = dashboardTargetBounds.get(i);
                     if (mouseX >= bounds[0] && mouseX <= bounds[1]
