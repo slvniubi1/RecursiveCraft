@@ -117,6 +117,9 @@ public final class CraftTreeScreen extends RcScreen {
     private int scroll;
     /** 右侧概览栏独立滚动位置，不影响左侧配方树。 */
     private int dashboardScroll;
+    /** 右侧概览滚动条拖动状态。 */
+    private boolean dashboardScrollbarDragging;
+    private int dashboardScrollbarDragOffset;
 
     private boolean gapsOnly;
     private List<CraftTreePayload.Entry> visible = List.of();
@@ -1358,16 +1361,47 @@ public final class CraftTreeScreen extends RcScreen {
         graphics.drawString(font, "滚轮：概览 · P 工序 · B 样板",
                 x, footerY + 22, 0xFF83BFA5, false);
 
-        if (maxDashboardScroll > 0) {
-            int trackX = right - 2;
-            int trackTop = viewTop;
-            int trackBottom = viewBottom;
-            int trackHeight = trackBottom - trackTop;
-            int thumbHeight = Math.max(18, trackHeight * viewHeight / contentHeight);
-            int thumbY = trackTop + (trackHeight - thumbHeight) * dashboardScroll / maxDashboardScroll;
-            graphics.fill(trackX, trackTop, trackX + 2, trackBottom, 0xFF263D33);
-            graphics.fill(trackX, thumbY, trackX + 2, thumbY + thumbHeight, 0xFF78B99A);
+        int[] scrollbar = dashboardScrollbarGeometry();
+        if (scrollbar != null) {
+            int trackX = scrollbar[0];
+            int trackTop = scrollbar[1];
+            int trackBottom = scrollbar[2];
+            int thumbHeight = scrollbar[3];
+            int thumbY = scrollbar[4];
+            graphics.fill(trackX, trackTop, trackX + 5, trackBottom, 0xFF263D33);
+            graphics.fill(trackX, thumbY, trackX + 5, thumbY + thumbHeight,
+                    dashboardScrollbarDragging ? 0xFFB0E8C9 : 0xFF78B99A);
         }
+    }
+
+    /**
+     * 返回概览滚动条几何信息：轨道 X、顶部、底部、滑块高度、滑块 Y。
+     * 与绘制和鼠标输入共用同一套计算，避免窄屏/缩放时热区错位。
+     */
+    private int[] dashboardScrollbarGeometry() {
+        if (panelW < 560) return null;
+        int trackX = left + panelW - 12 - 5;
+        int trackTop = top + 12;
+        int trackBottom = top + panelH - 58;
+        int trackHeight = trackBottom - trackTop;
+        int viewHeight = Math.max(24, trackHeight);
+        int contentHeight = dashboardContentHeight();
+        int max = Math.max(0, contentHeight - viewHeight);
+        if (max <= 0 || trackHeight <= 0) return null;
+        int thumbHeight = Math.min(trackHeight,
+                Math.max(18, trackHeight * viewHeight / contentHeight));
+        int thumbY = trackTop + (trackHeight - thumbHeight) * dashboardScroll / max;
+        return new int[]{trackX, trackTop, trackBottom, thumbHeight, thumbY, max};
+    }
+
+    private void setDashboardScrollFromThumbY(double thumbY, int[] geometry) {
+        int travel = geometry[2] - geometry[1] - geometry[3];
+        if (travel <= 0) {
+            dashboardScroll = 0;
+            return;
+        }
+        double progress = (thumbY - geometry[1]) / travel;
+        dashboardScroll = Mth.clamp((int) Math.round(progress * geometry[5]), 0, geometry[5]);
     }
 
     /** 只让当前可视区域内的概览行响应点击，避免滚出视口的项目仍可被点中。 */
@@ -1475,6 +1509,21 @@ public final class CraftTreeScreen extends RcScreen {
             return super.mouseClicked(mouseX, mouseY, button);
         }
         if (button == 0) {
+            if (panelW >= 560) {
+                int[] scrollbar = dashboardScrollbarGeometry();
+                if (scrollbar != null && mouseX >= scrollbar[0] - 3
+                        && mouseX <= scrollbar[0] + 7
+                        && mouseY >= scrollbar[1] && mouseY <= scrollbar[2]) {
+                    dashboardScrollbarDragging = true;
+                    if (mouseY >= scrollbar[4] && mouseY <= scrollbar[4] + scrollbar[3]) {
+                        dashboardScrollbarDragOffset = (int) mouseY - scrollbar[4];
+                    } else {
+                        dashboardScrollbarDragOffset = scrollbar[3] / 2;
+                        setDashboardScrollFromThumbY(mouseY - dashboardScrollbarDragOffset, scrollbar);
+                    }
+                    return true;
+                }
+            }
             if (panelW >= 560 && mouseX >= sideLeft) {
                 for (int i = 0; i < dashboardTargetBounds.size(); i++) {
                     int[] bounds = dashboardTargetBounds.get(i);
@@ -1543,6 +1592,30 @@ public final class CraftTreeScreen extends RcScreen {
         if (mouseY < listTop || mouseY >= listBottom) return -1;
         int index = (int) ((mouseY - listTop + scroll) / ROW);
         return index >= 0 && index < visible.size() ? index : -1;
+    }
+
+    @Override
+    public boolean mouseDragged(double mouseX, double mouseY, int button,
+                                double dragX, double dragY) {
+        if (dashboardScrollbarDragging && button == 0) {
+            int[] scrollbar = dashboardScrollbarGeometry();
+            if (scrollbar == null) {
+                dashboardScrollbarDragging = false;
+                return true;
+            }
+            setDashboardScrollFromThumbY(mouseY - dashboardScrollbarDragOffset, scrollbar);
+            return true;
+        }
+        return super.mouseDragged(mouseX, mouseY, button, dragX, dragY);
+    }
+
+    @Override
+    public boolean mouseReleased(double mouseX, double mouseY, int button) {
+        if (button == 0 && dashboardScrollbarDragging) {
+            dashboardScrollbarDragging = false;
+            return true;
+        }
+        return super.mouseReleased(mouseX, mouseY, button);
     }
 
     @Override
