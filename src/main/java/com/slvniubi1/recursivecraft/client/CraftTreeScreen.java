@@ -107,6 +107,8 @@ public final class CraftTreeScreen extends RcScreen {
     private int sideLeft;
     private final List<int[]> dashboardMissingBounds = new ArrayList<>();
     private final List<ItemStack> dashboardMissingStacks = new ArrayList<>();
+    private final List<int[]> dashboardTargetBounds = new ArrayList<>();
+    private final List<ItemStack> dashboardTargetStacks = new ArrayList<>();
     private final List<int[]> dashboardStationBounds = new ArrayList<>();
     private final List<String> dashboardStationNames = new ArrayList<>();
     private int listTop;
@@ -1238,6 +1240,8 @@ public final class CraftTreeScreen extends RcScreen {
     private void renderDashboard(GuiGraphics graphics) {
         dashboardMissingBounds.clear();
         dashboardMissingStacks.clear();
+        dashboardTargetBounds.clear();
+        dashboardTargetStacks.clear();
         dashboardStationBounds.clear();
         dashboardStationNames.clear();
 
@@ -1276,6 +1280,9 @@ public final class CraftTreeScreen extends RcScreen {
             for (CraftTreePayload.TargetEntry target : data.targets()) {
                 graphics.fill(x, y - 3, right, y + 15, 0xFF203B30);
                 graphics.renderItem(target.stack(), x, y - 2);
+                addDashboardHitbox(dashboardTargetBounds, x, right, y - 3, y + 15,
+                        viewTop, viewBottom);
+                dashboardTargetStacks.add(target.stack().copy());
                 String label = target.stack().getHoverName().getString() + " ×" + target.count();
                 graphics.drawString(font, font.plainSubstrByWidth(label, right - x - 26),
                         x + 24, y + 1, 0xFFB9E8D2, false);
@@ -1293,7 +1300,8 @@ public final class CraftTreeScreen extends RcScreen {
                 if (!station.fuel().isEmpty()) label += " · " + station.fuel();
                 graphics.drawString(font, font.plainSubstrByWidth(label, right - x - 8),
                         x + 5, y + 2, 0xFFB9E8D2, false);
-                dashboardStationBounds.add(new int[]{x, right, y - 2, y + 15});
+                addDashboardHitbox(dashboardStationBounds, x, right, y - 2, y + 15,
+                        viewTop, viewBottom);
                 dashboardStationNames.add(station.name());
                 y += 19;
             }
@@ -1325,7 +1333,8 @@ public final class CraftTreeScreen extends RcScreen {
                         ? Long.MAX_VALUE : base.amount() + available;
                 graphics.fill(x, y - 3, right, y + 25, 0xFF203B30);
                 graphics.renderItem(base.stack(), x, y - 1);
-                dashboardMissingBounds.add(new int[]{x, right, y - 3, y + 25});
+                addDashboardHitbox(dashboardMissingBounds, x, right, y - 3, y + 25,
+                        viewTop, viewBottom);
                 dashboardMissingStacks.add(base.stack().copy());
                 String label = base.stack().getHoverName().getString();
                 graphics.drawString(font, font.plainSubstrByWidth(label, right - x - 26),
@@ -1356,6 +1365,14 @@ public final class CraftTreeScreen extends RcScreen {
             graphics.fill(trackX, trackTop, trackX + 2, trackBottom, 0xFF263D33);
             graphics.fill(trackX, thumbY, trackX + 2, thumbY + thumbHeight, 0xFF78B99A);
         }
+    }
+
+    /** 只让当前可视区域内的概览行响应点击，避免滚出视口的项目仍可被点中。 */
+    private static void addDashboardHitbox(List<int[]> bounds, int x1, int x2,
+                                           int y1, int y2, int viewTop, int viewBottom) {
+        int clippedTop = Math.max(y1, viewTop);
+        int clippedBottom = Math.min(y2, viewBottom);
+        if (clippedBottom > clippedTop) bounds.add(new int[]{x1, x2, clippedTop, clippedBottom});
     }
 
     /** 右侧概览栏完整内容高度，用于独立滚动范围计算。 */
@@ -1454,6 +1471,14 @@ public final class CraftTreeScreen extends RcScreen {
         }
         if (button == 0) {
             if (panelW >= 560 && mouseX >= sideLeft) {
+                for (int i = 0; i < dashboardTargetBounds.size(); i++) {
+                    int[] bounds = dashboardTargetBounds.get(i);
+                    if (mouseX >= bounds[0] && mouseX <= bounds[1]
+                            && mouseY >= bounds[2] && mouseY <= bounds[3]) {
+                        focusItemInTree(dashboardTargetStacks.get(i));
+                        return true;
+                    }
+                }
                 for (int i = 0; i < dashboardStationBounds.size(); i++) {
                     int[] bounds = dashboardStationBounds.get(i);
                     if (mouseX >= bounds[0] && mouseX <= bounds[1]
