@@ -448,8 +448,10 @@ public final class CraftPlanner {
                 }
                 if (inputs.isEmpty()) continue;
                 String recipeId = "machine:" + machine.name() + ":" + recipe.id();
+                RecipeStep.MachineTarget target = new RecipeStep.MachineTarget(
+                        machine.name(), machine.dimension(), machine.pos(), machine.blockId());
                 RecipeStep step = new RecipeStep(recipeId, result.copy(), List.copyOf(inputs),
-                        "机器 · " + machine.name());
+                        "机器 · " + machine.name(), target);
                 byOutput.computeIfAbsent(result.getItem(), key -> new ArrayList<>()).add(step);
             }
         }
