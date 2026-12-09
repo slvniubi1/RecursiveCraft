@@ -191,6 +191,9 @@ public final class MachineExecutionAdapterRegistry {
     }
 
     private static List<ItemStack> copy(List<ItemStack> stacks) {
-        return stacks == null ? List.of() : stacks.stream().map(ItemStack::copy).toList();
+        // Keep adapter boundaries bounded and ensure callers never receive null/empty stacks.
+        return stacks == null ? List.of()
+                : stacks.stream().filter(stack -> stack != null && !stack.isEmpty())
+                        .limit(64).map(ItemStack::copy).toList();
     }
 }
