@@ -106,6 +106,18 @@ public final class IronsSpellbooksCauldronIntegration {
                 "ALCHEMIST_CAULDRON_BREW_TYPE", "酿造配方", "brew", details);
     }
 
+    private static void appendRecipeCategorySafely(Class<?> registryClass, Object recipeManager,
+                                                    Method getAllRecipes, String fieldName,
+                                                    String category, String kind, List<String> details) {
+        try {
+            appendRecipeCategory(registryClass, recipeManager, getAllRecipes,
+                    fieldName, category, kind, details);
+        } catch (ReflectiveOperationException | ClassCastException | LinkageError error) {
+            details.add(category + "：当前环境无法读取（" +
+                    error.getClass().getSimpleName() + "）");
+        }
+    }
+
     private static void appendRecipeCategory(Class<?> registryClass, Object recipeManager,
                                              Method getAllRecipes, String fieldName,
                                              String category, String kind, List<String> details)
@@ -200,5 +212,4 @@ public final class IronsSpellbooksCauldronIntegration {
         Fluid fluid = (Fluid) getFluid.invoke(value);
         return BuiltInRegistries.FLUID.getKey(fluid) + " · " + amount + " mB";
     }
-}
 }
