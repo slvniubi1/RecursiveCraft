@@ -111,6 +111,19 @@ public final class CraftTreeScreen extends RcScreen {
     private final List<ItemStack> dashboardTargetStacks = new ArrayList<>();
     private final List<int[]> dashboardStationBounds = new ArrayList<>();
     private final List<String> dashboardStationNames = new ArrayList<>();
+    /** 由不可变 payload 预聚合，避免每帧绘制概览时重复扫描所有树节点。 */
+    private final Map<Item, Long> dashboardBaseStock = new HashMap<>();
+    private final Map<String, DashboardStationSummary> dashboardStationSummary = new HashMap<>();
+
+    private static final class DashboardStationSummary {
+        private int steps;
+        private long crafts;
+
+        private void add(long amount) {
+            if (steps < Integer.MAX_VALUE) steps++;
+            crafts = crafts > Long.MAX_VALUE - amount ? Long.MAX_VALUE : crafts + amount;
+        }
+    }
     private int listTop;
     private int listBottom;
     private int controlsY;
@@ -175,6 +188,15 @@ public final class CraftTreeScreen extends RcScreen {
         super(Component.literal(data.list() ? "合成清单" : "合成树"));
         this.data = data;
         this.listMode = data.list();
+        for (CraftTreePayload.Entry entry : data.entries()) {
+            if (entry.kind() == CraftPlanner.Kind.BASE.ordinal()) {
+                dashboardBaseStock.putIfAbsent(entry.stack().getItem(), entry.stock());
+            }
+            if (!entry.station().isEmpty()) {
+                dashboardStationSummary.computeIfAbsent(entry.station(), ignored ->
+                        new DashboardStationSummary()).add(entry.crafts());
+            }
+        }
         this.count = Math.max(MIN_COUNT, data.count());
     }
 
@@ -1389,15 +1411,9 @@ public final class CraftTreeScreen extends RcScreen {
                     dashboardStationNames.add(station.name());
                     if (mouseX >= x && mouseX <= right && mouseY >= Math.max(y - 2, viewTop)
                             && mouseY < Math.min(y + 15, viewBottom)) {
-                        int linkedSteps = 0;
-                        long linkedCrafts = 0;
-                        for (CraftTreePayload.Entry entry : data.entries()) {
-                            if (station.name().equals(entry.station())) {
-                                linkedSteps++;
-                                linkedCrafts = linkedCrafts > Long.MAX_VALUE - entry.crafts()
-                                        ? Long.MAX_VALUE : linkedCrafts + entry.crafts();
-                            }
-                        }
+                        DashboardStationSummary summary = dashboardStationSummary.get(station.name());
+                        int linkedSteps = summary == null ? 0 : summary.steps;
+                        long linkedCrafts = summary == null ? 0 : summary.crafts;
                         dashboardHoveredText = label + "\n关联配方步骤：" + linkedSteps
                                 + " 项\n合计操作次数：" + linkedCrafts
                                 + "\n点击定位左侧对应步骤";
@@ -1421,14 +1437,8 @@ public final class CraftTreeScreen extends RcScreen {
                     x, y, 0xFFFFB1A8, false);
             y += 14;
             for (CraftTreePayload.BaseEntry base : data.bases()) {
-                long available = 0;
-                for (CraftTreePayload.Entry entry : data.entries()) {
-                    if (entry.kind() == CraftPlanner.Kind.BASE.ordinal()
-                            && ItemStack.isSameItem(entry.stack(), base.stack())) {
-                        available = Math.max(0, entry.stock());
-                        break;
-                    }
-                }
+                long available = Math.max(0,
+                        dashboardBaseStock.getOrDefault(base.stack().getItem(), 0L));
                 long demand = base.amount() > Long.MAX_VALUE - available
                         ? Long.MAX_VALUE : base.amount() + available;
                 boolean rowHovered = dashboardRowHovered(mouseX, mouseY, x, right,
@@ -1442,7 +1452,10 @@ public final class CraftTreeScreen extends RcScreen {
                     dashboardMissingStacks.add(base.stack().copy());
                     if (mouseX >= x && mouseX <= right && mouseY >= Math.max(y - 3, viewTop)
                             && mouseY < Math.min(y + 25, viewBottom)) {
-                        dashboardHoveredStack = base.stack().copy();
+                        dashboardHoveredText = label + "\n总需求：" + demand
+                                + "\n已有库存：" + available
+                                + "\n尚缺材料：" + base.amount()
+                                + "\n点击定位左侧对应材料";
                     }
                 }
                 String label = base.stack().getHoverName().getString();
