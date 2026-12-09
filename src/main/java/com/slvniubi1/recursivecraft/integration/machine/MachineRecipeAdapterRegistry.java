@@ -24,7 +24,7 @@ public final class MachineRecipeAdapterRegistry {
                     : alternatives.stream().filter(stack -> stack != null && !stack.isEmpty())
                             .map(ItemStack::copy).toList();
             // 防止错误适配器提供异常大的数量，导致规划阶段展开出海量 Ingredient。
-            count = Math.max(1, Math.min(256, count));
+            count = Math.max(1, Math.min(64, count));
         }
         @Override
         public List<ItemStack> alternatives() {
