@@ -1778,6 +1778,7 @@ public final class CraftTreeScreen extends RcScreen {
             int[] scrollbar = dashboardScrollbarGeometry();
             if (scrollbar == null) {
                 dashboardScrollbarDragging = false;
+                dashboardScrollbarDragOffset = 0;
                 return true;
             }
             setDashboardScrollFromThumbY(mouseY - dashboardScrollbarDragOffset, scrollbar);
@@ -1790,6 +1791,7 @@ public final class CraftTreeScreen extends RcScreen {
     public boolean mouseReleased(double mouseX, double mouseY, int button) {
         if (button == 0 && dashboardScrollbarDragging) {
             dashboardScrollbarDragging = false;
+            dashboardScrollbarDragOffset = 0;
             return true;
         }
         return super.mouseReleased(mouseX, mouseY, button);
