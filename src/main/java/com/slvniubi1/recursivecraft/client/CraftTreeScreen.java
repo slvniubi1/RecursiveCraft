@@ -174,8 +174,9 @@ public final class CraftTreeScreen extends RcScreen {
         initSearchBox();
 
         int submitW = listMode ? Math.min(136, panelW - 16) : submitWidth();
+        int submitRight = panelW >= 560 ? contentRight : left + panelW;
         submitButton = Button.builder(Component.literal(submitLabel()), b -> submit())
-                .bounds(left + panelW - submitW - 8, controlsY, submitW, 20)
+                .bounds(submitRight - submitW - 8, controlsY, submitW, 20)
                 .build();
         if (listMode && data.targets().isEmpty()) submitButton.active = false;
         addRenderableWidget(submitButton);
