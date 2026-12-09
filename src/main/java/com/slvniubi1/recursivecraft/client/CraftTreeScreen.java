@@ -105,6 +105,8 @@ public final class CraftTreeScreen extends RcScreen {
     private int top;
     private int contentRight;
     private int sideLeft;
+    private final List<int[]> dashboardMissingBounds = new ArrayList<>();
+    private final List<ItemStack> dashboardMissingStacks = new ArrayList<>();
     private int listTop;
     private int listBottom;
     private int controlsY;
@@ -1230,6 +1232,8 @@ public final class CraftTreeScreen extends RcScreen {
 
     /** 右侧概览栏：集中呈现缺料、工序、库存与样板状态。 */
     private void renderDashboard(GuiGraphics graphics) {
+        dashboardMissingBounds.clear();
+        dashboardMissingStacks.clear();
         int x = sideLeft + 12;
         int right = left + panelW - 12;
         int y = top + 12;
@@ -1254,7 +1258,10 @@ public final class CraftTreeScreen extends RcScreen {
             int shown = Math.min(5, data.bases().size());
             for (int i = 0; i < shown && y < top + panelH - 76; i++) {
                 CraftTreePayload.BaseEntry base = data.bases().get(i);
+                graphics.fill(x, y - 4, right, y + 15, 0xFF203B30);
                 graphics.renderItem(base.stack(), x, y - 3);
+                dashboardMissingBounds.add(new int[]{x, right, y - 4, y + 15});
+                dashboardMissingStacks.add(base.stack().copy());
                 String label = base.stack().getHoverName().getString() + " ×" + base.amount();
                 graphics.drawString(font, font.plainSubstrByWidth(label, right - x - 26), x + 24, y + 1, 0xFFFFB1A8, false);
                 y += 20;
@@ -1265,6 +1272,20 @@ public final class CraftTreeScreen extends RcScreen {
         graphics.fill(x, footerY, right, footerY + 1, 0xFF315747);
         graphics.drawString(font, data.aggregated() ? "聚合库存仅用于规划" : "库存按当前 RS 网络统计", x, footerY + 9, 0xFF9BB7A8, false);
         graphics.drawString(font, "P 工序 · B 样板 · V 预演", x, footerY + 22, 0xFF83BFA5, false);
+    }
+
+    /** 点击右侧缺料卡片后，在左侧树中定位对应物品。 */
+    private void focusItemInTree(ItemStack stack) {
+        if (stack == null || stack.isEmpty()) return;
+        for (int i = 0; i < visible.size(); i++) {
+            CraftTreePayload.Entry entry = visible.get(i);
+            if (ItemStack.isSameItem(entry.stack(), stack)) {
+                scroll = Mth.clamp(i * ROW, 0, maxScroll());
+                setStatus("已定位：" + stack.getHoverName().getString(), 0xFF8DDBB5, 2200);
+                return;
+            }
+        }
+        setStatus("当前筛选结果中没有这个材料，请关闭筛选或搜索", 0xFFFFC078, 3000);
     }
 
     private void drawDashboardMetric(GuiGraphics graphics, int x, int right, int y, String label, String value, int valueColor) {
@@ -1325,6 +1346,16 @@ public final class CraftTreeScreen extends RcScreen {
             return super.mouseClicked(mouseX, mouseY, button);
         }
         if (button == 0) {
+            if (panelW >= 560 && mouseX >= sideLeft) {
+                for (int i = 0; i < dashboardMissingBounds.size(); i++) {
+                    int[] bounds = dashboardMissingBounds.get(i);
+                    if (mouseX >= bounds[0] && mouseX <= bounds[1]
+                            && mouseY >= bounds[2] && mouseY <= bounds[3]) {
+                        focusItemInTree(dashboardMissingStacks.get(i));
+                        return true;
+                    }
+                }
+            }
             int index = rowIndexAt(mouseX, mouseY);
             if (index >= 0) {
                 CraftTreePayload.Entry entry = visible.get(index);
