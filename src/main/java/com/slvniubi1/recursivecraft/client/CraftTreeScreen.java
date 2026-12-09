@@ -325,7 +325,7 @@ public final class CraftTreeScreen extends RcScreen {
     private void initSearchBox() {
         if (panelW < 240) return;
         searchText = ClientTreeHook.searchQuery();
-        int boxW = panelW >= 280 ? panelW - 20 - 52 : panelW - 20;
+        int boxW = Math.max(80, Math.min(panelW >= 280 ? panelW - 20 - 52 : panelW - 20, contentRight - left - 72));
         searchBox = new EditBox(font, left + 10, top + 18, boxW, 13, Component.literal("搜索"));
         searchBox.setMaxLength(32);
         searchBox.setHint(Component.literal("搜索材料…"));
@@ -954,12 +954,16 @@ public final class CraftTreeScreen extends RcScreen {
         int x = left + 12 + Math.min(entry.depth(), maxIndent) * 10;
         int textY = y + 7;
 
-        boolean hovered = mouseX >= left + 4 && mouseX <= left + panelW - 4
+        boolean hovered = mouseX >= left + 4 && mouseX <= contentRight - 4
                 && mouseY >= y && mouseY < y + ROW;
         boolean clickable = entry.kind() == CraftPlanner.Kind.ROOT.ordinal()
                 || entry.kind() == CraftPlanner.Kind.CRAFT.ordinal();
+        graphics.fill(left + 5, y + 1, contentRight - 7, y + ROW - 2,
+                (visibleIndex & 1) == 0 ? 0xFF1B3028 : 0xFF172A23);
+        graphics.fill(left + 5, y + 1, left + 7, y + ROW - 2,
+                clickable ? 0xFF39765B : 0xFF294638);
         if (hovered && clickable) {
-            graphics.fill(left + 4, y, left + panelW - 4, y + ROW, 0x28FFFFFF);
+            graphics.fill(left + 5, y + 1, contentRight - 7, y + ROW - 2, 0x2238D9A0);
         }
 
         graphics.renderItem(entry.stack(), x, y + 3);
