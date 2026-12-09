@@ -1427,8 +1427,9 @@ public final class CraftTreeScreen extends RcScreen {
         graphics.drawString(font, data.aggregated()
                 ? "聚合库存仅用于规划" : "库存按当前 RS 网络统计",
                 x, footerY + 9, 0xFF9BB7A8, false);
-        graphics.drawString(font, "滚轮 / Shift+↑↓：概览 · P 工序 · B 样板",
-                x, footerY + 22, 0xFF83BFA5, false);
+        String dashboardHint = font.plainSubstrByWidth(
+                "滚轮 / Shift+↑↓：概览 · P 工序 · B 样板", right - x);
+        graphics.drawString(font, dashboardHint, x, footerY + 22, 0xFF83BFA5, false);
 
         int[] scrollbar = dashboardScrollbarGeometry();
         if (scrollbar != null) {
