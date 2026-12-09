@@ -50,12 +50,15 @@ public final class MachineWorkstationScreen extends RcScreen {
         for (int i = 0; i < visible; i++) {
             var entry = entries.get(scroll + i);
             int y = top + 55 + i * 25;
+            addRenderableWidget(Button.builder(Component.literal("打开"), b ->
+                    PacketDistributor.sendToServer(new MachineWorkstationActionPayload("open", entry.name())))
+                    .bounds(left + 184, y, 52, 20).build());
             addRenderableWidget(Button.builder(Component.literal("选中"), b ->
                     PacketDistributor.sendToServer(new MachineWorkstationActionPayload("use", entry.name())))
-                    .bounds(left + 242, y, 52, 20).build());
+                    .bounds(left + 240, y, 52, 20).build());
             addRenderableWidget(Button.builder(Component.literal("移除"), b ->
                     PacketDistributor.sendToServer(new MachineWorkstationActionPayload("remove", entry.name())))
-                    .bounds(left + 298, y, 52, 20).build());
+                    .bounds(left + 296, y, 52, 20).build());
         }
         addRenderableWidget(Button.builder(Component.literal("刷新"), b ->
                 PacketDistributor.sendToServer(new MachineWorkstationActionPayload("list", "")))
@@ -73,12 +76,12 @@ public final class MachineWorkstationScreen extends RcScreen {
         g.drawString(font, "已绑定 " + entries.size() + " / 32    Shift + 右键机器可绑定",
                 left + 10, top + 31, 0xA0A0A0, false);
         g.drawString(font, "机器", left + 12, top + 47, 0x80DDB0, false);
-        g.drawString(font, "GUI 远程适配将在后续阶段接入", left + 12, top + 265, 0x909090, false);
+        g.drawString(font, "「打开」仅对已安装远程 GUI 适配器的机器生效", left + 12, top + 265, 0x909090, false);
         for (int i = 0; i < Math.min(8, Math.max(0, entries.size() - scroll)); i++) {
             var entry = entries.get(scroll + i);
             int y = top + 55 + i * 25;
             boolean current = entry.name().equalsIgnoreCase(selected);
-            g.fill(left + 8, y, left + 236, y + 21, current ? 0xFF244638 : 0xFF252525);
+            g.fill(left + 8, y, left + 178, y + 21, current ? 0xFF244638 : 0xFF252525);
             g.drawString(font, (current ? "▶ " : "") + entry.name(),
                     left + 14, y + 2, current ? 0x77FFAA : 0xFFFFFF, false);
             g.drawString(font, entry.blockId(), left + 14, y + 12, 0x909090, false);
