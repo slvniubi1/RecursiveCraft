@@ -1485,7 +1485,7 @@ public final class CraftTreeScreen extends RcScreen {
 
     /** 右侧概览栏完整内容高度，用于独立滚动范围计算。 */
     private int dashboardContentHeight() {
-        int height = 12 + 20 + 4 * 34 + 36;
+        int height = 12 + 20 + 3 * 34 + 36;
         if (!data.targets().isEmpty()) height += 14 + data.targets().size() * 20 + 4;
         if (!data.stations().isEmpty()) height += 14 + data.stations().size() * 19 + 4;
         height += 8 + 15 + (data.bases().isEmpty() ? 12 : 14 + 12 + data.bases().size() * 30);
