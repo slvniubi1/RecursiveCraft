@@ -91,6 +91,7 @@ public final class RecursiveCraft {
         boolean bound = com.slvniubi1.recursivecraft.plan.BoundMachineStore.bind(
                 player, name, dimension, pos, blockId);
         if (bound) {
+            com.slvniubi1.recursivecraft.network.TreeNetworking.sendMachineWorkstations(player);
             player.displayClientMessage(net.minecraft.network.chat.Component.literal(
                     "已绑定模组机器：" + name), true);
         }
