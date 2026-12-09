@@ -622,6 +622,8 @@ public final class TreeService {
         }
 
         UUID uuid = player.getUUID();
+        // 同一玩家已有批次时不重复发起 RS 任务；当前批次完成或超时后可再次刷新。
+        if (BATCHES.containsKey(uuid)) return;
         Batch batch = new Batch(player, payload.list(), targets);
         BATCHES.put(uuid, batch);
 
@@ -642,10 +644,17 @@ public final class TreeService {
         }
     }
 
+    /** 玩家断线时使未完成的批量预演失效，后续异步回调只会被丢弃。 */
+    public static void clearBatchPreview(ServerPlayer player) {
+        if (player == null) return;
+        Batch batch = BATCHES.remove(player.getUUID());
+        if (batch != null) batch.sent = true;
+    }
+
     private static void finishBatch(Batch batch) {
         if (batch.sent) return;
         batch.sent = true;
-        BATCHES.remove(batch.player.getUUID());
+        BATCHES.remove(batch.player.getUUID(), batch);
         if (batch.player.hasDisconnected()) return;
         List<AutocraftPreview> previews = new ArrayList<>(batch.targets.size());
         for (AutocraftPreview preview : batch.results) {

@@ -2,6 +2,7 @@ package com.slvniubi1.recursivecraft.stock;
 
 import net.minecraft.world.item.Item;
 
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -24,9 +25,18 @@ public interface ExternalStock {
     /** 物品 -> 数量，按物品类型（Item）合并，忽略 NBT / 数据组件差异 */
     Map<Item, Long> contents();
 
+    /** 非负库存汇总采用饱和加法，避免超大网络快照回绕为负数。 */
+    static long saturatingAdd(long a, long b) {
+        if (b > 0 && a > Long.MAX_VALUE - b) return Long.MAX_VALUE;
+        if (b < 0 && a < Long.MIN_VALUE - b) return Long.MIN_VALUE;
+        return a + b;
+    }
+
     default long total() {
         long sum = 0;
-        for (long v : contents().values()) sum += v;
+        for (long v : contents().values()) {
+            if (v > 0) sum = saturatingAdd(sum, v);
+        }
         return sum;
     }
 
@@ -40,16 +50,25 @@ public interface ExternalStock {
 
     /** 测试 / 命令输出用的简单实现。 */
     static ExternalStock of(String label, Map<Item, Long> contents) {
-        Map<Item, Long> copy = new LinkedHashMap<>(contents);
+        Map<Item, Long> copy = new LinkedHashMap<>();
+        if (contents != null) {
+            contents.forEach((item, amount) -> {
+                if (item != null && amount != null && amount > 0) {
+                    copy.put(item, amount);
+                }
+            });
+        }
+        Map<Item, Long> snapshot = Collections.unmodifiableMap(copy);
+        String safeLabel = label == null || label.isBlank() ? "外部库存" : label;
         return new ExternalStock() {
             @Override
             public String label() {
-                return label;
+                return safeLabel;
             }
 
             @Override
             public Map<Item, Long> contents() {
-                return copy;
+                return snapshot;
             }
         };
     }

@@ -18,7 +18,7 @@ import org.lwjgl.glfw.GLFW;
  * <p>把精算出的缺口材料带在身上：备齐一项就点一下打勾，勾选状态存在玩家存档里，
  * 关窗、退出、重启都保留。「复制」输出纯文本，方便贴聊天或发给队友。</p>
  */
-public final class RestockListScreen extends Screen {
+public final class RestockListScreen extends RcScreen {
 
     private static final int MAX_WIDTH = 450;
     private static final int MAX_HEIGHT = 320;
@@ -94,8 +94,8 @@ public final class RestockListScreen extends Screen {
     @Override
     public void render(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
         renderBackground(graphics, mouseX, mouseY, partialTick);
-        graphics.fill(left - 1, top - 1, left + panelW + 1, top + panelH + 1, 0xFF0E0E0E);
-        graphics.fill(left, top, left + panelW, top + panelH, 0xF01C1C1C);
+        graphics.fill(left - 1, top - 1, left + panelW + 1, top + panelH + 1, 0xFF000000);
+        graphics.fill(left, top, left + panelW, top + panelH, 0xFF141414);
 
         int done = 0;
         long needed = 0;
@@ -104,15 +104,15 @@ public final class RestockListScreen extends Screen {
             needed += entry.needed();
         }
         graphics.drawString(font, "补料清单 · " + data.entries().size() + " 项 · 已备 "
-                + done + " · 共 " + needed + " 件", left + PAD, top + 6, 0xFFFFFF, false);
+                + done + " · 共 " + needed + " 件", left + PAD, top + 6, 0xFFFFFF, true);
 
         hoveredHint = "";
         graphics.enableScissor(left + 2, listTop, left + panelW - 2, listBottom);
         if (data.entries().isEmpty()) {
             graphics.drawString(font, "清单是空的：在整单精算面板点「→补料清单」导入缺口",
-                    left + PAD, listTop + 10, 0x9E9E9E, false);
+                    left + PAD, listTop + 10, 0x9E9E9E, true);
             graphics.drawString(font, "也可以从合成树按 E 再做一次精算",
-                    left + PAD, listTop + 24, 0x7F7F7F, false);
+                    left + PAD, listTop + 24, 0xB8B8B8, true);
         }
         int y = listTop + 2 - scroll;
         for (int i = 0; i < data.entries().size(); i++) {
@@ -129,7 +129,7 @@ public final class RestockListScreen extends Screen {
                 : "点行打勾 · 右键看材料定位 · Esc 返回";
         graphics.drawString(font, font.plainSubstrByWidth(hint, panelW - 20),
                 left + PAD, listBottom + 6, statusUntil > System.currentTimeMillis()
-                        ? 0x55FF55 : 0x7F7F7F, false);
+                        ? 0x55FF55 : 0xB8B8B8, true);
 
         super.render(graphics, mouseX, mouseY, partialTick);
 
@@ -150,16 +150,16 @@ public final class RestockListScreen extends Screen {
         graphics.fill(boxX, boxY, boxX + 10, boxY + 10, 0xFF111111);
         graphics.fill(boxX + 1, boxY + 1, boxX + 9, boxY + 9,
                 entry.done() ? 0xFF55AA55 : 0xFF444444);
-        if (entry.done()) graphics.drawString(font, "✓", boxX + 2, boxY + 1, 0xFFFFFF, false);
+        if (entry.done()) graphics.drawString(font, "✓", boxX + 2, boxY + 1, 0xFFFFFF, true);
 
         graphics.renderItem(entry.stack(), x + 18, y + 3);
         int nameColor = entry.done() ? 0x777777 : 0xFFFFFF;
         graphics.drawString(font,
                 font.plainSubstrByWidth(entry.stack().getHoverName().getString(), panelW - 110),
-                x + 38, y + 8, nameColor, false);
+                x + 38, y + 8, nameColor, true);
         String amount = "×" + entry.needed();
         graphics.drawString(font, amount, right - font.width(amount) - 4, y + 8,
-                entry.done() ? 0x666666 : 0xFFFF55, false);
+                entry.done() ? 0x666666 : 0xFFFF55, true);
 
         if (!entry.hint().isEmpty()
                 && mouseX >= x && mouseX <= right && mouseY >= y && mouseY < y + ROW) {

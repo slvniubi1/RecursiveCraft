@@ -25,7 +25,7 @@ import java.util.List;
  * <p>对比不计库存，和树底部的「还缺」是两回事：这里回答的是「哪条配方更省」，
  * 而不是「我现在还差多少」。</p>
  */
-public final class RecipeCompareScreen extends Screen {
+public final class RecipeCompareScreen extends RcScreen {
 
     private static final int MAX_WIDTH = 520;
     private static final int MAX_HEIGHT = 320;
@@ -133,24 +133,24 @@ public final class RecipeCompareScreen extends Screen {
     public void render(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
         renderBackground(graphics, mouseX, mouseY, partialTick);
 
-        graphics.fill(left - 1, top - 1, left + panelW + 1, top + panelH + 1, 0xFF0E0E0E);
-        graphics.fill(left, top, left + panelW, top + panelH, 0xF01C1C1C);
+        graphics.fill(left - 1, top - 1, left + panelW + 1, top + panelH + 1, 0xFF000000);
+        graphics.fill(left, top, left + panelW, top + panelH, 0xFF141414);
 
         String title = "配方对比 · " + data.target().getHoverName().getString()
                 + " × " + data.count();
         graphics.drawString(font, font.plainSubstrByWidth(title, panelW - 20),
-                left + PAD, top + 6, 0xFFFFFF, false);
+                left + PAD, top + 6, 0xFFFFFF, true);
 
         String sub = "不计库存 · " + data.options().size() + " 条方案";
         if (pageCount() > 1) {
             sub += "（第 " + (page + 1) + "/" + pageCount() + " 页，← → 翻页）";
         }
         graphics.drawString(font, font.plainSubstrByWidth(sub, panelW - 20),
-                left + PAD, top + 20, 0x9E9E9E, false);
+                left + PAD, top + 20, 0x9E9E9E, true);
 
         if (data.options().isEmpty()) {
             graphics.drawString(font, "这个物品没有可展开的配方", left + PAD, listTop + 10,
-                    0xFFFF55, false);
+                    0xFFFF55, true);
         }
         for (int i = 0; i < pageVisible(); i++) {
             drawColumn(graphics, i);
@@ -161,7 +161,7 @@ public final class RecipeCompareScreen extends Screen {
         String hint = columns > 0 && !data.switchable()
                 ? "只有一条配方"
                 : "点击「用这条」切换配方 · Esc 返回合成树";
-        graphics.drawString(font, hint, left + PAD, top + panelH - FOOTER + 6, 0x7F7F7F, false);
+        graphics.drawString(font, hint, left + PAD, top + panelH - FOOTER + 6, 0xB8B8B8, true);
 
         super.render(graphics, mouseX, mouseY, partialTick);
 
@@ -198,17 +198,17 @@ public final class RecipeCompareScreen extends Screen {
             drawTag(graphics, "最省", tagX, tagY, 0xFF55FF55);
         }
         String number = "#" + (pageStart() + index + 1);
-        graphics.drawString(font, number, right - 5 - font.width(number), tagY, 0x7F7F7F, false);
+        graphics.drawString(font, number, right - 5 - font.width(number), tagY, 0xB8B8B8, true);
 
         // 配方描述：工作站 + 首个原料 + 产出数
         int labelY = listTop + 18;
         graphics.drawString(font, font.plainSubstrByWidth(option.label().getString(), colW - 10),
-                x + 5, labelY, 0xFFFFFF, false);
+                x + 5, labelY, 0xFFFFFF, true);
 
         // 基础材料统计
         String summary = "原料 " + option.bases().size() + " 种 · 共 " + option.baseUnits() + " 件";
         graphics.drawString(font, font.plainSubstrByWidth(summary, colW - 10),
-                x + 5, listTop + 32, 0xFFFF55, false);
+                x + 5, listTop + 32, 0xFFFF55, true);
 
         // 材料清单
         int baseTop = listTop + 46;
@@ -228,27 +228,27 @@ public final class RecipeCompareScreen extends Screen {
             int amountW = font.width(amount);
             int nameRoom = Math.max(10, colW - 24 - amountW - 4);
             graphics.drawString(font, font.plainSubstrByWidth(name, nameRoom),
-                    x + 22, ry + 5, 0xDDDDDD, false);
-            graphics.drawString(font, amount, right - 5 - amountW, ry + 5, 0xFFFFFF, false);
+                    x + 22, ry + 5, 0xDDDDDD, true);
+            graphics.drawString(font, amount, right - 5 - amountW, ry + 5, 0xFFFFFF, true);
         }
         if (option.bases().size() > shown) {
             graphics.drawString(font, "…还有 " + (option.bases().size() - shown) + " 种",
-                    x + 22, baseTop + shown * ROW + 5, 0x9E9E9E, false);
+                    x + 22, baseTop + shown * ROW + 5, 0x9E9E9E, true);
         }
 
         // 底部固定信息
         int infoY = listBottom - FOOT_BLOCK;
         String steps = "合成 " + option.craftSteps() + " 步";
-        graphics.drawString(font, steps, x + 5, infoY, 0x55FFFF, false);
+        graphics.drawString(font, steps, x + 5, infoY, 0x55FFFF, true);
         if (option.manualSteps() >= 0) {
             String manual = "手搓 " + option.manualSteps() + " 步";
             int color = option.manualSteps() == 0 ? 0x55FF55 : 0xFF8855;
-            graphics.drawString(font, manual, right - 5 - font.width(manual), infoY, color, false);
+            graphics.drawString(font, manual, right - 5 - font.width(manual), infoY, color, true);
         }
 
         String stationLine = stationLine(option);
         graphics.drawString(font, font.plainSubstrByWidth(stationLine, colW - 10),
-                x + 5, infoY + 12, 0xAAAAAA, false);
+                x + 5, infoY + 12, 0xAAAAAA, true);
     }
 
     /** 材料超过服务端上限时只发了前面几条，「共 X 件」仍是完整总量 */
@@ -266,7 +266,7 @@ public final class RecipeCompareScreen extends Screen {
     private int drawTag(GuiGraphics graphics, String text, int x, int y, int color) {
         int w = font.width(text) + 6;
         graphics.fill(x, y - 1, x + w, y + 9, (color & 0x00FFFFFF) | 0x40000000);
-        graphics.drawString(font, text, x + 3, y, color, false);
+        graphics.drawString(font, text, x + 3, y, color, true);
         return x + w + 4;
     }
 

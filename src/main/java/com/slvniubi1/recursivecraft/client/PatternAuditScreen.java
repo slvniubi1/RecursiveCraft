@@ -24,7 +24,7 @@ import java.util.Map;
  * <p>只读当前树快照，不写 RS 网络：RS 2.0.9 没有公开的添加样板 API，绕过界面硬写
  * 样板供应器有破坏玩家网络的风险，所以这里只给建议。</p>
  */
-public final class PatternAuditScreen extends Screen {
+public final class PatternAuditScreen extends RcScreen {
 
     private static final int MAX_WIDTH = 470;
     private static final int MAX_HEIGHT = 320;
@@ -97,13 +97,13 @@ public final class PatternAuditScreen extends Screen {
     @Override
     public void render(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
         renderBackground(graphics, mouseX, mouseY, partialTick);
-        graphics.fill(left - 1, top - 1, left + panelW + 1, top + panelH + 1, 0xFF0E0E0E);
-        graphics.fill(left, top, left + panelW, top + panelH, 0xF01C1C1C);
+        graphics.fill(left - 1, top - 1, left + panelW + 1, top + panelH + 1, 0xFF000000);
+        graphics.fill(left, top, left + panelW, top + panelH, 0xFF141414);
 
         String title = data.list() ? "样板体检 · 合成清单"
                 : "样板体检 · " + data.target().getHoverName().getString() + " × " + data.count();
         graphics.drawString(font, font.plainSubstrByWidth(title, panelW - 20),
-                left + PAD, top + 5, 0xFFFFFF, false);
+                left + PAD, top + 5, 0xFFFFFF, true);
 
         String summary = "共 " + result.total() + " 步 · 有样板 " + result.ready()
                 + " · 缺样板 " + result.missingCount();
@@ -111,7 +111,7 @@ public final class PatternAuditScreen extends Screen {
         int summaryColor = !result.auditable() ? 0xFF5555
                 : result.missing().isEmpty() ? 0x55FF55 : 0xFFFF55;
         graphics.drawString(font, font.plainSubstrByWidth(summary, panelW - 120),
-                left + PAD, top + 19, summaryColor, false);
+                left + PAD, top + 19, summaryColor, true);
 
         hovered = -1;
         if (!result.auditable()) {
@@ -119,12 +119,12 @@ public final class PatternAuditScreen extends Screen {
                     ? "这张计划没有需要合成的步骤"
                     : "样板状态未知：没有连上 RS 网络，或当前界面查不到网络";
             graphics.drawString(font, font.plainSubstrByWidth(message, panelW - 20),
-                    left + PAD, listTop + 10, 0xFF5555, false);
+                    left + PAD, listTop + 10, 0xFF5555, true);
         } else if (result.missing().isEmpty()) {
             graphics.drawString(font, "✓ 全部 " + result.total() + " 个合成步骤都已有样板",
-                    left + PAD, listTop + 10, 0x55FF55, false);
+                    left + PAD, listTop + 10, 0x55FF55, true);
             graphics.drawString(font, "可以直接提交 RS 自动合成，或回树里继续看依赖",
-                    left + PAD, listTop + 24, 0x9E9E9E, false);
+                    left + PAD, listTop + 24, 0x9E9E9E, true);
         } else {
             graphics.enableScissor(left + 2, listTop, left + panelW - 2, listBottom);
             int y = listTop + 2 - scroll;
@@ -142,7 +142,7 @@ public final class PatternAuditScreen extends Screen {
         String hint = "点击定位 · Ctrl+C 复制 · L 方案库 · Esc 返回合成树";
         if (System.currentTimeMillis() < statusUntil) hint = status;
         graphics.drawString(font, font.plainSubstrByWidth(hint, panelW - 20),
-                left + PAD, listBottom + 6, 0x7F7F7F, false);
+                left + PAD, listBottom + 6, 0xB8B8B8, true);
 
         super.render(graphics, mouseX, mouseY, partialTick);
 
@@ -164,19 +164,19 @@ public final class PatternAuditScreen extends Screen {
             hoveredY = mouseY;
         }
 
-        graphics.drawString(font, "!", x + 4, y + 6, 0xFFFF55, false);
+        graphics.drawString(font, "!", x + 4, y + 6, 0xFFFF55, true);
         graphics.renderItem(item.stack(), x + 14, y + 3);
 
         String name = item.stack().getHoverName().getString();
         String amount = "×" + item.total();
         int amountW = font.width(amount);
         graphics.drawString(font, font.plainSubstrByWidth(name, right - x - 44 - amountW),
-                x + 34, y + 5, 0xFFFFFF, false);
-        graphics.drawString(font, amount, right - 4 - amountW, y + 5, 0xFFFFFF, false);
+                x + 34, y + 5, 0xFFFFFF, true);
+        graphics.drawString(font, amount, right - 4 - amountW, y + 5, 0xFFFFFF, true);
 
         String meta = item.station() + " " + item.crafts() + " 次 · 影响 " + item.dependents() + " 步";
         graphics.drawString(font, font.plainSubstrByWidth(meta, right - x - 40),
-                x + 34, y + 17, 0x8FD8FF, false);
+                x + 34, y + 17, 0x8FD8FF, true);
 
         StringBuilder suggestion = new StringBuilder("样板：产出 ×")
                 .append(Math.max(1, item.perCraft()));
@@ -192,7 +192,7 @@ public final class PatternAuditScreen extends Screen {
             }
         }
         graphics.drawString(font, font.plainSubstrByWidth(suggestion.toString(), right - x - 36),
-                x + 34, y + 28, 0xFFAA66, false);
+                x + 34, y + 28, 0xFFAA66, true);
     }
 
     private Component tooltip(PatternAudit.Missing item) {

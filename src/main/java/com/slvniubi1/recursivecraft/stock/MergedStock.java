@@ -49,7 +49,7 @@ public final class MergedStock implements ExternalStock {
         for (ExternalStock part : alive) {
             part.contents().forEach((item, amount) -> {
                 if (item != null && amount != null && amount > 0) {
-                    merged.merge(item, amount, Long::sum);
+                    merged.merge(item, amount, ExternalStock::saturatingAdd);
                 }
             });
             sources.addAll(part.sources());

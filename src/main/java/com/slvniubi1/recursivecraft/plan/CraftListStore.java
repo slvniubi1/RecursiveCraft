@@ -35,7 +35,10 @@ public final class CraftListStore {
             if (!entry.contains(STACK_KEY, Tag.TAG_COMPOUND)) continue;
             ItemStack stack = ItemStack.parseOptional(player.registryAccess(),
                     entry.getCompound(STACK_KEY));
-            if (!stack.isEmpty()) out.add(stack);
+            if (!stack.isEmpty()) {
+                // 旧存档可能包含重复物品或超限数量；按当前清单语义规范化。
+                CraftList.put(out, stack, stack.getCount());
+            }
         }
         return out;
     }
@@ -82,12 +85,11 @@ public final class CraftListStore {
     public static void replace(ServerPlayer player, List<ItemStack> items) {
         if (player == null) return;
         List<ItemStack> copy = new ArrayList<>();
-        for (ItemStack stack : items) {
-            if (copy.size() >= CraftList.MAX_ITEMS) break;
-            if (stack == null || stack.isEmpty()) continue;
-            ItemStack c = stack.copy();
-            c.setCount(Math.max(1, Math.min(CraftList.MAX_COUNT, c.getCount())));
-            copy.add(c);
+        if (items != null) {
+            for (ItemStack stack : items) {
+                if (stack == null || stack.isEmpty()) continue;
+                CraftList.put(copy, stack, stack.getCount());
+            }
         }
         save(player, copy);
     }

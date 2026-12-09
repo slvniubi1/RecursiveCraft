@@ -9,12 +9,17 @@ version = '0.28.0'
 base { archivesName = 'RecursiveCraft' }
 
 repositories {
-    flatDir { dirs 'libs' }
+    maven {
+        name = 'Modrinth'
+        url = 'https://api.modrinth.com/maven'
+    }
 }
 
 dependencies {
-    // Refined Storage 是必需的运行时依赖（mods.toml 里 required），编译期只要 API 签名
-    compileOnly files('libs/refinedstorage-neoforge-2.0.9.jar')
+    // Refined Storage is a required runtime mod; use its published Maven artifact
+    // so fresh clones and CI do not need a manually downloaded jar in libs/.
+    compileOnly 'maven.modrinth:KDvYkUg3:lHHiI26k'
+    runtimeOnly 'maven.modrinth:KDvYkUg3:lHHiI26k'
 }
 
 java {

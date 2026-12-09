@@ -30,20 +30,21 @@ public final class CraftBatchStore {
         if (player == null) return out;
 
         ListTag list = player.getPersistentData().getList(KEY, Tag.TAG_COMPOUND);
-        for (int i = 0; i < list.size() && i < CraftBatches.MAX_BATCHES; i++) {
+        for (int i = 0; i < list.size(); i++) {
             CompoundTag entry = list.getCompound(i);
             String name = CraftBatches.normalizeName(entry.getString(NAME));
             if (name == null) continue;
             List<ItemStack> items = new ArrayList<>();
             ListTag stacks = entry.getList(ITEMS, Tag.TAG_COMPOUND);
-            for (int j = 0; j < stacks.size() && j < CraftList.MAX_ITEMS; j++) {
+            for (int j = 0; j < stacks.size(); j++) {
                 CompoundTag stackTag = stacks.getCompound(j);
                 if (!stackTag.contains(STACK, Tag.TAG_COMPOUND)) continue;
                 ItemStack stack = ItemStack.parseOptional(player.registryAccess(),
                         stackTag.getCompound(STACK));
-                if (!stack.isEmpty()) items.add(stack);
+                if (!stack.isEmpty()) CraftList.put(items, stack, stack.getCount());
             }
-            out.add(new CraftBatches.Batch(name, List.copyOf(items)));
+            // 同名旧批次按保存语义由后者覆盖；同时规范化批次名称和内部物品。
+            CraftBatches.put(out, new CraftBatches.Batch(name, List.copyOf(items)));
         }
         return out;
     }
@@ -53,8 +54,15 @@ public final class CraftBatchStore {
         String valid = CraftBatches.normalizeName(name);
         if (valid == null) return CraftBatches.PutResult.INVALID;
 
+        List<ItemStack> normalizedItems = new ArrayList<>();
+        if (items != null) {
+            for (ItemStack stack : items) {
+                if (stack == null || stack.isEmpty()) continue;
+                CraftList.put(normalizedItems, stack, stack.getCount());
+            }
+        }
         List<CraftBatches.Batch> batches = new ArrayList<>(get(player));
-        CraftBatches.Batch batch = new CraftBatches.Batch(valid, List.copyOf(items));
+        CraftBatches.Batch batch = new CraftBatches.Batch(valid, List.copyOf(normalizedItems));
         CraftBatches.PutResult result = CraftBatches.put(batches, batch);
         if (result == CraftBatches.PutResult.ADDED
                 || result == CraftBatches.PutResult.UPDATED) {

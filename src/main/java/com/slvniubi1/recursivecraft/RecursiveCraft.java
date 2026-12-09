@@ -16,6 +16,7 @@ import net.neoforged.fml.common.Mod;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.event.RegisterCommandsEvent;
 import net.neoforged.neoforge.event.server.ServerStartedEvent;
+import net.neoforged.neoforge.event.entity.player.PlayerEvent;
 
 @Mod(RecursiveCraft.MOD_ID)
 public final class RecursiveCraft {
@@ -25,6 +26,8 @@ public final class RecursiveCraft {
     public RecursiveCraft(IEventBus modBus) {
         modBus.addListener(com.slvniubi1.recursivecraft.network.TreeNetworking::register);
         NeoForge.EVENT_BUS.addListener(this::onRegisterCommands);
+        NeoForge.EVENT_BUS.addListener(this::onPlayerLoggedOut);
+        NeoForge.EVENT_BUS.addListener(this::onBindWorkstationBySneakUse);
         if (Boolean.getBoolean("recursivecraft.selftest")) {
             NeoForge.EVENT_BUS.addListener(this::onServerStarted);
         }
@@ -34,9 +37,88 @@ public final class RecursiveCraft {
         CraftCommand.register(event.getDispatcher(), event.getBuildContext());
     }
 
+    private void onPlayerLoggedOut(PlayerEvent.PlayerLoggedOutEvent event) {
+        if (event.getEntity() instanceof net.minecraft.server.level.ServerPlayer player) {
+            com.slvniubi1.recursivecraft.network.TreeService.clearBatchPreview(player);
+        }
+    }
+
+    /**
+     * 潜行右键方块即可快速绑定工作站。
+     * 只记录带方块实体的机器，避免把普通装饰方块误加入工作站列表。
+     * 不取消原交互，让机器自身仍可正常打开 GUI。
+     */
+    private void onBindWorkstationBySneakUse(
+            net.neoforged.neoforge.event.entity.player.PlayerInteractEvent.RightClickBlock event) {
+        if (event.getLevel().isClientSide() || !event.getEntity().isCrouching()) return;
+        if (event.getHand() != net.minecraft.world.InteractionHand.MAIN_HAND) return;
+        if (!(event.getEntity() instanceof net.minecraft.server.level.ServerPlayer player)) return;
+
+        var pos = event.getPos();
+        var level = event.getLevel();
+        if (level.getBlockEntity(pos) == null) return;
+
+        var dimension = level.dimension().location();
+        var stations = com.slvniubi1.recursivecraft.plan.BoundWorkstationStore.get(player);
+        for (var station : stations) {
+            if (station.dimension().equals(dimension) && station.pos().equals(pos)) {
+                player.displayClientMessage(net.minecraft.network.chat.Component.literal(
+                        "这台工作站已经绑定：" + station.name()), true);
+                return;
+            }
+        }
+        if (stations.size() >= com.slvniubi1.recursivecraft.plan.BoundWorkstationStore.MAX_STATIONS) {
+            player.displayClientMessage(net.minecraft.network.chat.Component.literal(
+                    "工作站绑定数量已达上限（"
+                            + com.slvniubi1.recursivecraft.plan.BoundWorkstationStore.MAX_STATIONS + "）"),
+                    true);
+            return;
+        }
+
+        String base = level.getBlockState(pos).getBlock().getName().getString().trim();
+        if (base.isEmpty()) base = "工作站";
+        if (base.length() > 19) base = base.substring(0, 19).trim();
+        String name = base;
+        int suffix = 2;
+        while (containsStationName(stations, name)) {
+            String tail = " " + suffix++;
+            int limit = Math.max(1, 24 - tail.length());
+            name = base.substring(0, Math.min(base.length(), limit)) + tail;
+        }
+
+        boolean bound = com.slvniubi1.recursivecraft.plan.BoundWorkstationStore.bind(
+                player, name, dimension, pos);
+        if (bound) {
+            var entries = com.slvniubi1.recursivecraft.plan.BoundWorkstationStore.get(player).stream()
+                    .map(s -> new com.slvniubi1.recursivecraft.network.WorkstationListPayload.Entry(
+                            s.name(), s.dimension().toString(),
+                            s.pos().getX(), s.pos().getY(), s.pos().getZ()))
+                    .toList();
+            var selected = com.slvniubi1.recursivecraft.plan.BoundWorkstationStore.selected(player);
+            net.neoforged.neoforge.network.PacketDistributor.sendToPlayer(player,
+                    new com.slvniubi1.recursivecraft.network.WorkstationListPayload(
+                            entries, selected == null ? "" : selected.name()));
+            player.displayClientMessage(net.minecraft.network.chat.Component.literal(
+                    "已绑定工作站：" + name), true);
+        }
+    }
+
+    private static boolean containsStationName(
+            java.util.List<com.slvniubi1.recursivecraft.plan.BoundWorkstationStore.Station> stations,
+            String name) {
+        for (var station : stations) {
+            if (station.name().equalsIgnoreCase(name)) return true;
+        }
+        return false;
+    }
+
     /** 仅用于无头环境自检：-Drecursivecraft.selftest=true */
     private void onServerStarted(ServerStartedEvent event) {
         var level = event.getServer().overworld();
+        boolean arithmeticOk = CraftPlanner.arithmeticSelfTest();
+        System.out.println("[RCC] planner arithmetic selftest: " + (arithmeticOk ? "OK" : "MISMATCH"));
+        boolean cycleOk = CraftPlanner.cycleDetectionSelfTest();
+        System.out.println("[RCC] planner cycle selftest: " + (cycleOk ? "OK" : "MISMATCH"));
         String[] samples = {
                 "minecraft:crafting_table",
                 "minecraft:diamond_pickaxe",
@@ -1144,8 +1226,10 @@ public final class RecursiveCraft {
                 buf.release();
             }
 
+            boolean arithmeticOk = com.slvniubi1.recursivecraft.plan.RecipeComparison
+                    .arithmeticSelfTest();
             boolean ok = listed && currentOk && sumOk && noManual && different
-                    && bestOk && pinnedOk && payloadOk && requestOk;
+                    && bestOk && pinnedOk && payloadOk && requestOk && arithmeticOk;
             System.out.println("[RCC] recipe compare selftest: " + (ok ? "OK" : "MISMATCH")
                     + " options=" + result.options().size()
                     + " current=" + shortId(result.currentId())
@@ -1156,7 +1240,8 @@ public final class RecursiveCraft {
                     + " units=" + min + ".." + max
                     + " listed=" + listed + " sum=" + sumOk + " diff=" + different
                     + " bestIsMin=" + bestOk + " pinned=" + pinnedOk
-                    + " payload=" + payloadOk + " request=" + requestOk);
+                    + " payload=" + payloadOk + " request=" + requestOk
+                    + " arithmetic=" + arithmeticOk);
         } catch (Throwable t) {
             System.out.println("[RCC] recipe compare selftest failed: " + t);
             t.printStackTrace(System.out);

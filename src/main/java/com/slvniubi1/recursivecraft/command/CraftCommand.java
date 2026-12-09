@@ -2,6 +2,7 @@ package com.slvniubi1.recursivecraft.command;
 
 import com.mojang.brigadier.CommandDispatcher;
 import com.mojang.brigadier.arguments.IntegerArgumentType;
+import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.context.CommandContext;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import com.slvniubi1.recursivecraft.autocraft.AutocraftGateway;
@@ -10,6 +11,7 @@ import com.slvniubi1.recursivecraft.autocraft.AutocraftResult;
 import com.slvniubi1.recursivecraft.autocraft.AutocraftTask;
 import com.slvniubi1.recursivecraft.network.CraftTreePayload;
 import com.slvniubi1.recursivecraft.plan.CraftPlanner;
+import com.slvniubi1.recursivecraft.plan.BoundWorkstationStore;
 import com.slvniubi1.recursivecraft.stock.ExternalStock;
 import com.slvniubi1.recursivecraft.stock.ExternalStockLoader;
 import net.minecraft.ChatFormatting;
@@ -23,6 +25,8 @@ import net.minecraft.network.chat.MutableComponent;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.world.phys.HitResult;
 import net.neoforged.neoforge.network.PacketDistributor;
 
 import java.util.List;
@@ -34,6 +38,18 @@ public final class CraftCommand {
     public static void register(CommandDispatcher<CommandSourceStack> dispatcher, CommandBuildContext buildContext) {
         dispatcher.register(Commands.literal("rccraft")
                 .requires(src -> src.hasPermission(0))
+                .then(Commands.literal("station")
+                        .then(Commands.literal("bind")
+                                .then(Commands.argument("name", StringArgumentType.word())
+                                        .executes(CraftCommand::bindStation)))
+                        .then(Commands.literal("list")
+                                .executes(CraftCommand::listStations))
+                        .then(Commands.literal("use")
+                                .then(Commands.argument("name", StringArgumentType.word())
+                                        .executes(CraftCommand::useStation)))
+                        .then(Commands.literal("remove")
+                                .then(Commands.argument("name", StringArgumentType.word())
+                                        .executes(CraftCommand::removeStation))))
                 .then(Commands.literal("stock")
                         .executes(CraftCommand::showStock))
                 .then(Commands.literal("tasks")
@@ -76,6 +92,99 @@ public final class CraftCommand {
     // ------------------------------------------------------------------
     // /rccraft tree <item> [count] —— 打开可视化合成树
     // ------------------------------------------------------------------
+
+    // ------------------------------------------------------------------
+    // 工作站绑定：准星指向 RS 网络中的任意节点后登记
+    // ------------------------------------------------------------------
+
+    private static int bindStation(CommandContext<CommandSourceStack> ctx) {
+        ServerPlayer player = ctx.getSource().getPlayer();
+        if (player == null) {
+            ctx.getSource().sendFailure(Component.literal("工作站绑定只能由玩家执行"));
+            return 0;
+        }
+        String name = StringArgumentType.getString(ctx, "name");
+        HitResult hit = player.pick(8.0D, 0.0F, false);
+        if (!(hit instanceof BlockHitResult blockHit) || hit.getType() != HitResult.Type.BLOCK) {
+            ctx.getSource().sendFailure(Component.literal("请将准星对准 RS 网络中的方块（8 格内）"));
+            return 0;
+        }
+        net.minecraft.core.BlockPos pos = blockHit.getBlockPos();
+        if (!AutocraftGateway.hasNetworkAt(player, pos)) {
+            ctx.getSource().sendFailure(Component.literal("准星所指方块不属于已连接的 RS 网络"));
+            return 0;
+        }
+        boolean saved = BoundWorkstationStore.bind(player, name,
+                player.serverLevel().dimension().location(), pos);
+        if (!saved) {
+            ctx.getSource().sendFailure(Component.literal("绑定失败：名称无效或已达到最多 "
+                    + BoundWorkstationStore.MAX_STATIONS + " 个工作站"));
+            return 0;
+        }
+        ctx.getSource().sendSuccess(() -> Component.literal("已绑定工作站「" + name
+                + "」；使用 /rccraft station use " + name + " 切换"), false);
+        return 1;
+    }
+
+    private static int listStations(CommandContext<CommandSourceStack> ctx) {
+        ServerPlayer player = ctx.getSource().getPlayer();
+        if (player == null) {
+            ctx.getSource().sendFailure(Component.literal("工作站列表只能由玩家查看"));
+            return 0;
+        }
+        List<BoundWorkstationStore.Station> stations = BoundWorkstationStore.get(player);
+        if (stations.isEmpty()) {
+            ctx.getSource().sendSuccess(() -> Component.literal(
+                    "还没有绑定工作站。准星对准 RS 网络方块后执行 /rccraft station bind <名称>"), false);
+            return 1;
+        }
+        BoundWorkstationStore.Station selected = BoundWorkstationStore.selected(player);
+        ctx.getSource().sendSuccess(() -> Component.literal("已绑定工作站（"
+                + stations.size() + "/" + BoundWorkstationStore.MAX_STATIONS + "）："), false);
+        for (BoundWorkstationStore.Station station : stations) {
+            boolean active = selected != null && selected.name().equals(station.name());
+            String line = (active ? "▶ " : "  ") + station.name() + " — "
+                    + station.dimension() + " @ " + station.pos().getX() + ", "
+                    + station.pos().getY() + ", " + station.pos().getZ();
+            ctx.getSource().sendSuccess(() -> Component.literal(line)
+                    .withStyle(active ? ChatFormatting.GREEN : ChatFormatting.GRAY), false);
+        }
+        return 1;
+    }
+
+    private static int useStation(CommandContext<CommandSourceStack> ctx) {
+        ServerPlayer player = ctx.getSource().getPlayer();
+        if (player == null) {
+            ctx.getSource().sendFailure(Component.literal("工作站切换只能由玩家执行"));
+            return 0;
+        }
+        String name = StringArgumentType.getString(ctx, "name");
+        BoundWorkstationStore.Station station = BoundWorkstationStore.get(player).stream()
+                .filter(s -> s.name().equalsIgnoreCase(name)).findFirst().orElse(null);
+        if (station == null) {
+            ctx.getSource().sendFailure(Component.literal("没有名为「" + name + "」的绑定工作站"));
+            return 0;
+        }
+        BoundWorkstationStore.select(player, station.name());
+        ctx.getSource().sendSuccess(() -> Component.literal("当前工作站已切换为「"
+                + station.name() + "」；后续库存规划与自动合成将使用它"), false);
+        return 1;
+    }
+
+    private static int removeStation(CommandContext<CommandSourceStack> ctx) {
+        ServerPlayer player = ctx.getSource().getPlayer();
+        if (player == null) {
+            ctx.getSource().sendFailure(Component.literal("工作站移除只能由玩家执行"));
+            return 0;
+        }
+        String name = StringArgumentType.getString(ctx, "name");
+        if (!BoundWorkstationStore.remove(player, name)) {
+            ctx.getSource().sendFailure(Component.literal("没有名为「" + name + "」的绑定工作站"));
+            return 0;
+        }
+        ctx.getSource().sendSuccess(() -> Component.literal("已移除工作站「" + name + "」"), false);
+        return 1;
+    }
 
     private static int openTree(CommandContext<CommandSourceStack> ctx, int count)
             throws CommandSyntaxException {

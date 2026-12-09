@@ -59,6 +59,8 @@ public final class RsGridIntegration {
                         "", RsGridIntegration::openList),
                 new MainMenuScreen.Item("自动合成任务", new ItemStack(net.minecraft.world.item.Items.CLOCK),
                         "T", RsGridIntegration::openTasks),
+                new MainMenuScreen.Item("工作站管理", new ItemStack(net.minecraft.world.item.Items.COMPASS),
+                        "5", () -> WorkstationScreen.open(grid)),
                 new MainMenuScreen.Item("帮助与快捷键", new ItemStack(net.minecraft.world.item.Items.BOOK),
                         "H", () -> client.setScreen(new HelpScreen(grid))));
         client.setScreen(new MainMenuScreen(grid, items));

@@ -18,19 +18,24 @@ import com.refinedmods.refinedstorage.api.resource.ResourceKey;
 import com.refinedmods.refinedstorage.api.storage.Actor;
 import com.refinedmods.refinedstorage.common.api.grid.Grid;
 import com.refinedmods.refinedstorage.common.api.storage.PlayerActor;
+import com.refinedmods.refinedstorage.common.api.support.network.item.NetworkItemContext;
 import com.refinedmods.refinedstorage.common.api.support.resource.PlatformResourceKey;
 import com.refinedmods.refinedstorage.common.grid.AbstractGridContainerMenu;
 import com.refinedmods.refinedstorage.common.support.resource.ItemResource;
 import com.slvniubi1.recursivecraft.autocraft.AutocraftPreview;
 import com.slvniubi1.recursivecraft.autocraft.AutocraftResult;
 import com.slvniubi1.recursivecraft.autocraft.AutocraftTask;
+import com.slvniubi1.recursivecraft.plan.BoundWorkstationStore;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.entity.BlockEntity;
 
 import java.lang.reflect.Field;
 import java.util.ArrayList;
@@ -68,10 +73,24 @@ public final class RefinedStorageAutocrafting {
 
     private RefinedStorageAutocrafting() {}
 
+    /** 当前选中绑定工作站的网络；null 表示玩家尚未绑定工作站。 */
+    private static Network selectedNetwork(ServerPlayer player) {
+        BoundWorkstationStore.Station station = BoundWorkstationStore.selected(player);
+        if (station == null || player == null || player.getServer() == null) return null;
+        ServerLevel level = player.getServer().getLevel(
+                net.minecraft.resources.ResourceKey.create(Registries.DIMENSION, station.dimension()));
+        return level == null ? null : RsNetworks.at(level, station.pos());
+    }
+
     /** 由 {@code AutocraftGateway} 反射调用。 */
     public static AutocraftResult submit(ServerPlayer player, Item item, long amount) {
-        // 0.8：玩家开着网格时直接走这张网格自己的网络。
-        // 无线网格/便携网格可能离控制器很远，按坐标扫描是找不到的。
+        BoundWorkstationStore.Station selected = BoundWorkstationStore.selected(player);
+        if (selected != null) {
+            Network network = selectedNetwork(player);
+            if (network == null) return AutocraftResult.of(AutocraftResult.Status.NO_NETWORK, 0, 0);
+            return submitOn(network, item, amount, new PlayerActor(player));
+        }
+        // 未绑定工作站时沿用当前网格 / 附近网络行为。
         PreviewProvider provider = gridProvider(player);
         if (provider != null) {
             return submitOnProvider(provider, player, item, amount);
@@ -98,7 +117,11 @@ public final class RefinedStorageAutocrafting {
      */
     public static Set<Item> patternedAmong(ServerPlayer player, Collection<Item> candidates) {
         if (player == null) return null;
-        // 开着网格：用网格自己的那张网络，无线网格离基地再远也准
+        if (BoundWorkstationStore.selected(player) != null) {
+            Network selected = selectedNetwork(player);
+            return selected == null ? null : patternedOn(selected, candidates);
+        }
+        // 未绑定时开着网格：用网格自己的那张网络，无线网格离基地再远也准
         if (player.containerMenu instanceof AbstractGridContainerMenu menu) {
             Grid grid = gridOf(menu);
             if (grid != null && grid.isGridActive()) {
@@ -146,6 +169,35 @@ public final class RefinedStorageAutocrafting {
             }
         }
         return out;
+    }
+
+    /**
+     * 从当前打开的 RS 网格菜单解析实际网络。无线终端不在玩家附近，
+     * 必须从菜单持有的 NetworkItemContext 解析，不能按玩家坐标扫描。
+     */
+    private static Network currentGridNetwork(ServerPlayer player) {
+        if (player == null || !(player.containerMenu instanceof AbstractGridContainerMenu menu)) {
+            return null;
+        }
+        try {
+            Field field = AbstractGridContainerMenu.class.getDeclaredField("grid");
+            field.setAccessible(true);
+            Object grid = field.get(menu);
+            if (grid instanceof BlockEntity blockEntity) {
+                return RsNetworks.at(player.serverLevel(), blockEntity.getBlockPos());
+            }
+            if (grid != null) {
+                Field contextField = grid.getClass().getDeclaredField("context");
+                contextField.setAccessible(true);
+                Object context = contextField.get(grid);
+                if (context instanceof NetworkItemContext networkContext) {
+                    return networkContext.resolveNetwork().orElse(null);
+                }
+            }
+        } catch (Throwable ignored) {
+            // 网格关闭、字段变化或便携网格：按坐标回退
+        }
+        return null;
     }
 
     /**
@@ -250,7 +302,31 @@ public final class RefinedStorageAutocrafting {
      */
     public static void preview(ServerPlayer player, Item item, long amount,
                                Consumer<AutocraftPreview> callback) {
-        // 0.8：开着网格时用网格自己的网络预览——无线网格离基地再远也能算
+        // 玩家选中绑定工作站后，预演必须针对该工作站所属网络。
+        if (BoundWorkstationStore.selected(player) != null) {
+            Network selected = selectedNetwork(player);
+            if (selected == null) {
+                callback.accept(AutocraftPreview.of(AutocraftPreview.Type.NO_NETWORK));
+                return;
+            }
+            AutocraftingNetworkComponent component =
+                    selected.getComponent(AutocraftingNetworkComponent.class);
+            if (component == null) {
+                callback.accept(AutocraftPreview.of(AutocraftPreview.Type.NO_COMPONENT));
+                return;
+            }
+            ItemResource resource = new ItemResource(item);
+            if (component.getPatternsByOutput(resource).isEmpty()) {
+                callback.accept(AutocraftPreview.of(AutocraftPreview.Type.NO_PATTERN));
+                return;
+            }
+            runPreview(player,
+                    () -> component.getPreview(resource, amount, CancellationToken.NONE),
+                    () -> component.getMaxAmount(resource, CancellationToken.NONE),
+                    callback);
+            return;
+        }
+        // 未绑定时沿用当前网格 / 附近网络。
         PreviewProvider provider = gridProvider(player);
         if (provider != null) {
             ItemResource resource = new ItemResource(item);
@@ -295,6 +371,12 @@ public final class RefinedStorageAutocrafting {
                                    Supplier<CompletableFuture<Optional<Preview>>> previewFactory,
                                    Supplier<CompletableFuture<Long>> maxFactory,
                                    Consumer<AutocraftPreview> callback) {
+        // 只在调用线程读取玩家所属服务器；异步完成线程不再访问玩家对象。
+        MinecraftServer server = player.getServer();
+        if (server == null) {
+            callback.accept(AutocraftPreview.of(AutocraftPreview.Type.CANCELLED));
+            return;
+        }
         CompletableFuture<AutocraftPreview> combined;
         try {
             CompletableFuture<Optional<Preview>> previewFuture = previewFactory.get();
@@ -309,8 +391,6 @@ public final class RefinedStorageAutocrafting {
         combined.orTimeout(10, TimeUnit.SECONDS)
                 .exceptionally(RefinedStorageAutocrafting::failed)
                 .thenAccept(result -> {
-                    MinecraftServer server = player.getServer();
-                    if (server == null) return;
                     try {
                         server.execute(() -> callback.accept(result));
                     } catch (RuntimeException ignored) {
@@ -406,7 +486,12 @@ public final class RefinedStorageAutocrafting {
     public static java.util.Map<Item, List<ItemStack>> patternInputs(ServerPlayer player,
                                                                      Collection<Item> items) {
         java.util.Map<Item, List<ItemStack>> out = new java.util.HashMap<>();
-        Network network = RsNetworks.find(player.serverLevel(), player.blockPosition());
+        Network network = BoundWorkstationStore.selected(player) != null
+                ? selectedNetwork(player)
+                : currentGridNetwork(player);
+        if (network == null && BoundWorkstationStore.selected(player) == null) {
+            network = RsNetworks.find(player.serverLevel(), player.blockPosition());
+        }
         if (network == null) return out;
         AutocraftingNetworkComponent component =
                 network.getComponent(AutocraftingNetworkComponent.class);
@@ -441,7 +526,12 @@ public final class RefinedStorageAutocrafting {
 
     /** 列出网络里正在进行的任务；附近没有网络时返回空列表。 */
     public static List<AutocraftTask> tasks(ServerPlayer player) {
-        Network network = RsNetworks.find(player.serverLevel(), player.blockPosition());
+        Network network = BoundWorkstationStore.selected(player) != null
+                ? selectedNetwork(player)
+                : currentGridNetwork(player);
+        if (network == null && BoundWorkstationStore.selected(player) == null) {
+            network = RsNetworks.find(player.serverLevel(), player.blockPosition());
+        }
         if (network == null) return List.of();
         AutocraftingNetworkComponent component =
                 network.getComponent(AutocraftingNetworkComponent.class);
@@ -460,7 +550,12 @@ public final class RefinedStorageAutocrafting {
 
     /** 取消网络里全部自动合成任务，返回取消数量。 */
     public static int cancelAll(ServerPlayer player) {
-        Network network = RsNetworks.find(player.serverLevel(), player.blockPosition());
+        Network network = BoundWorkstationStore.selected(player) != null
+                ? selectedNetwork(player)
+                : currentGridNetwork(player);
+        if (network == null && BoundWorkstationStore.selected(player) == null) {
+            network = RsNetworks.find(player.serverLevel(), player.blockPosition());
+        }
         if (network == null) return 0;
         AutocraftingNetworkComponent component =
                 network.getComponent(AutocraftingNetworkComponent.class);

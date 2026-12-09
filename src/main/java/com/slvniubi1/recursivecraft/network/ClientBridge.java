@@ -13,6 +13,12 @@ public final class ClientBridge {
 
     private ClientBridge() {}
 
+    public static void workstations(WorkstationListPayload payload) {
+        if (FMLEnvironment.dist == Dist.CLIENT) {
+            com.slvniubi1.recursivecraft.client.WorkstationScreen.update(payload);
+        }
+    }
+
     public static void open(CraftTreePayload payload) {
         if (FMLEnvironment.dist == Dist.CLIENT) {
             com.slvniubi1.recursivecraft.client.ClientTreeHook.open(payload);

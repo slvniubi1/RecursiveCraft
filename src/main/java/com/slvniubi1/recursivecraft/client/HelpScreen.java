@@ -17,7 +17,7 @@ import java.util.List;
  *
  * <p>纯客户端界面，不读不写任何数据。</p>
  */
-public final class HelpScreen extends Screen {
+public final class HelpScreen extends RcScreen {
 
     private static final int MAX_WIDTH = 560;
     private static final int MAX_HEIGHT = 380;
@@ -116,11 +116,11 @@ public final class HelpScreen extends Screen {
     @Override
     public void render(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
         renderBackground(graphics, mouseX, mouseY, partialTick);
-        graphics.fill(left - 1, top - 1, left + panelW + 1, top + panelH + 1, 0xFF0E0E0E);
-        graphics.fill(left, top, left + panelW, top + panelH, 0xF01C1C1C);
+        graphics.fill(left - 1, top - 1, left + panelW + 1, top + panelH + 1, 0xFF000000);
+        graphics.fill(left, top, left + panelW, top + panelH, 0xFF141414);
 
         graphics.drawString(font, "帮助与快捷键 · Recursive Craft 0.25",
-                left + PAD, top + 8, 0xFFFFFF, false);
+                left + PAD, top + 8, 0xFFFFFF, true);
 
         graphics.enableScissor(left + 2, listTop, left + panelW - 2, listBottom);
         int y = listTop - scroll;
@@ -129,7 +129,7 @@ public final class HelpScreen extends Screen {
                 int color = line.kind() == 0 ? 0x8FD8FF : 0xDDDDDD;
                 graphics.drawString(font,
                         font.plainSubstrByWidth(line.text(), panelW - PAD * 2),
-                        left + PAD + (line.kind() == 0 ? 0 : 6), y + 3, color, false);
+                        left + PAD + (line.kind() == 0 ? 0 : 6), y + 3, color, true);
             }
             y += ROW;
         }
@@ -137,7 +137,7 @@ public final class HelpScreen extends Screen {
 
         graphics.fill(left + PAD, listBottom, left + panelW - PAD, listBottom + 1, 0xFF3A3A3A);
         graphics.drawString(font, "Esc 返回 · 滚轮 / ↑↓ 滚动", left + PAD, listBottom + 5,
-                0x7F7F7F, false);
+                0xB8B8B8, true);
 
         super.render(graphics, mouseX, mouseY, partialTick);
     }

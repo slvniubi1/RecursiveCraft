@@ -24,7 +24,7 @@ import java.util.List;
  * 不必每次重新点目标。所有操作走服务端权威列表：增删改后服务端回一份最新列表重绘本界面；
  * 加载成功还会顺带回一棵清单树，界面立刻切换过去。</p>
  */
-public final class CraftBatchScreen extends Screen {
+public final class CraftBatchScreen extends RcScreen {
 
     private static final int MAX_WIDTH = 460;
     private static final int MAX_HEIGHT = 320;
@@ -126,22 +126,22 @@ public final class CraftBatchScreen extends Screen {
     @Override
     public void render(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
         renderBackground(graphics, mouseX, mouseY, partialTick);
-        graphics.fill(left - 1, top - 1, left + panelW + 1, top + panelH + 1, 0xFF0E0E0E);
-        graphics.fill(left, top, left + panelW, top + panelH, 0xF01C1C1C);
+        graphics.fill(left - 1, top - 1, left + panelW + 1, top + panelH + 1, 0xFF000000);
+        graphics.fill(left, top, left + panelW, top + panelH, 0xFF141414);
 
         graphics.drawString(font, "清单批次库 · " + data.batches().size()
                         + "/" + CraftBatches.MAX_BATCHES,
-                left + PAD, top + 6, 0xFFFFFF, false);
+                left + PAD, top + 6, 0xFFFFFF, true);
         String hint = System.currentTimeMillis() < statusUntil ? status
                 : "保存当前清单为命名批次 · 加载会替换当前清单 · 存于玩家存档";
         graphics.drawString(font, font.plainSubstrByWidth(hint, panelW - 20),
                 left + PAD, top + 43, statusUntil > System.currentTimeMillis()
-                        ? 0x55FF55 : 0x9E9E9E, false);
+                        ? 0x55FF55 : 0x9E9E9E, true);
 
         int y = listTop - scroll;
         if (data.batches().isEmpty()) {
             graphics.drawString(font, "还没有批次：上面输入名字，点「保存当前」",
-                    left + PAD + 4, y + 4, 0x7F7F7F, false);
+                    left + PAD + 4, y + 4, 0xB8B8B8, true);
         } else {
             for (int i = 0; i < data.batches().size(); i++) {
                 int ry = listTop + i * ROW - scroll;
@@ -151,10 +151,10 @@ public final class CraftBatchScreen extends Screen {
                         i % 2 == 0 ? 0xFF242424 : 0xFF1C1C1C);
                 String label = batch.name();
                 graphics.drawString(font, font.plainSubstrByWidth(label, panelW - 130),
-                        left + PAD + 4, ry + 6, 0xFFFFFF, false);
+                        left + PAD + 4, ry + 6, 0xFFFFFF, true);
                 String count = batch.kinds() + " 项 / " + batch.total() + " 件";
                 graphics.drawString(font, count, left + panelW - PAD - 68 - font.width(count),
-                        ry + 6, 0x8FD8FF, false);
+                        ry + 6, 0x8FD8FF, true);
             }
         }
         super.render(graphics, mouseX, mouseY, partialTick);

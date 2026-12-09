@@ -127,7 +127,8 @@ final class RsNetworks {
         if (storage == null) return 0;
         long sum = 0;
         for (ResourceAmount amount : storage.getAll()) {
-            if (amount.amount() > 0) sum += amount.amount();
+            if (amount.amount() > 0) sum = com.slvniubi1.recursivecraft.stock.ExternalStock
+                    .saturatingAdd(sum, amount.amount());
         }
         return sum;
     }
