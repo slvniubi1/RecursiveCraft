@@ -27,7 +27,7 @@ public final class TreeNetworking {
     public static void register(RegisterPayloadHandlersEvent event) {
         // 通道版本 19：新增工作站绑定管理请求与列表回传
         // （0.24 为 17；0.25 / 0.26 / 0.27 纯客户端改动沿用 17）
-        PayloadRegistrar registrar = event.registrar("19");
+        PayloadRegistrar registrar = event.registrar("20");
 
         registrar.playToServer(WorkstationActionPayload.TYPE, WorkstationActionPayload.CODEC,
                 (payload, context) -> context.enqueueWork(() -> {
@@ -53,6 +53,17 @@ public final class TreeNetworking {
                     BoundWorkstationStore.Station selected = BoundWorkstationStore.selected(player);
                     PacketDistributor.sendToPlayer(player, new WorkstationListPayload(entries,
                             selected == null ? "" : selected.name()));
+                }));
+
+        registrar.playToServer(MachineWorkstationActionPayload.TYPE, MachineWorkstationActionPayload.CODEC,
+                (payload, context) -> context.enqueueWork(() -> {
+                    if (!(context.player() instanceof ServerPlayer player)) return;
+                    switch (payload.action()) {
+                        case "use" -> BoundMachineStore.select(player, payload.name());
+                        case "remove" -> BoundMachineStore.remove(player, payload.name());
+                        default -> { }
+                    }
+                    sendMachineWorkstations(player);
                 }));
 
         registrar.playToServer(RequestCraftTreePayload.TYPE, RequestCraftTreePayload.CODEC,
@@ -148,6 +159,9 @@ public final class TreeNetworking {
                         TreeService.submit(player, payload.target(), payload.count());
                     }
                 }));
+
+        registrar.playToClient(MachineWorkstationListPayload.TYPE, MachineWorkstationListPayload.CODEC,
+                (payload, context) -> context.enqueueWork(() -> ClientBridge.machineWorkstations(payload)));
 
         registrar.playToClient(WorkstationListPayload.TYPE, WorkstationListPayload.CODEC,
                 (payload, context) -> context.enqueueWork(() -> ClientBridge.workstations(payload)));
