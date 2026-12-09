@@ -45,11 +45,16 @@ public final class MachineRecipeAdapterRegistry {
 
     public record MachineSnapshot(List<ItemStack> inputs, List<ItemStack> outputs,
                                   int progress, int totalProgress, boolean active,
-                                  List<Recipe> availableRecipes) {
+                                  List<Recipe> availableRecipes, List<String> details) {
+        public MachineSnapshot(List<ItemStack> inputs, List<ItemStack> outputs, int progress,
+                               int totalProgress, boolean active, List<Recipe> availableRecipes) {
+            this(inputs, outputs, progress, totalProgress, active, availableRecipes, List.of());
+        }
         public MachineSnapshot {
             inputs = copy(inputs);
             outputs = copy(outputs);
             availableRecipes = availableRecipes == null ? List.of() : List.copyOf(availableRecipes);
+            details = details == null ? List.of() : List.copyOf(details);
             progress = Math.max(0, progress);
             totalProgress = Math.max(0, totalProgress);
         }
