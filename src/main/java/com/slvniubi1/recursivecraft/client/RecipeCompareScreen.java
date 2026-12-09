@@ -25,7 +25,7 @@ import java.util.List;
  * <p>对比不计库存，和树底部的「还缺」是两回事：这里回答的是「哪条配方更省」，
  * 而不是「我现在还差多少」。</p>
  */
-public final class RecipeCompareScreen extends Screen {
+public final class RecipeCompareScreen extends RcScreen {
 
     private static final int MAX_WIDTH = 520;
     private static final int MAX_HEIGHT = 320;

@@ -17,7 +17,7 @@ import java.util.List;
  *
  * <p>纯客户端界面，不读不写任何数据。</p>
  */
-public final class HelpScreen extends Screen {
+public final class HelpScreen extends RcScreen {
 
     private static final int MAX_WIDTH = 560;
     private static final int MAX_HEIGHT = 380;

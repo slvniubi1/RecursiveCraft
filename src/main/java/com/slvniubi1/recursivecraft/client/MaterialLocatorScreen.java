@@ -25,7 +25,7 @@ import java.util.List;
  * <p>不硬依赖 JEI / REI：只检测安装状态给出对应提示，不进行反射调用或接口引用，
  * 没装查看器的玩家同样能用「树中定位」与复制功能。</p>
  */
-public final class MaterialLocatorScreen extends Screen {
+public final class MaterialLocatorScreen extends RcScreen {
 
     private static final int MAX_WIDTH = 470;
     private static final int MAX_HEIGHT = 330;

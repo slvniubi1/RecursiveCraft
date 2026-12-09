@@ -20,7 +20,7 @@ import java.util.List;
  * 汇总成一屏。点击某条回到树里定位；「提交可行的」走已有的清单提交逻辑，
  * 它本身也会跳过无样板项。</p>
  */
-public final class BatchPreviewScreen extends Screen {
+public final class BatchPreviewScreen extends RcScreen {
 
     private static final int MAX_WIDTH = 470;
     private static final int MAX_HEIGHT = 330;
