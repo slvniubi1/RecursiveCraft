@@ -857,9 +857,9 @@ public final class CraftPlanner {
         return smallOrder.equals(List.of(net.minecraft.world.item.Items.STICK,
                         net.minecraft.world.item.Items.BOOK, net.minecraft.world.item.Items.PAPER))
                 && largeOrder.equals(List.of(net.minecraft.world.item.Items.STICK,
-                        net.minecraft.world.item.Items.PAPER, net.minecraft.world.item.Items.BOOK,
-                        net.minecraft.world.item.Items.IRON_INGOT,
-                        net.minecraft.world.item.Items.GOLD_INGOT));
+                        net.minecraft.world.item.Items.BOOK, net.minecraft.world.item.Items.PAPER,
+                        net.minecraft.world.item.Items.GOLD_INGOT,
+                        net.minecraft.world.item.Items.IRON_INGOT));
     }
 
     /**
