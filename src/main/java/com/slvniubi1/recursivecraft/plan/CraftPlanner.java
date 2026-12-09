@@ -448,7 +448,9 @@ public final class CraftPlanner {
                     for (int n = 0; n < input.count(); n++) inputs.add(ingredient);
                 }
                 if (inputs.isEmpty()) continue;
-                String recipeId = "machine:" + machine.name() + ":" + recipe.id();
+                // 执行桥接按 RecipeStep.id 与机器适配器请求中的真实配方 ID 做严格匹配。
+                // 机器身份已经单独保存在 MachineTarget 中，不要把机器名称拼进配方 ID。
+                String recipeId = recipe.id().toString();
                 RecipeStep.MachineTarget target = new RecipeStep.MachineTarget(
                         machine.name(), machine.dimension(), machine.pos(), machine.blockId());
                 RecipeStep step = new RecipeStep(recipeId, result.copy(), List.copyOf(inputs),
