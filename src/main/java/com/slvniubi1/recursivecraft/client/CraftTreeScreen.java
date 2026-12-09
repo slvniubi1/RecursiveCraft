@@ -1441,6 +1441,7 @@ public final class CraftTreeScreen extends RcScreen {
                         dashboardBaseStock.getOrDefault(base.stack().getItem(), 0L));
                 long demand = base.amount() > Long.MAX_VALUE - available
                         ? Long.MAX_VALUE : base.amount() + available;
+                String label = base.stack().getHoverName().getString();
                 boolean rowHovered = dashboardRowHovered(mouseX, mouseY, x, right,
                         y - 3, y + 25, viewTop, viewBottom);
                 graphics.fill(x, y - 3, right, y + 25,
@@ -1458,7 +1459,6 @@ public final class CraftTreeScreen extends RcScreen {
                                 + "\n点击定位左侧对应材料";
                     }
                 }
-                String label = base.stack().getHoverName().getString();
                 graphics.drawString(font, font.plainSubstrByWidth(label, right - x - 26),
                         x + 24, y - 1, 0xFFFFD0C9, false);
                 String detail = "需 " + demand + "  库 " + available + "  缺 " + base.amount();
