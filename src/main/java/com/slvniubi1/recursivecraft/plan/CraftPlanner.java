@@ -57,7 +57,8 @@ public final class CraftPlanner {
                        ItemStack stack, long total, long stock,
                        String station, long crafts,
                        String recipeId, List<RecipeOption> recipeOptions,
-                       int perCraft, List<ItemStack> ingredients) {
+                       int perCraft, List<ItemStack> ingredients,
+                       RecipeStep.MachineTarget machineTarget) {
 
         /** 这条节点是否支持「换配方」：至少两条可选配方 */
         public boolean switchable() {
@@ -904,7 +905,8 @@ public final class CraftPlanner {
                 recipeId == null ? "" : recipeId,
                 recipeOptions == null ? List.of() : recipeOptions,
                 perCraft,
-                ingredients == null ? List.of() : ingredients));
+                ingredients == null ? List.of() : ingredients,
+                usedStep.get(stack.getItem()) == null ? null : usedStep.get(stack.getItem()).machineTarget()));
     }
 
     /**
