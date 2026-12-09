@@ -1,0 +1,110 @@
+package com.slvniubi1.recursivecraft.client;
+
+import com.slvniubi1.recursivecraft.network.MachineWorkstationActionPayload;
+import com.slvniubi1.recursivecraft.network.MachineWorkstationListPayload;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.components.Button;
+import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.network.chat.Component;
+import net.neoforged.neoforge.network.PacketDistributor;
+
+import java.util.List;
+
+/** 模组机器管理界面；与 RS 网络绑定界面完全分离。 */
+public final class MachineWorkstationScreen extends RcScreen {
+    private static MachineWorkstationScreen active;
+    private final Screen parent;
+    private List<MachineWorkstationListPayload.Entry> entries = List.of();
+    private String selected = "";
+    private int left, top, scroll;
+
+    private MachineWorkstationScreen(Screen parent) {
+        super(Component.literal("Recursive Craft · 模组机器"));
+        this.parent = parent;
+    }
+
+    public static void open(Screen parent) {
+        active = new MachineWorkstationScreen(parent);
+        Minecraft.getInstance().setScreen(active);
+        PacketDistributor.sendToServer(new MachineWorkstationActionPayload("list", ""));
+    }
+
+    public static void update(MachineWorkstationListPayload payload) {
+        if (active == null || Minecraft.getInstance().screen != active) return;
+        active.entries = payload.entries();
+        active.selected = payload.selected();
+        active.rebuild();
+    }
+
+    @Override
+    protected void init() {
+        left = (width - 360) / 2;
+        top = (height - 300) / 2;
+        rebuild();
+    }
+
+    private void rebuild() {
+        clearWidgets();
+        int visible = Math.min(8, Math.max(0, entries.size() - scroll));
+        for (int i = 0; i < visible; i++) {
+            var entry = entries.get(scroll + i);
+            int y = top + 55 + i * 25;
+            addRenderableWidget(Button.builder(Component.literal("选中"), b ->
+                    PacketDistributor.sendToServer(new MachineWorkstationActionPayload("use", entry.name())))
+                    .bounds(left + 242, y, 52, 20).build());
+            addRenderableWidget(Button.builder(Component.literal("移除"), b ->
+                    PacketDistributor.sendToServer(new MachineWorkstationActionPayload("remove", entry.name())))
+                    .bounds(left + 298, y, 52, 20).build());
+        }
+        addRenderableWidget(Button.builder(Component.literal("刷新"), b ->
+                PacketDistributor.sendToServer(new MachineWorkstationActionPayload("list", "")))
+                .bounds(left + 8, top + 268, 70, 20).build());
+        addRenderableWidget(Button.builder(Component.literal("关闭"), b -> onClose())
+                .bounds(left + 282, top + 268, 70, 20).build());
+    }
+
+    @Override
+    public void render(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
+        renderBackground(g, mouseX, mouseY, partialTick);
+        g.fill(left - 1, top - 1, left + 361, top + 301, 0xFF080808);
+        g.fill(left, top, left + 360, top + 300, 0xF01B1B1B);
+        g.drawCenteredString(font, "模组机器管理", width / 2, top + 10, 0xFFFFFF);
+        g.drawString(font, "已绑定 " + entries.size() + " / 32    Shift + 右键机器可绑定",
+                left + 10, top + 31, 0xA0A0A0, false);
+        g.drawString(font, "机器", left + 12, top + 47, 0x80DDB0, false);
+        g.drawString(font, "GUI 远程适配将在后续阶段接入", left + 12, top + 265, 0x909090, false);
+        for (int i = 0; i < Math.min(8, Math.max(0, entries.size() - scroll)); i++) {
+            var entry = entries.get(scroll + i);
+            int y = top + 55 + i * 25;
+            boolean current = entry.name().equalsIgnoreCase(selected);
+            g.fill(left + 8, y, left + 236, y + 21, current ? 0xFF244638 : 0xFF252525);
+            g.drawString(font, (current ? "▶ " : "") + entry.name(),
+                    left + 14, y + 2, current ? 0x77FFAA : 0xFFFFFF, false);
+            g.drawString(font, entry.blockId(), left + 14, y + 12, 0x909090, false);
+        }
+        g.drawString(font, "滚动 " + (entries.isEmpty() ? 0 : scroll + 1) + "-"
+                        + Math.min(entries.size(), scroll + 8) + " / " + entries.size(),
+                left + 100, top + 274, 0xA0A0A0, false);
+        super.render(g, mouseX, mouseY, partialTick);
+    }
+
+    @Override
+    public boolean mouseScrolled(double mouseX, double mouseY, double deltaX, double deltaY) {
+        int max = Math.max(0, entries.size() - 8);
+        int next = Math.max(0, Math.min(max, scroll + (deltaY < 0 ? 1 : -1)));
+        if (next != scroll) {
+            scroll = next;
+            rebuild();
+        }
+        return true;
+    }
+
+    @Override
+    public void onClose() {
+        active = null;
+        if (minecraft != null) minecraft.setScreen(parent);
+    }
+
+    @Override public boolean isPauseScreen() { return false; }
+}
