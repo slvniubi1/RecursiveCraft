@@ -125,9 +125,11 @@ public final class TreeNetworking {
 
             List<String> details = snapshot.details();
             int detailBudget = Math.max(0, 32 - lines.size());
-            int detailCount = Math.min(details.size(), detailBudget);
+            boolean detailsOmitted = details.size() > detailBudget;
+            int detailCount = detailsOmitted && detailBudget > 0
+                    ? detailBudget - 1 : Math.min(details.size(), detailBudget);
             lines.addAll(details.subList(0, detailCount));
-            if (detailCount < details.size() && lines.size() < 32) {
+            if (detailsOmitted && detailBudget > 0) {
                 lines.add("其余详情已省略（共 " + details.size() + " 条）");
             }
             PacketDistributor.sendToPlayer(player, new MachineStatusPayload(name, "读取成功 · 只读快照",
