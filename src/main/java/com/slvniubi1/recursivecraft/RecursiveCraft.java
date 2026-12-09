@@ -52,6 +52,36 @@ public final class RecursiveCraft {
         }
     }
 
+    /** 验证机器配方快照的防御性复制、空值清理和数量上限。 */
+    private static void machineRecipeSnapshotSelfTest() {
+        var input = new ItemStack(net.minecraft.world.item.Items.IRON_INGOT, 3);
+        var output = new ItemStack(net.minecraft.world.item.Items.GOLD_INGOT, 2);
+        var ingredient = new com.slvniubi1.recursivecraft.integration.machine.MachineRecipeAdapterRegistry
+                .Ingredient(java.util.List.of(input), Integer.MAX_VALUE);
+        var recipe = new com.slvniubi1.recursivecraft.integration.machine.MachineRecipeAdapterRegistry
+                .Recipe(ResourceLocation.parse("recursivecraft:selftest_machine"), java.util.List.of(ingredient),
+                        java.util.List.of(output), 40);
+        var snapshot = new com.slvniubi1.recursivecraft.integration.machine.MachineRecipeAdapterRegistry
+                .MachineSnapshot(java.util.Arrays.asList(input, null), java.util.Arrays.asList(output, null),
+                        10, 40, true, java.util.Arrays.asList(recipe, null),
+                        java.util.Arrays.asList("机器详情", null));
+
+        input.setCount(1);
+        output.setCount(1);
+        snapshot.inputs().get(0).setCount(1);
+        snapshot.outputs().get(0).setCount(1);
+        recipe.results().get(0).setCount(1);
+        boolean ok = snapshot.inputs().size() == 1
+                && snapshot.inputs().get(0).getCount() == 3
+                && snapshot.outputs().size() == 1
+                && snapshot.outputs().get(0).getCount() == 2
+                && snapshot.availableRecipes().size() == 1
+                && snapshot.availableRecipes().get(0).results().get(0).getCount() == 2
+                && snapshot.availableRecipes().get(0).ingredients().get(0).count() == 64
+                && snapshot.details().equals(java.util.List.of("机器详情"));
+        System.out.println("[RCC] machine recipe snapshot selftest: " + (ok ? "OK" : "MISMATCH"));
+    }
+
     private static void machineStatusPayloadSelfTest(net.minecraft.server.MinecraftServer server) {
         var lines = java.util.stream.IntStream.range(0, 32)
                 .mapToObj(i -> "状态详情 " + i).toList();
@@ -202,6 +232,7 @@ public final class RecursiveCraft {
         System.out.println("[RCC] planner arithmetic selftest: " + (arithmeticOk ? "OK" : "MISMATCH"));
         boolean cycleOk = CraftPlanner.cycleDetectionSelfTest();
         System.out.println("[RCC] planner cycle selftest: " + (cycleOk ? "OK" : "MISMATCH"));
+        machineRecipeSnapshotSelfTest();
         String[] samples = {
                 "minecraft:crafting_table",
                 "minecraft:diamond_pickaxe",
