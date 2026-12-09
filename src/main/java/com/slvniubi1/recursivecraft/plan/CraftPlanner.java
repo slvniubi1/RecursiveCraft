@@ -16,6 +16,8 @@ import net.minecraft.world.item.crafting.RecipeType;
 import net.minecraft.world.item.crafting.SmithingTransformRecipe;
 import net.minecraft.world.item.crafting.StonecutterRecipe;
 import net.minecraft.world.level.Level;
+import net.minecraft.server.level.ServerLevel;
+import com.slvniubi1.recursivecraft.integration.machine.MachineRecipeAdapterRegistry;
 
 import java.lang.reflect.Field;
 import java.util.ArrayList;
@@ -189,6 +191,7 @@ public final class CraftPlanner {
         }
         plan.stockKinds = stock.size();
         indexRecipes();
+        indexSelectedMachineRecipes();
     }
 
     /** 仅计算背包内容，供命令与外部库存合并 */
@@ -396,6 +399,59 @@ public final class CraftPlanner {
             RecipeStep step = toStep(holder);
             if (step == null) continue;
             byOutput.computeIfAbsent(step.result().getItem(), k -> new ArrayList<>()).add(step);
+        }
+    }
+
+    /**
+     * 将当前选中的绑定机器配方纳入递归候选。
+     *
+     * <p>仅读取已加载且仍与绑定方块匹配的机器；不会加载区块，也不会操作机器。
+     * 暂时只索引选中的一台机器，避免把不同机器的输入库存错误地视为共享库存。</p>
+     */
+    private void indexSelectedMachineRecipes() {
+        if (player == null) return;
+        BoundMachineStore.Machine machine = BoundMachineStore.selected(player);
+        if (machine == null || !(level instanceof ServerLevel serverLevel)
+                || !serverLevel.dimension().location().equals(machine.dimension())
+                || !serverLevel.hasChunkAt(machine.pos())) return;
+
+        var actualId = net.minecraft.core.registries.BuiltInRegistries.BLOCK
+                .getKey(serverLevel.getBlockState(machine.pos()).getBlock());
+        if (!machine.blockId().equals(actualId)) return;
+        var blockEntity = serverLevel.getBlockEntity(machine.pos());
+        if (blockEntity == null) return;
+
+        MachineRecipeAdapterRegistry.MachineSnapshot snapshot;
+        try {
+            snapshot = MachineRecipeAdapterRegistry.inspect(player, serverLevel, machine.pos(),
+                    machine.blockId(), blockEntity);
+        } catch (Throwable error) {
+            System.err.println("[RCC] machine recipe adapter failed during planning for "
+                    + machine.blockId() + ": " + error);
+            return;
+        }
+        if (snapshot == null) return;
+
+        for (MachineRecipeAdapterRegistry.Recipe recipe : snapshot.availableRecipes()) {
+            if (recipe == null || recipe.results().isEmpty()) continue;
+            for (ItemStack result : recipe.results()) {
+                if (result == null || result.isEmpty()) continue;
+                List<Ingredient> inputs = new ArrayList<>();
+                for (MachineRecipeAdapterRegistry.Ingredient input : recipe.ingredients()) {
+                    if (input == null || input.alternatives().isEmpty()) continue;
+                    ItemStack[] alternatives = input.alternatives().stream()
+                            .filter(stack -> stack != null && !stack.isEmpty())
+                            .map(ItemStack::copy).toArray(ItemStack[]::new);
+                    if (alternatives.length == 0) continue;
+                    Ingredient ingredient = Ingredient.of(alternatives);
+                    for (int n = 0; n < input.count(); n++) inputs.add(ingredient);
+                }
+                if (inputs.isEmpty()) continue;
+                String recipeId = "machine:" + machine.name() + ":" + recipe.id();
+                RecipeStep step = new RecipeStep(recipeId, result.copy(), List.copyOf(inputs),
+                        "机器 · " + machine.name());
+                byOutput.computeIfAbsent(result.getItem(), key -> new ArrayList<>()).add(step);
+            }
         }
     }
 
