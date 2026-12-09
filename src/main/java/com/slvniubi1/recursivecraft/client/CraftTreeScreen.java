@@ -1929,7 +1929,7 @@ public final class CraftTreeScreen extends RcScreen {
         }
 
         // Shift + 方向键控制右侧概览；普通方向键仍控制左侧配方树。
-        if ((modifiers & GLFW.GLFW_MOD_SHIFT) != 0) {
+        if (panelW >= 560 && (modifiers & GLFW.GLFW_MOD_SHIFT) != 0) {
             int dashboardMax = maxDashboardScroll();
             switch (keyCode) {
                 case GLFW.GLFW_KEY_UP -> {
