@@ -803,101 +803,112 @@ public final class CraftPlanner {
     // 渲染
     // ------------------------------------------------------------------
 
-    private void render(Item item, int depth, Set<Item> path, Set<Item> rendered) {
-        // 达到展示上限后立即停止遍历，避免只截断输出却仍递归处理整棵大配方树。
-        if (plan.lines.size() >= MAX_LINES) {
-            plan.truncated = true;
-            return;
-        }
-        long total = demand.getOrDefault(item, 0L);
-        long stock = countStock(item);
-        if (cyclicItems.contains(item)) {
-            addLine(depth, Kind.CYCLE, name(item).append(
-                            Component.literal(" × " + total).withStyle(ChatFormatting.WHITE))
-                            .append(Component.literal("  ← 循环配方，停止展开")
-                                    .withStyle(ChatFormatting.RED)),
-                    new ItemStack(item), total, stock, "", 0, "", List.of());
-            return;
-        }
-        long made = produced.getOrDefault(item, 0L);
+    private record RenderTask(Item item, int depth, boolean exit) {}
 
-        if (path.contains(item)) {
-            // 真正的循环依赖：这条链又绕回了自己的祖先
-            addLine(depth, Kind.CYCLE, name(item).append(
-                            Component.literal(" × " + total).withStyle(ChatFormatting.WHITE))
-                            .append(Component.literal("  ← 循环依赖，停止展开")
-                                    .withStyle(ChatFormatting.RED)),
-                    new ItemStack(item), total, stock, "", 0, "", List.of());
-            return;
-        }
-        boolean firstSight = rendered.add(item);
-        if (!firstSight && depth > 0) {
-            // 同一种材料在别的分支（或清单里的前一个目标）已经展开过。
-            // 全局需求表下它的数量是合并总量，这里只留一行引用，
-            // 否则父节点看起来像少了一个原料。
-            if (usedStep.get(item) != null) {
-                addLine(depth, Kind.REPEAT, name(item).append(
-                                Component.literal(" × " + total).withStyle(ChatFormatting.GRAY))
-                                .append(Component.literal("  ↑ 已合并计算")
-                                        .withStyle(ChatFormatting.DARK_GRAY)),
-                        new ItemStack(item), total, stock, "", 0, "", List.of());
+    /**
+     * 使用显式栈按深度优先顺序渲染，避免超深配方链耗尽 Java 调用栈。
+     * exit 任务负责回退当前路径；子节点逆序入栈以保持原有显示顺序。
+     */
+    private void render(Item root, int depth, Set<Item> path, Set<Item> rendered) {
+        ArrayDeque<RenderTask> pending = new ArrayDeque<>();
+        pending.push(new RenderTask(root, depth, false));
+
+        while (!pending.isEmpty()) {
+            if (plan.lines.size() >= MAX_LINES) {
+                plan.truncated = true;
+                break;
             }
-            return;
-        }
-        RecipeStep step = usedStep.get(item);
-        if (step == null) {
-            // 基础材料或库存足够。根节点即使没有配方也用 ROOT：清单靠它识别
-            // 「这一行是某个目标」，才能显示删除按钮、缺口过滤时也不隐藏它
-            if (stock >= total && total > 0) {
-                addLine(depth, depth == 0 ? Kind.ROOT : Kind.STOCK, name(item).append(
-                        Component.literal(" × " + total + "  ✓ 库存足够").withStyle(ChatFormatting.GREEN)),
-                        new ItemStack(item), total, stock, "", 0, "", List.of());
-            } else {
-                long gap = total - stock;
-                addLine(depth, depth == 0 ? Kind.ROOT : Kind.BASE, name(item).append(
-                        Component.literal(" × " + gap).withStyle(ChatFormatting.YELLOW))
-                        .append(Component.literal("  ← 基础材料").withStyle(ChatFormatting.DARK_GRAY)),
-                        new ItemStack(item), gap, stock, "", 0, "", List.of());
+
+            RenderTask task = pending.pop();
+            Item item = task.item();
+            int currentDepth = task.depth();
+            if (task.exit()) {
+                path.remove(item);
+                continue;
             }
-            return;
-        }
 
-        int per = step.perCraft();
-        long crafts = made / per;
-        List<RecipeOption> options = optionsFor(item, step);
-        MutableComponent head = name(item).append(
-                Component.literal(" × " + total).withStyle(ChatFormatting.WHITE));
-        head.append(Component.literal("  ← " + step.station() + " " + crafts + " 次")
-                .withStyle(ChatFormatting.DARK_AQUA));
-        if (options.size() > 1) {
-            int index = indexOf(options, step.id());
-            head.append(Component.literal(" · 配方 " + (index + 1) + "/" + options.size())
-                    .withStyle(ChatFormatting.DARK_GRAY));
-        }
-        if (stock > 0) {
-            head.append(Component.literal("（库存抵 " + Math.min(stock, total) + "）").withStyle(ChatFormatting.DARK_GRAY));
-        }
-        // 根节点单独用 ROOT，客户端据此画成金色目标；其余合成节点用 CRAFT
-        addLine(depth, depth == 0 ? Kind.ROOT : Kind.CRAFT,
-                head, new ItemStack(item), total, stock, step.station(), crafts,
-                step.id(), options, step.perCraft(), ingredientsOf(item));
+            long total = demand.getOrDefault(item, 0L);
+            long stock = countStock(item);
+            if (cyclicItems.contains(item)) {
+                addLine(currentDepth, Kind.CYCLE, name(item).append(
+                                Component.literal(" × " + total).withStyle(ChatFormatting.WHITE))
+                                .append(Component.literal("  ← 循环配方，停止展开")
+                                        .withStyle(ChatFormatting.RED)),
+                        new ItemStack(item), total, stock, "", 0, "", List.of());
+                continue;
+            }
 
-        // 只有合成节点会有子节点，循环也只可能出现在这条链上
-        path.add(item);
-        try {
-            // 同一条配方里可能有多个相同原料槽（例如下界合金锭要 4 个残骸），
-            // 只渲染一次，否则下面会有三行「已在上方展开」的噪音
-            Set<Item> seenInputs = new HashSet<>();
-            for (Item input : expandInputs.getOrDefault(item, List.of())) {
-                if (plan.lines.size() >= MAX_LINES) {
-                    plan.truncated = true;
-                    break;
+            if (path.contains(item)) {
+                addLine(currentDepth, Kind.CYCLE, name(item).append(
+                                Component.literal(" × " + total).withStyle(ChatFormatting.WHITE))
+                                .append(Component.literal("  ← 循环依赖，停止展开")
+                                        .withStyle(ChatFormatting.RED)),
+                        new ItemStack(item), total, stock, "", 0, "", List.of());
+                continue;
+            }
+
+            boolean firstSight = rendered.add(item);
+            if (!firstSight && currentDepth > 0) {
+                if (usedStep.get(item) != null) {
+                    addLine(currentDepth, Kind.REPEAT, name(item).append(
+                                    Component.literal(" × " + total).withStyle(ChatFormatting.GRAY))
+                                    .append(Component.literal("  ↑ 已合并计算")
+                                            .withStyle(ChatFormatting.DARK_GRAY)),
+                            new ItemStack(item), total, stock, "", 0, "", List.of());
                 }
-                if (!seenInputs.add(input)) continue;
-                render(input, depth + 1, path, rendered);
+                continue;
             }
-        } finally {
-            path.remove(item);
+
+            long made = produced.getOrDefault(item, 0L);
+            RecipeStep step = usedStep.get(item);
+            if (step == null) {
+                if (stock >= total && total > 0) {
+                    addLine(currentDepth, currentDepth == 0 ? Kind.ROOT : Kind.STOCK,
+                            name(item).append(Component.literal(" × " + total + "  ✓ 库存足够")
+                                    .withStyle(ChatFormatting.GREEN)),
+                            new ItemStack(item), total, stock, "", 0, "", List.of());
+                } else {
+                    long gap = total - stock;
+                    addLine(currentDepth, currentDepth == 0 ? Kind.ROOT : Kind.BASE,
+                            name(item).append(Component.literal(" × " + gap)
+                                    .withStyle(ChatFormatting.YELLOW))
+                                    .append(Component.literal("  ← 基础材料")
+                                            .withStyle(ChatFormatting.DARK_GRAY)),
+                            new ItemStack(item), gap, stock, "", 0, "", List.of());
+                }
+                continue;
+            }
+
+            long crafts = made / step.perCraft();
+            List<RecipeOption> options = optionsFor(item, step);
+            MutableComponent head = name(item).append(
+                    Component.literal(" × " + total).withStyle(ChatFormatting.WHITE));
+            head.append(Component.literal("  ← " + step.station() + " " + crafts + " 次")
+                    .withStyle(ChatFormatting.DARK_AQUA));
+            if (options.size() > 1) {
+                int index = indexOf(options, step.id());
+                head.append(Component.literal(" · 配方 " + (index + 1) + "/" + options.size())
+                        .withStyle(ChatFormatting.DARK_GRAY));
+            }
+            if (stock > 0) {
+                head.append(Component.literal("（库存抵 " + Math.min(stock, total) + "）")
+                        .withStyle(ChatFormatting.DARK_GRAY));
+            }
+            addLine(currentDepth, currentDepth == 0 ? Kind.ROOT : Kind.CRAFT,
+                    head, new ItemStack(item), total, stock, step.station(), crafts,
+                    step.id(), options, step.perCraft(), ingredientsOf(item));
+
+            path.add(item);
+            pending.push(new RenderTask(item, currentDepth, true));
+
+            // 同一配方里的重复输入槽只渲染一次；逆序压栈以保持旧版 DFS 顺序。
+            Set<Item> seenInputs = new HashSet<>();
+            List<Item> inputs = expandInputs.getOrDefault(item, List.of());
+            for (int i = inputs.size() - 1; i >= 0; i--) {
+                Item input = inputs.get(i);
+                if (!seenInputs.add(input)) continue;
+                pending.push(new RenderTask(input, currentDepth + 1, false));
+            }
         }
     }
 
