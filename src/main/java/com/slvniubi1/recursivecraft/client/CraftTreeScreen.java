@@ -1236,7 +1236,7 @@ public final class CraftTreeScreen extends RcScreen {
         y += 20;
         drawDashboardMetric(graphics, x, right, y, "缺少材料", data.bases().size() + " 项", data.bases().isEmpty() ? 0xFF70D99A : 0xFFFF9188);
         y += 34;
-        drawDashboardMetric(graphics, x, right, y, "待加工步骤", data.stations().stream().mapToInt(CraftTreePayload.StationEntry::crafts).sum() + " 次", 0xFF8DDCC0);
+        drawDashboardMetric(graphics, x, right, y, "待加工步骤", data.stations().stream().mapToLong(CraftTreePayload.StationEntry::crafts).sum() + " 次", 0xFF8DDCC0);
         y += 34;
         drawDashboardMetric(graphics, x, right, y, "库存来源", data.stockLabel(), 0xFFB9DCCB);
         y += 34;
