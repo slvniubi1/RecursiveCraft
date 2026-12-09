@@ -17,6 +17,7 @@ public final class MachineStatusScreen extends RcScreen {
     private final String machineName;
     private String heading = "正在读取机器状态…";
     private List<String> lines = List.of();
+    private int scrollOffset;
 
     private MachineStatusScreen(Screen parent, String machineName) {
         super(Component.literal("Recursive Craft · 机器状态"));
@@ -36,6 +37,7 @@ public final class MachineStatusScreen extends RcScreen {
                 || !active.machineName.equals(payload.machineName())) return;
         active.heading = payload.heading();
         active.lines = payload.lines();
+        active.scrollOffset = 0;
     }
 
     @Override
@@ -55,13 +57,29 @@ public final class MachineStatusScreen extends RcScreen {
         g.fill(left, top, left + 360, top + 240, 0xF01B1B1B);
         g.drawCenteredString(font, "机器状态 · " + machineName, width / 2, top + 12, 0xFFFFFF);
         g.drawString(font, heading, left + 12, top + 38, 0x80DDB0, false);
+        int visibleLines = 9;
+        int maxOffset = Math.max(0, lines.size() - visibleLines);
+        scrollOffset = Math.max(0, Math.min(scrollOffset, maxOffset));
         int y = top + 58;
-        for (String line : lines) {
-            if (y > top + 194) break;
-            g.drawString(font, line, left + 12, y, 0xE0E0E0, false);
+        for (int i = scrollOffset; i < Math.min(lines.size(), scrollOffset + visibleLines); i++) {
+            g.drawString(font, lines.get(i), left + 12, y, 0xE0E0E0, false);
             y += 14;
         }
+        if (lines.size() > visibleLines) {
+            g.drawString(font, "滚动查看 " + (scrollOffset + 1) + "-" +
+                    Math.min(lines.size(), scrollOffset + visibleLines) + " / " + lines.size(),
+                    left + 12, top + 196, 0xA0A0A0, false);
+        }
         super.render(g, mouseX, mouseY, partialTick);
+    }
+
+    @Override
+    public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
+        int visibleLines = 9;
+        int maxOffset = Math.max(0, lines.size() - visibleLines);
+        scrollOffset = Math.max(0, Math.min(maxOffset,
+                scrollOffset - (int) Math.signum(scrollY) * 3));
+        return true;
     }
 
     @Override public void onClose() {
