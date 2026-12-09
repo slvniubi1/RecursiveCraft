@@ -20,6 +20,7 @@ import net.minecraft.server.level.ServerLevel;
 import com.slvniubi1.recursivecraft.integration.machine.MachineRecipeAdapterRegistry;
 
 import java.lang.reflect.Field;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -89,7 +90,8 @@ public final class CraftPlanner {
         public boolean truncated;
     }
 
-    private static final int MAX_ROUNDS = 64;
+    /** 防止异常配方图导致单次规划无限扩张；正常树形规划通常远低于此上限。 */
+    private static final int MAX_EXPANSIONS = 100_000;
     /** 单个物品最多展示多少条候选配方；超过后不显示换配方徽标，避免包体与界面失控 */
     private static final int MAX_RECIPE_OPTIONS = 64;
     /**
@@ -304,67 +306,81 @@ public final class CraftPlanner {
         // 输入列表可能只包含 null / 空物品；不能把上一次规划结果当成本次结果返回。
         if (plan.roots.isEmpty()) return reset().plan;
 
-        boolean changed = true;
-        int rounds = 0;
-        while (changed && rounds++ < MAX_ROUNDS) {
-            changed = false;
-            for (Item item : new ArrayList<>(demand.keySet())) {
-                long total = demand.get(item);
-                long stock = countStock(item);
-                long already = produced.getOrDefault(item, 0L);
-                long gap = remainingGap(total, stock, already);
-                if (gap <= 0 || cyclicItems.contains(item)) continue;
-
-                // 配方选择只依赖候选、库存与手动指定，不依赖本轮需求量。
-                // 一个物品第一次展开后复用已选步骤和输入，避免每轮重复评分与拆解 Ingredient。
-                RecipeStep step = usedStep.get(item);
-                boolean firstExpansion = step == null;
-                if (firstExpansion) step = findStep(item);
-                if (step == null) continue;
-                plan.craftItems.add(item);
-
-                int per = step.perCraft();
-                long crafts = ceilDivPositive(gap, per);
-
-                List<Item> inputs;
-                if (firstExpansion) {
-                    inputs = new ArrayList<>();
-                    for (Item[] options : inputOptionsByStep.getOrDefault(step, List.of())) {
-                        if (options.length == 0) continue;
-                        inputs.add(chooseOption(options));
-                    }
-
-                    // 在首次增加需求之前检查依赖路径；后续增量沿用同一条已验证依赖边。
-                    boolean cycle = false;
-                    for (Item input : inputs) {
-                        if (input == item || hasDependencyPath(input, item, expandInputs)) {
-                            cycle = true;
-                            break;
-                        }
-                    }
-                    if (cycle) {
-                        cyclicItems.add(item);
-                        plan.error = "检测到循环配方，已停止相关分支展开";
-                        continue;
-                    }
-                    usedStep.put(item, step);
-                    expandInputs.put(item, inputs);
-                } else {
-                    inputs = expandInputs.getOrDefault(item, List.of());
-                }
-
-                produced.merge(item, saturatingMultiply(crafts, per), CraftPlanner::saturatingAdd);
-                for (Item input : inputs) {
-                    demand.merge(input, crafts, CraftPlanner::saturatingAdd);
-                    changed = true;
-                }
-            }
+        // 只把需求发生变化的物品加入队列。旧实现每轮复制并扫描整个 demand，
+        // 配方树越大、层数越深，越容易重复检查已经收敛的节点。
+        ArrayDeque<Item> pending = new ArrayDeque<>();
+        Set<Item> queued = new HashSet<>();
+        Set<Item> unavailable = new HashSet<>();
+        for (ItemStack root : plan.roots) {
+            Item item = root.getItem();
+            if (queued.add(item)) pending.addLast(item);
         }
 
-        // 只有第 MAX_ROUNDS 轮结束后仍有新需求，才说明触及展开上限；
-        // 若恰好在最后一轮收敛，不应误报为配方链过深。
-        if (changed && rounds > MAX_ROUNDS) {
-            plan.error = "配方链过深或存在循环，已停止展开";
+        int expansions = 0;
+        while (!pending.isEmpty()) {
+            if (expansions++ >= MAX_EXPANSIONS) {
+                plan.error = "配方依赖节点过多，已达到本次规划安全上限";
+                break;
+            }
+            Item item = pending.removeFirst();
+            queued.remove(item);
+
+            long total = demand.getOrDefault(item, 0L);
+            long available = countStock(item);
+            long already = produced.getOrDefault(item, 0L);
+            long gap = remainingGap(total, available, already);
+            if (gap <= 0 || cyclicItems.contains(item) || unavailable.contains(item)) continue;
+
+            // 配方选择只依赖候选、库存与手动指定，不依赖本轮需求量。
+            // 一个物品第一次展开后复用已选步骤和输入，避免重复评分与拆解 Ingredient。
+            RecipeStep step = usedStep.get(item);
+            boolean firstExpansion = step == null;
+            if (firstExpansion) step = findStep(item);
+            if (step == null) {
+                unavailable.add(item);
+                continue;
+            }
+            plan.craftItems.add(item);
+
+            int per = step.perCraft();
+            long crafts = ceilDivPositive(gap, per);
+
+            List<Item> inputs;
+            if (firstExpansion) {
+                inputs = new ArrayList<>();
+                for (Item[] options : inputOptionsByStep.getOrDefault(step, List.of())) {
+                    if (options.length == 0) continue;
+                    Item input = chooseOption(options);
+                    if (input != null) inputs.add(input);
+                }
+
+                // 在首次增加需求之前检查依赖路径，阻止新边闭合成环。
+                boolean cycle = false;
+                for (Item input : inputs) {
+                    if (input == item || hasDependencyPath(input, item, expandInputs)) {
+                        cycle = true;
+                        break;
+                    }
+                }
+                if (cycle) {
+                    cyclicItems.add(item);
+                    plan.error = "检测到循环配方，已停止相关分支展开";
+                    continue;
+                }
+                usedStep.put(item, step);
+                expandInputs.put(item, inputs);
+            } else {
+                inputs = expandInputs.getOrDefault(item, List.of());
+            }
+
+            produced.merge(item, saturatingMultiply(crafts, per), CraftPlanner::saturatingAdd);
+            for (Item input : inputs) {
+                long before = demand.getOrDefault(input, 0L);
+                long after = saturatingAdd(before, crafts);
+                if (after == before) continue;
+                demand.put(input, after);
+                if (queued.add(input)) pending.addLast(input);
+            }
         }
 
         // rendered 跨根共享：第二个目标里已经展开过的材料只留一行引用
