@@ -183,6 +183,12 @@ public final class CraftTreeScreen extends RcScreen {
         // 先按窗口收缩，再保证一个最小可用尺寸（180×110 小于任何正常 GUI 逻辑分辨率）
         panelW = Math.max(180, Math.min(MAX_WIDTH, width - 12));
         panelH = Math.max(110, Math.min(MAX_HEIGHT, height - 12));
+        // 窗口尺寸变化会重新初始化屏幕；避免旧布局下的拖动状态污染新布局。
+        dashboardScrollbarDragging = false;
+        dashboardScrollbarDragOffset = 0;
+        int dashboardViewHeight = Math.max(24, panelH - 70);
+        int maxDashboardScroll = Math.max(0, dashboardContentHeight() - dashboardViewHeight);
+        dashboardScroll = Mth.clamp(dashboardScroll, 0, maxDashboardScroll);
         left = (width - panelW) / 2;
         top = (height - panelH) / 2;
         contentRight = left + (panelW >= 560 ? panelW * 72 / 100 : panelW);
