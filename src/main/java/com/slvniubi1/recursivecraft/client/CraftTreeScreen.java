@@ -186,9 +186,7 @@ public final class CraftTreeScreen extends RcScreen {
         // 窗口尺寸变化会重新初始化屏幕；避免旧布局下的拖动状态污染新布局。
         dashboardScrollbarDragging = false;
         dashboardScrollbarDragOffset = 0;
-        int dashboardViewHeight = Math.max(24, panelH - 70);
-        int maxDashboardScroll = Math.max(0, dashboardContentHeight() - dashboardViewHeight);
-        dashboardScroll = Mth.clamp(dashboardScroll, 0, maxDashboardScroll);
+        dashboardScroll = Mth.clamp(dashboardScroll, 0, maxDashboardScroll());
         // init 可能由窗口缩放触发；首帧绘制前不能让旧布局的点击热区继续生效。
         dashboardMissingBounds.clear();
         dashboardMissingStacks.clear();
@@ -1301,9 +1299,7 @@ public final class CraftTreeScreen extends RcScreen {
         int right = left + panelW - 12;
         int viewTop = top + 12;
         int viewBottom = top + panelH - 58;
-        int viewHeight = Math.max(24, viewBottom - viewTop);
-        int contentHeight = dashboardContentHeight();
-        int maxDashboardScroll = Math.max(0, contentHeight - viewHeight);
+        int maxDashboardScroll = maxDashboardScroll();
         dashboardScroll = Mth.clamp(dashboardScroll, 0, maxDashboardScroll);
 
         graphics.enableScissor(x, viewTop, right, viewBottom);
@@ -1431,7 +1427,7 @@ public final class CraftTreeScreen extends RcScreen {
         graphics.drawString(font, data.aggregated()
                 ? "聚合库存仅用于规划" : "库存按当前 RS 网络统计",
                 x, footerY + 9, 0xFF9BB7A8, false);
-        graphics.drawString(font, "滚轮：概览 · P 工序 · B 样板",
+        graphics.drawString(font, "滚轮 / Shift+↑↓：概览 · P 工序 · B 样板",
                 x, footerY + 22, 0xFF83BFA5, false);
 
         int[] scrollbar = dashboardScrollbarGeometry();
@@ -1459,7 +1455,7 @@ public final class CraftTreeScreen extends RcScreen {
         int trackHeight = trackBottom - trackTop;
         int viewHeight = Math.max(24, trackHeight);
         int contentHeight = dashboardContentHeight();
-        int max = Math.max(0, contentHeight - viewHeight);
+        int max = maxDashboardScroll();
         if (max <= 0 || trackHeight <= 0) return null;
         int thumbHeight = Math.min(trackHeight,
                 Math.max(18, trackHeight * viewHeight / contentHeight));
@@ -1494,6 +1490,11 @@ public final class CraftTreeScreen extends RcScreen {
         if (clippedBottom <= clippedTop) return false;
         bounds.add(new int[]{x1, x2, clippedTop, clippedBottom});
         return true;
+    }
+
+    /** 右侧概览栏可滚动的最大偏移，供绘制、滚轮、键盘和滚动条共用。 */
+    private int maxDashboardScroll() {
+        return Math.max(0, dashboardContentHeight() - Math.max(24, panelH - 70));
     }
 
     /** 右侧概览栏完整内容高度，用于独立滚动范围计算。 */
@@ -1811,8 +1812,7 @@ public final class CraftTreeScreen extends RcScreen {
         if (panelW >= 560
                 && mouseX >= sideLeft && mouseX < left + panelW
                 && mouseY >= top + 12 && mouseY < top + panelH - 58) {
-            int viewHeight = Math.max(24, top + panelH - 58 - (top + 12));
-            int max = Math.max(0, dashboardContentHeight() - viewHeight);
+            int max = maxDashboardScroll();
             if (max <= 0) return false;
             dashboardScroll = Mth.clamp(
                     (int) Math.round(dashboardScroll - scrollY * ROW), 0, max);
@@ -1925,6 +1925,30 @@ public final class CraftTreeScreen extends RcScreen {
                 setStatus("先把鼠标指向一个合成行，再按 C 对比配方", 0xAAAAAA, 2500);
             }
             return true;
+        }
+
+        // Shift + 方向键控制右侧概览；普通方向键仍控制左侧配方树。
+        if (modifiers == GLFW.GLFW_MOD_SHIFT) {
+            int dashboardMax = maxDashboardScroll();
+            switch (keyCode) {
+                case GLFW.GLFW_KEY_UP -> {
+                    dashboardScroll = Mth.clamp(dashboardScroll - ROW * 2, 0, dashboardMax);
+                    return true;
+                }
+                case GLFW.GLFW_KEY_DOWN -> {
+                    dashboardScroll = Mth.clamp(dashboardScroll + ROW * 2, 0, dashboardMax);
+                    return true;
+                }
+                case GLFW.GLFW_KEY_HOME -> {
+                    dashboardScroll = 0;
+                    return true;
+                }
+                case GLFW.GLFW_KEY_END -> {
+                    dashboardScroll = dashboardMax;
+                    return true;
+                }
+                default -> { }
+            }
         }
 
         switch (keyCode) {
