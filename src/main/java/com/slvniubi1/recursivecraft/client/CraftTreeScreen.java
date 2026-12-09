@@ -164,6 +164,9 @@ public final class CraftTreeScreen extends RcScreen {
     /** 最近一次从概览栏定位到的树行，短暂强调以便快速找到。 */
     private int focusedTreeRow = -1;
     private long focusedTreeUntil;
+    /** 上次从概览定位的材料及其行号，用于重复点击时循环定位同种材料。 */
+    private ItemStack lastFocusedItem = ItemStack.EMPTY;
+    private int lastFocusedItemRow = -1;
 
     public CraftTreeScreen(CraftTreePayload data) {
         super(Component.literal(data.list() ? "合成清单" : "合成树"));
@@ -461,6 +464,8 @@ public final class CraftTreeScreen extends RcScreen {
     private void refreshVisible() {
         // 可见行索引会因搜索/筛选变化而重排，避免旧索引误高亮另一条材料。
         clearTreeFocus();
+        lastFocusedItem = ItemStack.EMPTY;
+        lastFocusedItemRow = -1;
         List<CraftTreePayload.Entry> entries = data.entries();
         String query = searchText == null ? "" : searchText.trim().toLowerCase(Locale.ROOT);
         boolean searching = !query.isEmpty();
@@ -1519,6 +1524,8 @@ public final class CraftTreeScreen extends RcScreen {
     /** 点击右侧工作站卡片后，定位左侧对应的机器合成步骤。 */
     private void focusStationInTree(String stationName) {
         clearTreeFocus();
+        lastFocusedItem = ItemStack.EMPTY;
+        lastFocusedItemRow = -1;
         if (stationName == null || stationName.isBlank()) return;
         for (int attempt = 0; attempt < 2; attempt++) {
             for (int i = 0; i < visible.size(); i++) {
@@ -1536,19 +1543,48 @@ public final class CraftTreeScreen extends RcScreen {
 
     /** 点击右侧材料卡片后，在左侧树中定位对应物品。 */
     private void focusItemInTree(ItemStack stack) {
-        clearTreeFocus();
-        if (stack == null || stack.isEmpty()) return;
-        for (int attempt = 0; attempt < 2; attempt++) {
-            for (int i = 0; i < visible.size(); i++) {
-                CraftTreePayload.Entry entry = visible.get(i);
-                if (ItemStack.isSameItem(entry.stack(), stack)) {
-                    focusTreeRow(i);
-                    setStatus("已定位：" + stack.getHoverName().getString(), 0xFF8DDBB5, 2200);
-                    return;
-                }
-            }
-            if (attempt == 0) revealAllTreeRows();
+        if (stack == null || stack.isEmpty()) {
+            clearTreeFocus();
+            return;
         }
+        boolean continuing = !lastFocusedItem.isEmpty()
+                && ItemStack.isSameItem(lastFocusedItem, stack);
+        int previousRow = continuing ? lastFocusedItemRow : -1;
+        clearTreeFocus();
+
+        for (int attempt = 0; attempt < 2; attempt++) {
+            List<Integer> matches = new ArrayList<>();
+            for (int i = 0; i < visible.size(); i++) {
+                if (ItemStack.isSameItem(visible.get(i).stack(), stack)) matches.add(i);
+            }
+            if (!matches.isEmpty()) {
+                int selected = matches.get(0);
+                if (continuing && previousRow >= 0) {
+                    for (int match : matches) {
+                        if (match > previousRow) {
+                            selected = match;
+                            break;
+                        }
+                    }
+                }
+                int ordinal = matches.indexOf(selected) + 1;
+                focusTreeRow(selected);
+                lastFocusedItem = stack.copy();
+                lastFocusedItemRow = selected;
+                String suffix = matches.size() > 1
+                        ? "（第 " + ordinal + "/" + matches.size() + " 处）" : "";
+                setStatus("已定位：" + stack.getHoverName().getString() + suffix,
+                        0xFF8DDBB5, 2600);
+                return;
+            }
+            if (attempt == 0) {
+                revealAllTreeRows();
+                continuing = false;
+                previousRow = -1;
+            }
+        }
+        lastFocusedItem = ItemStack.EMPTY;
+        lastFocusedItemRow = -1;
         setStatus("完整合成树中也没有这个材料", 0xFFFFC078, 3000);
     }
 
