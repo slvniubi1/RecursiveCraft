@@ -95,7 +95,8 @@ public final class IronsSpellbooksCauldronIntegration {
                 "io.redspace.ironsspellbooks.registries.RecipeRegistry");
         Object recipeManager = level.getRecipeManager();
         Class<?> recipeTypeClass = Class.forName("net.minecraft.world.item.crafting.RecipeType");
-        Method getAllRecipes = recipeManager.getClass().getMethod("getAllRecipesFor", recipeTypeClass);
+        Class<?> recipeManagerClass = Class.forName("net.minecraft.world.item.crafting.RecipeManager");
+        Method getAllRecipes = recipeManagerClass.getMethod("getAllRecipesFor", recipeTypeClass);
 
         appendRecipeCategory(registryClass, recipeManager, getAllRecipes,
                 "ALCHEMIST_CAULDRON_FILL_TYPE", "装液配方", "fill", details);
