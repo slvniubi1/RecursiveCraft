@@ -807,6 +807,37 @@ public final class CraftPlanner {
     // 渲染
     // ------------------------------------------------------------------
 
+    /**
+     * 小配方通常只有 1–4 个输入槽位；用短线性检查避免为每个渲染节点分配 HashSet。
+     * 只保留最后一次出现的位置，和原先逆序入栈 + LIFO 出栈的显示顺序一致。
+     */
+    private static boolean isLastInputOccurrence(List<Item> inputs, int index) {
+        Item item = inputs.get(index);
+        for (int i = index + 1; i < inputs.size(); i++) {
+            if (inputs.get(i) == item) return false;
+        }
+        return true;
+    }
+
+    /** 无头 CI：验证重复输入去重后仍按原有 DFS 顺序输出。 */
+    public static boolean renderInputDedupSelfTest() {
+        List<Item> inputs = List.of(
+                net.minecraft.world.item.Items.STICK,
+                net.minecraft.world.item.Items.PAPER,
+                net.minecraft.world.item.Items.STICK,
+                net.minecraft.world.item.Items.BOOK,
+                net.minecraft.world.item.Items.PAPER);
+        List<Item> poppedOrder = new ArrayList<>();
+        for (int i = inputs.size() - 1; i >= 0; i--) {
+            if (isLastInputOccurrence(inputs, i)) poppedOrder.add(inputs.get(i));
+        }
+        java.util.Collections.reverse(poppedOrder);
+        return poppedOrder.equals(List.of(
+                net.minecraft.world.item.Items.STICK,
+                net.minecraft.world.item.Items.BOOK,
+                net.minecraft.world.item.Items.PAPER));
+    }
+
     private record RenderTask(Item item, int depth, boolean exit) {}
 
     /**
@@ -905,13 +936,23 @@ public final class CraftPlanner {
             path.add(item);
             pending.push(new RenderTask(item, currentDepth, true));
 
-            // 同一配方里的重复输入槽只渲染一次；逆序压栈以保持旧版 DFS 顺序。
-            Set<Item> seenInputs = new HashSet<>();
+            // 同一配方里的重复输入槽只渲染一次；常见小配方走无分配快路径。
             List<Item> inputs = expandInputs.getOrDefault(item, List.of());
-            for (int i = inputs.size() - 1; i >= 0; i--) {
-                Item input = inputs.get(i);
-                if (!seenInputs.add(input)) continue;
-                pending.push(new RenderTask(input, currentDepth + 1, false));
+            if (inputs.size() <= 8) {
+                for (int i = inputs.size() - 1; i >= 0; i--) {
+                    if (isLastInputOccurrence(inputs, i)) {
+                        pending.push(new RenderTask(inputs.get(i), currentDepth + 1, false));
+                    }
+                }
+            } else {
+                // 超过 8 个输入槽时退回线性期望复杂度，避免二次扫描大型配方。
+                Set<Item> seenInputs = new HashSet<>();
+                for (int i = inputs.size() - 1; i >= 0; i--) {
+                    Item input = inputs.get(i);
+                    if (seenInputs.add(input)) {
+                        pending.push(new RenderTask(input, currentDepth + 1, false));
+                    }
+                }
             }
         }
     }
