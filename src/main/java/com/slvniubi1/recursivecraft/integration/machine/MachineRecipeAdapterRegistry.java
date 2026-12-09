@@ -21,8 +21,10 @@ public final class MachineRecipeAdapterRegistry {
     public record Ingredient(List<ItemStack> alternatives, int count) {
         public Ingredient {
             alternatives = alternatives == null ? List.of()
-                    : alternatives.stream().map(ItemStack::copy).toList();
-            count = Math.max(1, count);
+                    : alternatives.stream().filter(stack -> stack != null && !stack.isEmpty())
+                            .map(ItemStack::copy).toList();
+            // 防止错误适配器提供异常大的数量，导致规划阶段展开出海量 Ingredient。
+            count = Math.max(1, Math.min(256, count));
         }
         @Override
         public List<ItemStack> alternatives() {
@@ -33,8 +35,12 @@ public final class MachineRecipeAdapterRegistry {
     public record Recipe(ResourceLocation id, List<Ingredient> ingredients,
                          List<ItemStack> results, int durationTicks) {
         public Recipe {
-            ingredients = ingredients == null ? List.of() : List.copyOf(ingredients);
-            results = results == null ? List.of() : results.stream().map(ItemStack::copy).toList();
+            if (id == null) throw new IllegalArgumentException("recipe id");
+            ingredients = ingredients == null ? List.of()
+                    : ingredients.stream().filter(ingredient -> ingredient != null).limit(64).toList();
+            results = results == null ? List.of()
+                    : results.stream().filter(stack -> stack != null && !stack.isEmpty())
+                            .limit(16).map(ItemStack::copy).toList();
             durationTicks = Math.max(0, durationTicks);
         }
         @Override
@@ -53,8 +59,10 @@ public final class MachineRecipeAdapterRegistry {
         public MachineSnapshot {
             inputs = copy(inputs);
             outputs = copy(outputs);
-            availableRecipes = availableRecipes == null ? List.of() : List.copyOf(availableRecipes);
-            details = details == null ? List.of() : List.copyOf(details);
+            availableRecipes = availableRecipes == null ? List.of()
+                    : availableRecipes.stream().filter(recipe -> recipe != null).limit(256).toList();
+            details = details == null ? List.of()
+                    : details.stream().filter(line -> line != null).limit(256).toList();
             progress = Math.max(0, progress);
             totalProgress = Math.max(0, totalProgress);
         }
@@ -67,7 +75,9 @@ public final class MachineRecipeAdapterRegistry {
             return copy(outputs);
         }
         private static List<ItemStack> copy(List<ItemStack> stacks) {
-            return stacks == null ? List.of() : stacks.stream().map(ItemStack::copy).toList();
+            return stacks == null ? List.of()
+                    : stacks.stream().filter(stack -> stack != null && !stack.isEmpty())
+                            .limit(64).map(ItemStack::copy).toList();
         }
     }
 
