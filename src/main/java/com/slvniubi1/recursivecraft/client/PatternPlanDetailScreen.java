@@ -16,7 +16,7 @@ import java.util.List;
 /**
  * 单份样板方案的详情（0.16）：逐条显示「产出 / 输入」，可复制单条或整份 JSON。
  */
-public final class PatternPlanDetailScreen extends Screen {
+public final class PatternPlanDetailScreen extends RcScreen {
 
     private static final int MAX_WIDTH = 460;
     private static final int MAX_HEIGHT = 320;

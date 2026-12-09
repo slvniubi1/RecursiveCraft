@@ -22,7 +22,7 @@ import java.util.List;
  *
  * <p>这里只读服务端已经发来的树快照，不发新包、不改存档；勾选只存在本次会话。</p>
  */
-public final class ProcessViewScreen extends Screen {
+public final class ProcessViewScreen extends RcScreen {
 
     private static final int MAX_WIDTH = 480;
     private static final int MAX_HEIGHT = 330;

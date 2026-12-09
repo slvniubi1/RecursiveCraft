@@ -24,7 +24,7 @@ import java.util.Map;
  * <p>只读当前树快照，不写 RS 网络：RS 2.0.9 没有公开的添加样板 API，绕过界面硬写
  * 样板供应器有破坏玩家网络的风险，所以这里只给建议。</p>
  */
-public final class PatternAuditScreen extends Screen {
+public final class PatternAuditScreen extends RcScreen {
 
     private static final int MAX_WIDTH = 470;
     private static final int MAX_HEIGHT = 320;

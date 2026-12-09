@@ -18,7 +18,7 @@ import java.util.List;
  * <p>树里的配方是你选的，RS 网络里的样板才是提交时真正执行的。这里把两边用的原料
  * 并排列出来，不一致时告诉你「树上选的」和「样板摆的」各是什么，避免白等一场。</p>
  */
-public final class PatternMatchScreen extends Screen {
+public final class PatternMatchScreen extends RcScreen {
 
     private static final int MAX_WIDTH = 470;
     private static final int MAX_HEIGHT = 330;

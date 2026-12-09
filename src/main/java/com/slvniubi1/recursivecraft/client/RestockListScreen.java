@@ -18,7 +18,7 @@ import org.lwjgl.glfw.GLFW;
  * <p>把精算出的缺口材料带在身上：备齐一项就点一下打勾，勾选状态存在玩家存档里，
  * 关窗、退出、重启都保留。「复制」输出纯文本，方便贴聊天或发给队友。</p>
  */
-public final class RestockListScreen extends Screen {
+public final class RestockListScreen extends RcScreen {
 
     private static final int MAX_WIDTH = 450;
     private static final int MAX_HEIGHT = 320;

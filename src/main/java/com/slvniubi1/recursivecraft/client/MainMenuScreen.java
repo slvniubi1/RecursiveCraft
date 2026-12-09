@@ -15,7 +15,7 @@ import java.util.List;
  * <p>四个入口：合成树（悬停物品 / R）、合成清单、自动合成任务（T）、帮助（H）。
  * 菜单是纯客户端界面，点某一项后关掉菜单，执行对应动作。</p>
  */
-public final class MainMenuScreen extends Screen {
+public final class MainMenuScreen extends RcScreen {
 
     private static final int WIDTH = 176;
     private static final int ROW = 30;

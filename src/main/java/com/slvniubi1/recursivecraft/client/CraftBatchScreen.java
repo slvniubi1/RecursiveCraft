@@ -26,7 +26,7 @@ import java.util.List;
  * 不必每次重新点目标。所有操作走服务端权威列表：增删改后服务端回一份最新列表重绘本界面；
  * 加载成功还会顺带回一棵清单树，界面立刻切换过去。</p>
  */
-public final class CraftBatchScreen extends Screen {
+public final class CraftBatchScreen extends RcScreen {
 
     private static final int MAX_WIDTH = 460;
     private static final int MAX_HEIGHT = 320;

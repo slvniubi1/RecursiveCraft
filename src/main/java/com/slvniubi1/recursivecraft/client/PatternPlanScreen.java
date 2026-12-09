@@ -24,7 +24,7 @@ import java.util.Set;
  * <p>方案是样板体检建议的 JSON 文本，存在玩家自己的存档里。0.19 起可以多选方案，
  * 把它们的目标物品合并进合成清单，或接着一次提交给 RS。</p>
  */
-public final class PatternPlanScreen extends Screen {
+public final class PatternPlanScreen extends RcScreen {
 
     private static final int MAX_WIDTH = 460;
     private static final int MAX_HEIGHT = 310;
