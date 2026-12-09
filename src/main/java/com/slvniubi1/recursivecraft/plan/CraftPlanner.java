@@ -162,6 +162,9 @@ public final class CraftPlanner {
     /** 候选槽位数组 -> 按当前固定库存选出的最佳原料；供评分与实际展开共用。 */
     private final Map<Item[], Item> chosenInputCache = new IdentityHashMap<>();
 
+    /** 物品注册表路径对应的原料评分；同一物品在多条候选配方中只解析一次。 */
+    private final Map<Item, Integer> materialScoreCache = new IdentityHashMap<>();
+
     /** 每种物品的总需求 */
     private final Map<Item, Long> demand = new LinkedHashMap<>();
     /** 每种物品计划通过合成产出的数量 */
@@ -400,6 +403,8 @@ public final class CraftPlanner {
      */
     private static boolean hasDependencyPath(List<Item> starts, Item target,
                                               Map<Item, List<Item>> graph) {
+        // 初始依赖图为空是常见情况；无需为不可能命中的查询分配栈和 visited 集合。
+        if (starts.isEmpty() || graph.isEmpty()) return false;
         Set<Item> visited = new HashSet<>();
         ArrayDeque<Item> pending = new ArrayDeque<>(starts);
         while (!pending.isEmpty()) {
@@ -766,7 +771,11 @@ public final class CraftPlanner {
         return new InputEvaluation(covered, score);
     }
 
-    private static int materialScore(Item item) {
+    private int materialScore(Item item) {
+        return materialScoreCache.computeIfAbsent(item, CraftPlanner::calculateMaterialScore);
+    }
+
+    private static int calculateMaterialScore(Item item) {
         var key = net.minecraft.core.registries.BuiltInRegistries.ITEM.getKey(item);
         String path = key == null ? "" : key.getPath();
         if (path.startsWith("raw_")) return 0;
