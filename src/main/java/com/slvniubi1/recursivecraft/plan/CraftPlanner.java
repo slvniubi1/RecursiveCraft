@@ -22,6 +22,7 @@ import com.slvniubi1.recursivecraft.integration.machine.MachineRecipeAdapterRegi
 import java.lang.reflect.Field;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.IdentityHashMap;
@@ -513,14 +514,18 @@ public final class CraftPlanner {
                         continue;
                     }
                     ItemStack[] stacks = ingredient.getItems();
-                    List<Item> alternatives = new ArrayList<>(stacks.length);
+                    // 直接填充最终数组，避免每个 Ingredient 槽位先分配 ArrayList
+                    // 再由 toArray() 复制一次；大型模组包的配方索引会经过大量槽位。
+                    Item[] alternatives = new Item[stacks.length];
+                    int alternativeCount = 0;
                     for (ItemStack stack : stacks) {
                         if (stack == null || stack.isEmpty()) continue;
                         Item input = stack.getItem();
-                        alternatives.add(input);
+                        alternatives[alternativeCount++] = input;
                         inputs.add(input);
                     }
-                    slots.add(alternatives.toArray(Item[]::new));
+                    slots.add(alternativeCount == alternatives.length
+                            ? alternatives : Arrays.copyOf(alternatives, alternativeCount));
                 }
                 inputOptionsByStep.put(step, List.copyOf(slots));
             }
