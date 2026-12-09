@@ -24,6 +24,10 @@ public final class MachineRecipeAdapterRegistry {
                     : alternatives.stream().map(ItemStack::copy).toList();
             count = Math.max(1, count);
         }
+        @Override
+        public List<ItemStack> alternatives() {
+            return alternatives.stream().map(ItemStack::copy).toList();
+        }
     }
 
     public record Recipe(ResourceLocation id, List<Ingredient> ingredients,
@@ -32,6 +36,10 @@ public final class MachineRecipeAdapterRegistry {
             ingredients = ingredients == null ? List.of() : List.copyOf(ingredients);
             results = results == null ? List.of() : results.stream().map(ItemStack::copy).toList();
             durationTicks = Math.max(0, durationTicks);
+        }
+        @Override
+        public List<ItemStack> results() {
+            return results.stream().map(ItemStack::copy).toList();
         }
     }
 
@@ -44,6 +52,14 @@ public final class MachineRecipeAdapterRegistry {
             availableRecipes = availableRecipes == null ? List.of() : List.copyOf(availableRecipes);
             progress = Math.max(0, progress);
             totalProgress = Math.max(0, totalProgress);
+        }
+        @Override
+        public List<ItemStack> inputs() {
+            return copy(inputs);
+        }
+        @Override
+        public List<ItemStack> outputs() {
+            return copy(outputs);
         }
         private static List<ItemStack> copy(List<ItemStack> stacks) {
             return stacks == null ? List.of() : stacks.stream().map(ItemStack::copy).toList();
