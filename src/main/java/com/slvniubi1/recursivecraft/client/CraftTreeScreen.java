@@ -1177,6 +1177,29 @@ public final class CraftTreeScreen extends RcScreen {
         lines.add(Component.literal("需求 × " + entry.total()).withStyle(ChatFormatting.GRAY));
         if (entry.stock() > 0) {
             lines.add(Component.literal("已有 × " + entry.stock()).withStyle(ChatFormatting.DARK_GRAY));
+            lines.add(Component.literal("库存抵扣 × " + Math.min(entry.stock(), entry.total()))
+                    .withStyle(ChatFormatting.GREEN));
+        }
+        if (entry.kind() == CraftPlanner.Kind.BASE.ordinal()) {
+            lines.add(Component.literal("需要准备 × " + entry.total())
+                    .withStyle(ChatFormatting.YELLOW));
+        }
+        if (entry.perCraft() > 0) {
+            lines.add(Component.literal("每次产出 × " + entry.perCraft())
+                    .withStyle(ChatFormatting.GRAY));
+        }
+        if (!entry.ingredients().isEmpty()) {
+            lines.add(Component.literal("所选配方输入：").withStyle(ChatFormatting.GRAY));
+            int shownInputs = Math.min(8, entry.ingredients().size());
+            for (int i = 0; i < shownInputs; i++) {
+                ItemStack ingredient = entry.ingredients().get(i);
+                lines.add(Component.literal("· " + ingredient.getHoverName().getString())
+                        .withStyle(ChatFormatting.DARK_AQUA));
+            }
+            if (entry.ingredients().size() > shownInputs) {
+                lines.add(Component.literal("… 还有 " + (entry.ingredients().size() - shownInputs) + " 个输入槽")
+                        .withStyle(ChatFormatting.DARK_GRAY));
+            }
         }
         if (!entry.station().isEmpty()) {
             lines.add(Component.literal(entry.station() + " " + entry.crafts() + " 次")
@@ -1366,7 +1389,18 @@ public final class CraftTreeScreen extends RcScreen {
                     dashboardStationNames.add(station.name());
                     if (mouseX >= x && mouseX <= right && mouseY >= Math.max(y - 2, viewTop)
                             && mouseY < Math.min(y + 15, viewBottom)) {
-                        dashboardHoveredText = label;
+                        int linkedSteps = 0;
+                        long linkedCrafts = 0;
+                        for (CraftTreePayload.Entry entry : data.entries()) {
+                            if (station.name().equals(entry.station())) {
+                                linkedSteps++;
+                                linkedCrafts = linkedCrafts > Long.MAX_VALUE - entry.crafts()
+                                        ? Long.MAX_VALUE : linkedCrafts + entry.crafts();
+                            }
+                        }
+                        dashboardHoveredText = label + "\n关联配方步骤：" + linkedSteps
+                                + " 项\n合计操作次数：" + linkedCrafts
+                                + "\n点击定位左侧对应步骤";
                     }
                 }
                 y += 19;
