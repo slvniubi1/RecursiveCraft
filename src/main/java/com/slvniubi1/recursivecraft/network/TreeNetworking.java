@@ -3,6 +3,7 @@ package com.slvniubi1.recursivecraft.network;
 import net.minecraft.server.level.ServerPlayer;
 import net.neoforged.neoforge.network.PacketDistributor;
 import com.slvniubi1.recursivecraft.plan.BoundWorkstationStore;
+import com.slvniubi1.recursivecraft.plan.BoundMachineStore;
 import com.slvniubi1.recursivecraft.autocraft.AutocraftGateway;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.HitResult;
