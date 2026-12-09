@@ -109,8 +109,9 @@ public final class IronsSpellbooksCauldronIntegration {
                                              Method getAllRecipes, String fieldName,
                                              String category, List<String> details)
             throws ReflectiveOperationException {
-        Object holder = registryClass.getField(fieldName).get(null);
-        Object recipeType = holder.getClass().getMethod("get").invoke(holder);
+        Field typeField = registryClass.getField(fieldName);
+        Object holder = typeField.get(null);
+        Object recipeType = typeField.getType().getMethod("get").invoke(holder);
         Object rawRecipes = getAllRecipes.invoke(recipeManager, recipeType);
         if (!(rawRecipes instanceof Iterable<?> recipes)) {
             details.add(category + "：当前环境无法读取");
@@ -122,7 +123,8 @@ public final class IronsSpellbooksCauldronIntegration {
         for (Object recipeHolder : recipes) {
             count++;
             if (ids.size() < 12) {
-                Object id = recipeHolder.getClass().getMethod("id").invoke(recipeHolder);
+                Class<?> holderClass = Class.forName("net.minecraft.world.item.crafting.RecipeHolder");
+                Object id = holderClass.getMethod("id").invoke(recipeHolder);
                 ids.add(String.valueOf(id));
             }
         }
