@@ -27,6 +27,7 @@ public final class RecursiveCraft {
         modBus.addListener(com.slvniubi1.recursivecraft.network.TreeNetworking::register);
         NeoForge.EVENT_BUS.addListener(this::onRegisterCommands);
         NeoForge.EVENT_BUS.addListener(this::onPlayerLoggedOut);
+        NeoForge.EVENT_BUS.addListener(this::onPlayerLoggedIn);
         NeoForge.EVENT_BUS.addListener(this::onBindWorkstationBySneakUse);
         if (Boolean.getBoolean("recursivecraft.selftest")) {
             NeoForge.EVENT_BUS.addListener(this::onServerStarted);
@@ -40,6 +41,45 @@ public final class RecursiveCraft {
     private void onPlayerLoggedOut(PlayerEvent.PlayerLoggedOutEvent event) {
         if (event.getEntity() instanceof net.minecraft.server.level.ServerPlayer player) {
             com.slvniubi1.recursivecraft.network.TreeService.clearBatchPreview(player);
+        }
+    }
+
+    /**
+     * 0.31 数据迁移：旧版本曾把潜行右键的模组机器误写进 RS 网络绑定表。
+     * 仅检查已经加载且仍有方块实体的位置；不强制加载区块。
+     */
+    private void onPlayerLoggedIn(PlayerEvent.PlayerLoggedInEvent event) {
+        if (!(event.getEntity() instanceof net.minecraft.server.level.ServerPlayer player)) return;
+        var server = player.getServer();
+        if (server == null) return;
+        for (var station : new java.util.ArrayList<>(
+                com.slvniubi1.recursivecraft.plan.BoundWorkstationStore.get(player))) {
+            var level = server.getLevel(net.minecraft.resources.ResourceKey.create(
+                    net.minecraft.core.registries.Registries.DIMENSION, station.dimension()));
+            if (level == null || !level.hasChunkAt(station.pos())
+                    || level.getBlockEntity(station.pos()) == null
+                    || hasRsNetworkAt(level, station.pos())) continue;
+            var blockId = net.minecraft.core.registries.BuiltInRegistries.BLOCK
+                    .getKey(level.getBlockState(station.pos()).getBlock());
+            if (com.slvniubi1.recursivecraft.plan.BoundMachineStore.bind(
+                    player, station.name(), station.dimension(), station.pos(), blockId)) {
+                com.slvniubi1.recursivecraft.plan.BoundWorkstationStore.remove(player, station.name());
+            }
+        }
+        com.slvniubi1.recursivecraft.network.TreeNetworking.sendMachineWorkstations(player);
+    }
+
+    private static boolean hasRsNetworkAt(net.minecraft.world.level.Level level,
+                                          net.minecraft.core.BlockPos pos) {
+        if (!net.neoforged.fml.ModList.get().isLoaded("refinedstorage")) return false;
+        try {
+            Class<?> bridge = Class.forName(
+                    "com.slvniubi1.recursivecraft.integration.RefinedStorageStock");
+            var method = bridge.getMethod("hasNetworkAt",
+                    net.minecraft.world.level.Level.class, net.minecraft.core.BlockPos.class);
+            return Boolean.TRUE.equals(method.invoke(null, level, pos));
+        } catch (Throwable ignored) {
+            return false;
         }
     }
 
