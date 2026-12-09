@@ -19,6 +19,12 @@ public final class ClientBridge {
         }
     }
 
+    public static void machineStatus(MachineStatusPayload payload) {
+        if (FMLEnvironment.dist == Dist.CLIENT) {
+            com.slvniubi1.recursivecraft.client.MachineStatusScreen.update(payload);
+        }
+    }
+
     public static void workstations(WorkstationListPayload payload) {
         if (FMLEnvironment.dist == Dist.CLIENT) {
             com.slvniubi1.recursivecraft.client.WorkstationScreen.update(payload);
