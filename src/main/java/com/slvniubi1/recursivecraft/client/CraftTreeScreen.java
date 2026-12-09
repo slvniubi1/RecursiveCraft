@@ -161,6 +161,9 @@ public final class CraftTreeScreen extends RcScreen {
     private String statusText = "";
     private int statusColor = 0xFFFFFF;
     private long statusUntil;
+    /** 最近一次从概览栏定位到的树行，短暂强调以便快速找到。 */
+    private int focusedTreeRow = -1;
+    private long focusedTreeUntil;
 
     public CraftTreeScreen(CraftTreePayload data) {
         super(Component.literal(data.list() ? "合成清单" : "合成树"));
@@ -986,6 +989,18 @@ public final class CraftTreeScreen extends RcScreen {
         if (hovered && clickable) {
             graphics.fill(left + 5, y + 1, contentRight - 7, y + ROW - 2, 0x2238D9A0);
         }
+        if (visibleIndex == focusedTreeRow) {
+            long remaining = focusedTreeUntil - System.currentTimeMillis();
+            if (remaining > 0) {
+                boolean bright = (remaining / 180) % 2 == 0;
+                graphics.fill(left + 5, y + 1, contentRight - 7, y + ROW - 2,
+                        bright ? 0x5548DFA0 : 0x2A48DFA0);
+                graphics.fill(left + 5, y + 1, left + 8, y + ROW - 2,
+                        bright ? 0xFF72F0B4 : 0xFF48B987);
+            } else {
+                focusedTreeRow = -1;
+            }
+        }
 
         graphics.renderItem(entry.stack(), x, y + 3);
 
@@ -1481,6 +1496,12 @@ public final class CraftTreeScreen extends RcScreen {
         scroll = 0;
     }
 
+    /** 记录定位目标，短暂闪烁强调后自动恢复普通行样式。 */
+    private void focusTreeRow(int visibleIndex) {
+        focusedTreeRow = visibleIndex;
+        focusedTreeUntil = System.currentTimeMillis() + 1800;
+    }
+
     /** 点击右侧工作站卡片后，定位左侧对应的机器合成步骤。 */
     private void focusStationInTree(String stationName) {
         if (stationName == null || stationName.isBlank()) return;
@@ -1489,6 +1510,7 @@ public final class CraftTreeScreen extends RcScreen {
                 CraftTreePayload.Entry entry = visible.get(i);
                 if (stationName.equals(entry.station())) {
                     scroll = Mth.clamp(i * ROW, 0, maxScroll());
+                    focusTreeRow(i);
                     setStatus("已定位工作站：" + stationName, 0xFF8DDBB5, 2200);
                     return;
                 }
@@ -1506,6 +1528,7 @@ public final class CraftTreeScreen extends RcScreen {
                 CraftTreePayload.Entry entry = visible.get(i);
                 if (ItemStack.isSameItem(entry.stack(), stack)) {
                     scroll = Mth.clamp(i * ROW, 0, maxScroll());
+                    focusTreeRow(i);
                     setStatus("已定位：" + stack.getHoverName().getString(), 0xFF8DDBB5, 2200);
                     return;
                 }
