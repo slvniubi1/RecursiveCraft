@@ -44,9 +44,8 @@ public final class RecursiveCraft {
     }
 
     /**
-     * 潜行右键方块即可快速绑定工作站。
-     * 只记录带方块实体的机器，避免把普通装饰方块误加入工作站列表。
-     * 不取消原交互，让机器自身仍可正常打开 GUI。
+     * 潜行右键方块即可绑定模组机器。
+     * 机器位置写入 BoundMachineStore，绝不写入 RS 网络绑定表。
      */
     private void onBindWorkstationBySneakUse(
             net.neoforged.neoforge.event.entity.player.PlayerInteractEvent.RightClickBlock event) {
@@ -56,21 +55,22 @@ public final class RecursiveCraft {
 
         var pos = event.getPos();
         var level = event.getLevel();
-        if (level.getBlockEntity(pos) == null) return;
+        var blockEntity = level.getBlockEntity(pos);
+        if (blockEntity == null) return;
 
         var dimension = level.dimension().location();
-        var stations = com.slvniubi1.recursivecraft.plan.BoundWorkstationStore.get(player);
-        for (var station : stations) {
-            if (station.dimension().equals(dimension) && station.pos().equals(pos)) {
+        var machines = com.slvniubi1.recursivecraft.plan.BoundMachineStore.get(player);
+        for (var machine : machines) {
+            if (machine.dimension().equals(dimension) && machine.pos().equals(pos)) {
                 player.displayClientMessage(net.minecraft.network.chat.Component.literal(
-                        "这台工作站已经绑定：" + station.name()), true);
+                        "这台机器已经绑定：" + machine.name()), true);
                 return;
             }
         }
-        if (stations.size() >= com.slvniubi1.recursivecraft.plan.BoundWorkstationStore.MAX_STATIONS) {
+        if (machines.size() >= com.slvniubi1.recursivecraft.plan.BoundMachineStore.MAX_MACHINES) {
             player.displayClientMessage(net.minecraft.network.chat.Component.literal(
-                    "工作站绑定数量已达上限（"
-                            + com.slvniubi1.recursivecraft.plan.BoundWorkstationStore.MAX_STATIONS + "）"),
+                    "机器绑定数量已达上限（"
+                            + com.slvniubi1.recursivecraft.plan.BoundMachineStore.MAX_MACHINES + "）"),
                     true);
             return;
         }
@@ -80,34 +80,27 @@ public final class RecursiveCraft {
         if (base.length() > 19) base = base.substring(0, 19).trim();
         String name = base;
         int suffix = 2;
-        while (containsStationName(stations, name)) {
+        while (containsMachineName(machines, name)) {
             String tail = " " + suffix++;
             int limit = Math.max(1, 24 - tail.length());
             name = base.substring(0, Math.min(base.length(), limit)) + tail;
         }
 
-        boolean bound = com.slvniubi1.recursivecraft.plan.BoundWorkstationStore.bind(
-                player, name, dimension, pos);
+        var blockId = net.minecraft.core.registries.BuiltInRegistries.BLOCK
+                .getKey(level.getBlockState(pos).getBlock());
+        boolean bound = com.slvniubi1.recursivecraft.plan.BoundMachineStore.bind(
+                player, name, dimension, pos, blockId);
         if (bound) {
-            var entries = com.slvniubi1.recursivecraft.plan.BoundWorkstationStore.get(player).stream()
-                    .map(s -> new com.slvniubi1.recursivecraft.network.WorkstationListPayload.Entry(
-                            s.name(), s.dimension().toString(),
-                            s.pos().getX(), s.pos().getY(), s.pos().getZ()))
-                    .toList();
-            var selected = com.slvniubi1.recursivecraft.plan.BoundWorkstationStore.selected(player);
-            net.neoforged.neoforge.network.PacketDistributor.sendToPlayer(player,
-                    new com.slvniubi1.recursivecraft.network.WorkstationListPayload(
-                            entries, selected == null ? "" : selected.name()));
             player.displayClientMessage(net.minecraft.network.chat.Component.literal(
-                    "已绑定工作站：" + name), true);
+                    "已绑定模组机器：" + name), true);
         }
     }
 
-    private static boolean containsStationName(
-            java.util.List<com.slvniubi1.recursivecraft.plan.BoundWorkstationStore.Station> stations,
+    private static boolean containsMachineName(
+            java.util.List<com.slvniubi1.recursivecraft.plan.BoundMachineStore.Machine> machines,
             String name) {
-        for (var station : stations) {
-            if (station.name().equalsIgnoreCase(name)) return true;
+        for (var machine : machines) {
+            if (machine.name().equalsIgnoreCase(name)) return true;
         }
         return false;
     }
