@@ -697,23 +697,24 @@ public final class CraftPlanner {
     }
 
     private boolean isDecompression(Item target, RecipeStep step) {
+        List<Item[]> inputs = inputOptionsByStep.getOrDefault(step, List.of());
         int slots = 0;
-        for (Ingredient ing : step.inputs()) {
-            if (!ing.isEmpty()) slots++;
+        for (Item[] options : inputs) {
+            if (options.length > 0) slots++;
         }
-        for (Item[] options : inputOptionsByStep.getOrDefault(step, List.of())) {
+        boolean canDecompress = step.perCraft() > slots;
+        for (Item[] options : inputs) {
             for (Item source : options) {
-                if (source == null) continue;
                 // 输入就是产物本身：复制 / 拆包配方（例如模板复制：1 模板 + 7 钻石 → 2 模板），
                 // 拿它当获取途径会变成「有模板才能造模板」的循环论证
                 if (source == target) return true;
-                // source 的任意配方只要消耗 target，就满足反向关系。
-                Set<Item> sourceInputs = inputsByOutput.get(source);
-                if (sourceInputs != null && sourceInputs.contains(target)
-                        && step.perCraft() > slots) {
-                    // 只有「拆包」方向才过滤：一次产出比消耗的槽位多。
-                    // 压缩方向（9 铁锭 → 1 铁块）仍然保留。
-                    return true;
+                // 普通压缩配方无需查询反向索引；只有产出多于输入槽位时才可能是拆包。
+                if (canDecompress) {
+                    Set<Item> sourceInputs = inputsByOutput.get(source);
+                    if (sourceInputs != null && sourceInputs.contains(target)) {
+                        // 只有「拆包」方向才过滤；压缩方向（9 铁锭 → 1 铁块）仍然保留。
+                        return true;
+                    }
                 }
             }
         }
