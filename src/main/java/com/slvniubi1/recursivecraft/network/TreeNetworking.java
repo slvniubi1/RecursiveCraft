@@ -276,6 +276,9 @@ public final class TreeNetworking {
                     }
                 }));
 
+        registrar.playToClient(MachineStatusPayload.TYPE, MachineStatusPayload.CODEC,
+                (payload, context) -> context.enqueueWork(() -> ClientBridge.machineStatus(payload)));
+
         registrar.playToClient(MachineWorkstationListPayload.TYPE, MachineWorkstationListPayload.CODEC,
                 (payload, context) -> context.enqueueWork(() -> ClientBridge.machineWorkstations(payload)));
 
