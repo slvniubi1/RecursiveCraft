@@ -86,9 +86,9 @@ import java.util.Map;
  */
 public final class CraftTreeScreen extends RcScreen {
 
-    private static final int MAX_WIDTH = 520;
-    private static final int MAX_HEIGHT = 330;
-    private static final int ROW = 22;
+    private static final int MAX_WIDTH = 760;
+    private static final int MAX_HEIGHT = 430;
+    private static final int ROW = 34;
     private static final int HEADER = 64;
     private static final int FOOTER = 58;
     private static final int MAX_INDENT = 8;
@@ -103,6 +103,8 @@ public final class CraftTreeScreen extends RcScreen {
     private int panelH;
     private int left;
     private int top;
+    private int contentRight;
+    private int sideLeft;
     private int listTop;
     private int listBottom;
     private int controlsY;
@@ -160,6 +162,8 @@ public final class CraftTreeScreen extends RcScreen {
         panelH = Math.max(110, Math.min(MAX_HEIGHT, height - 12));
         left = (width - panelW) / 2;
         top = (height - panelH) / 2;
+        contentRight = left + (panelW >= 560 ? panelW * 72 / 100 : panelW);
+        sideLeft = contentRight + 2;
         listTop = top + HEADER;
         listBottom = top + panelH - FOOTER;
         if (listBottom < listTop + ROW) listBottom = listTop + ROW;
@@ -841,10 +845,14 @@ public final class CraftTreeScreen extends RcScreen {
         }
 
         graphics.fill(left - 2, top - 2, left + panelW + 2, top + panelH + 2, 0xFF050607);
-        graphics.fill(left, top, left + panelW, top + panelH, 0xFF171B21);
-        graphics.fill(left, top, left + panelW, top + HEADER, 0xFF222A33);
-        graphics.fill(left, top, left + panelW, top + 2, 0xFF78DC77);
-        graphics.fill(left + 1, top + HEADER, left + panelW - 1, top + HEADER + 1, 0xFF3C4A58);
+        graphics.fill(left, top, left + panelW, top + panelH, 0xFF0C1714);
+        if (panelW >= 560) {
+            graphics.fill(contentRight, top + 2, left + panelW - 2, top + panelH - 2, 0xFF12231D);
+            graphics.fill(contentRight, top + 2, contentRight + 1, top + panelH - 2, 0xFF376B58);
+        }
+        graphics.fill(left, top, left + panelW, top + HEADER, 0xFF14251F);
+        graphics.fill(left, top, left + panelW, top + 2, 0xFF68C99A);
+        graphics.fill(left + 1, top + HEADER, left + panelW - 1, top + HEADER + 1, 0xFF315747);
         graphics.fill(left, top + panelH - FOOTER, left + panelW, top + panelH, 0xFF1B2027);
 
         int reserve = headerReserve();
@@ -871,6 +879,7 @@ public final class CraftTreeScreen extends RcScreen {
         hoveredEntry = null;
         hoveredVisibleIndex = -1;
         renderList(graphics, mouseX, mouseY);
+        if (panelW >= 560) renderDashboard(graphics);
         renderFooter(graphics);
         renderStatus(graphics);
 
@@ -921,13 +930,13 @@ public final class CraftTreeScreen extends RcScreen {
             return;
         }
 
-        graphics.enableScissor(left + 4, listTop, left + panelW - 4, listBottom);
+        graphics.enableScissor(left + 4, listTop, contentRight - 4, listBottom);
 
         int y = listTop + 2 - scroll;
         for (int i = 0; i < visible.size(); i++) {
             if (y + ROW > listTop && y < listBottom) {
                 if ((i & 1) == 1) {
-                    graphics.fill(left + 4, y, left + panelW - 4, y + ROW, 0x14FFFFFF);
+                    graphics.fill(left + 4, y, contentRight - 4, y + ROW - 2, 0xFF1B3028);
                 }
                 int targetIndex = i < visibleRoots.size() ? visibleRoots.get(i) : -1;
                 drawRow(graphics, visible.get(i), y, mouseX, mouseY, targetIndex, i);
@@ -968,7 +977,7 @@ public final class CraftTreeScreen extends RcScreen {
             badge = "无样板";
             badgeColor = 0xFF8855;
         }
-        int rightEdge = left + panelW - 12 - removeW;
+        int rightEdge = contentRight - 12 - removeW;
         int badgeX = rightEdge - (badge.isEmpty() ? 0 : font.width(badge));
 
         // 配方徽标：只有同产物存在多条配方时才出现
@@ -1153,7 +1162,7 @@ public final class CraftTreeScreen extends RcScreen {
         int max = Math.max(0, content - view);
         if (max <= 0) return;
 
-        int barX = left + panelW - 6;
+        int barX = contentRight - 6;
         int barHeight = Math.max(16, view * view / content);
         int barY = listTop + (view - barHeight) * scroll / max;
 
@@ -1163,7 +1172,7 @@ public final class CraftTreeScreen extends RcScreen {
 
     private void renderFooter(GuiGraphics graphics) {
         int y = top + panelH - FOOTER;
-        graphics.fill(left + 8, y, left + panelW - 8, y + 1, 0xFF3A3A3A);
+        graphics.fill(left + 8, y, contentRight - 8, y + 1, 0xFF315747);
 
         if (listMode && data.targets().isEmpty()) {
             graphics.drawString(font, "清单是空的：在合成树里点「＋清单」添加目标",
@@ -1184,7 +1193,7 @@ public final class CraftTreeScreen extends RcScreen {
                 missing.append(base.stack().getHoverName().getString()).append(" ×").append(base.amount());
             }
             if (data.bases().size() > shown) missing.append("   …");
-            graphics.drawString(font, font.plainSubstrByWidth(missing.toString(), panelW - 20),
+            graphics.drawString(font, font.plainSubstrByWidth(missing.toString(), contentRight - left - 20),
                     left + 10, y + 6, 0xFFFF55, false);
         }
 
@@ -1209,16 +1218,62 @@ public final class CraftTreeScreen extends RcScreen {
                     .append(data.craftSteps() - data.patternedSteps()).append(" 步）");
         }
         if (line.length() > 0) {
-            graphics.drawString(font, font.plainSubstrByWidth(line.toString(), panelW - 20),
+            graphics.drawString(font, font.plainSubstrByWidth(line.toString(), contentRight - left - 20),
                     left + 10, y + 18, 0x55FFFF, false);
         }
+    }
+
+    /** 右侧概览栏：集中呈现缺料、工序、库存与样板状态。 */
+    private void renderDashboard(GuiGraphics graphics) {
+        int x = sideLeft + 12;
+        int right = left + panelW - 12;
+        int y = top + 12;
+        graphics.drawString(font, "制作概览", x, y, 0xFFE5FFF1, true);
+        y += 20;
+        drawDashboardMetric(graphics, x, right, y, "缺少材料", data.bases().size() + " 项", data.bases().isEmpty() ? 0xFF70D99A : 0xFFFF9188);
+        y += 34;
+        drawDashboardMetric(graphics, x, right, y, "待加工步骤", data.stations().stream().mapToInt(CraftTreePayload.StationEntry::crafts).sum() + " 次", 0xFF8DDCC0);
+        y += 34;
+        drawDashboardMetric(graphics, x, right, y, "库存来源", data.stockLabel(), 0xFFB9DCCB);
+        y += 34;
+        String pattern = data.patternedSteps() < 0 ? "未统计" : data.patternedSteps() + " / " + data.craftSteps();
+        drawDashboardMetric(graphics, x, right, y, "RS 样板覆盖", pattern, data.patternedSteps() >= data.craftSteps() ? 0xFF70D99A : 0xFFFFC078);
+        y += 42;
+        graphics.fill(x, y, right, y + 1, 0xFF315747);
+        y += 10;
+        graphics.drawString(font, "缺料清单", x, y, 0xFFFFA39A, true);
+        y += 16;
+        if (data.bases().isEmpty()) {
+            graphics.drawString(font, "材料已齐", x, y, 0xFF70D99A, false);
+        } else {
+            int shown = Math.min(5, data.bases().size());
+            for (int i = 0; i < shown && y < top + panelH - 76; i++) {
+                CraftTreePayload.BaseEntry base = data.bases().get(i);
+                graphics.renderItem(base.stack(), x, y - 3);
+                String label = base.stack().getHoverName().getString() + " ×" + base.amount();
+                graphics.drawString(font, font.plainSubstrByWidth(label, right - x - 26), x + 24, y + 1, 0xFFFFB1A8, false);
+                y += 20;
+            }
+            if (data.bases().size() > shown) graphics.drawString(font, "还有 " + (data.bases().size() - shown) + " 项…", x, y + 2, 0xFF9BB7A8, false);
+        }
+        int footerY = top + panelH - 48;
+        graphics.fill(x, footerY, right, footerY + 1, 0xFF315747);
+        graphics.drawString(font, data.aggregated() ? "聚合库存仅用于规划" : "库存按当前 RS 网络统计", x, footerY + 9, 0xFF9BB7A8, false);
+        graphics.drawString(font, "P 工序 · B 样板 · V 预演", x, footerY + 22, 0xFF83BFA5, false);
+    }
+
+    private void drawDashboardMetric(GuiGraphics graphics, int x, int right, int y, String label, String value, int valueColor) {
+        graphics.fill(x, y, right, y + 28, 0xFF1B342A);
+        graphics.fill(x, y, x + 2, y + 28, 0xFF39765B);
+        graphics.drawString(font, label, x + 8, y + 4, 0xFF9BB7A8, false);
+        graphics.drawString(font, font.plainSubstrByWidth(value, right - x - 16), x + 8, y + 15, valueColor, true);
     }
 
     /** 提交结果/重算提示：短暂覆盖在列表底部，最多三行，不挤占布局。 */
     private void renderStatus(GuiGraphics graphics) {
         if (statusText.isEmpty() || System.currentTimeMillis() > statusUntil) return;
 
-        int boxW = panelW - 20;
+        int boxW = Math.max(80, contentRight - left - 20);
         List<FormattedCharSequence> lines = font.split(Component.literal(statusText), boxW - 14);
         int shown = Math.min(3, lines.size());
         int boxH = shown * 10 + 8;
@@ -1303,7 +1358,7 @@ public final class CraftTreeScreen extends RcScreen {
     }
 
     private int rowIndexAt(double mouseX, double mouseY) {
-        if (mouseX < left + 4 || mouseX > left + panelW - 4) return -1;
+        if (mouseX < left + 4 || mouseX > contentRight - 4) return -1;
         if (mouseY < listTop || mouseY >= listBottom) return -1;
         int index = (int) ((mouseY - listTop + scroll) / ROW);
         return index >= 0 && index < visible.size() ? index : -1;
