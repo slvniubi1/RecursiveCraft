@@ -29,8 +29,26 @@ public final class RecursiveCraft {
         NeoForge.EVENT_BUS.addListener(this::onPlayerLoggedOut);
         NeoForge.EVENT_BUS.addListener(this::onPlayerLoggedIn);
         NeoForge.EVENT_BUS.addListener(this::onBindWorkstationBySneakUse);
+        registerOptionalMachineIntegrations();
         if (Boolean.getBoolean("recursivecraft.selftest")) {
             NeoForge.EVENT_BUS.addListener(this::onServerStarted);
+        }
+    }
+
+
+    /**
+     * Register optional integrations only when their owning mod is present.
+     * The bridge itself uses reflection and has no hard link to third-party classes.
+     */
+    private static void registerOptionalMachineIntegrations() {
+        if (!net.neoforged.fml.ModList.get().isLoaded("irons_spellbooks")) return;
+        try {
+            Class<?> integration = Class.forName(
+                    "com.slvniubi1.recursivecraft.integration.machine.IronsSpellbooksCauldronIntegration");
+            integration.getMethod("register").invoke(null);
+            System.out.println("[RCC] Iron's Spells alchemist cauldron read adapter registered");
+        } catch (Throwable error) {
+            System.err.println("[RCC] Iron's Spells integration unavailable: " + error);
         }
     }
 
