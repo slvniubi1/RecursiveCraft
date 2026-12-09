@@ -1791,13 +1791,19 @@ public final class CraftTreeScreen extends RcScreen {
 
     @Override
     public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
-        if (panelW >= 560 && mouseX >= sideLeft) {
+        if (panelW >= 560
+                && mouseX >= sideLeft && mouseX < left + panelW
+                && mouseY >= top + 12 && mouseY < top + panelH - 58) {
             int viewHeight = Math.max(24, top + panelH - 58 - (top + 12));
             int max = Math.max(0, dashboardContentHeight() - viewHeight);
             if (max <= 0) return false;
             dashboardScroll = Mth.clamp(
                     (int) Math.round(dashboardScroll - scrollY * ROW), 0, max);
             return true;
+        }
+        if (mouseX < left + 4 || mouseX >= contentRight - 4
+                || mouseY < listTop || mouseY >= listBottom) {
+            return false;
         }
         int max = maxScroll();
         if (max <= 0) return false;
