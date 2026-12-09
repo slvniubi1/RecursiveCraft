@@ -141,6 +141,9 @@ public final class CraftPlanner {
     /** 输出物品 -> 候选配方（预建索引，跨配方类型） */
     private final Map<Item, List<RecipeStep>> byOutput = new HashMap<>();
 
+    /** 配方产物 -> 所有配方输入物品，用于常数时间判断反向拆包关系。 */
+    private final Map<Item, Set<Item>> inputsByOutput = new HashMap<>();
+
     /** 每种物品的总需求 */
     private final Map<Item, Long> demand = new LinkedHashMap<>();
     /** 每种物品计划通过合成产出的数量 */
@@ -193,6 +196,7 @@ public final class CraftPlanner {
         plan.stockKinds = stock.size();
         indexRecipes();
         indexSelectedMachineRecipes();
+        indexRecipeInputs();
     }
 
     /** 仅计算背包内容，供命令与外部库存合并 */
@@ -460,6 +464,30 @@ public final class CraftPlanner {
         }
     }
 
+    /**
+     * 一次性建立「产物 -> 可能消耗的输入物品」反向索引。
+     * 原先过滤拆包配方时，会对每个候选输入再次扫描该输入的全部配方及槽位，
+     * 候选多、模组配方复杂时容易形成多层嵌套扫描。
+     */
+    private void indexRecipeInputs() {
+        for (Map.Entry<Item, List<RecipeStep>> entry : byOutput.entrySet()) {
+            Set<Item> inputs = new HashSet<>();
+            for (RecipeStep step : entry.getValue()) {
+                for (Ingredient ingredient : step.inputs()) {
+                    if (ingredient.isEmpty()) continue;
+                    for (ItemStack option : ingredient.getItems()) {
+                        if (option != null && !option.isEmpty()) {
+                            inputs.add(option.getItem());
+                        }
+                    }
+                }
+            }
+            if (!inputs.isEmpty()) {
+                inputsByOutput.put(entry.getKey(), inputs);
+            }
+        }
+    }
+
     /** 把原版配方转成统一模型；不支持的配方类型返回 null */
     private RecipeStep toStep(RecipeHolder<?> holder) {
         Recipe<?> recipe = holder.value();
@@ -667,18 +695,14 @@ public final class CraftPlanner {
                 // 输入就是产物本身：复制 / 拆包配方（例如模板复制：1 模板 + 7 钻石 → 2 模板），
                 // 拿它当获取途径会变成「有模板才能造模板」的循环论证
                 if (source == target) return true;
-                List<RecipeStep> srcSteps = byOutput.get(source);
-                if (srcSteps == null) continue;
-                for (RecipeStep src : srcSteps) {
-                    for (Ingredient srcIng : src.inputs()) {
-                        for (ItemStack srcOpt : srcIng.getItems()) {
-                            // 只有「拆包」方向才算解压：一次产出比消耗的槽位多
-                            // （1 铁块 → 9 铁锭）。成对的压缩方向（9 铁锭 → 1 铁块）
-                            // 产出 1 件、消耗 1 槽，必须保留，否则铁块、干草块、钻石块
-                            // 这类「k 件 ↔ 1 方块」的配方会整对消失，目标退化成基础材料。
-                            if (srcOpt.is(target) && step.perCraft() > slots) return true;
-                        }
-                    }
+                // source 的任意配方只要消耗 target，就满足反向关系。
+                // 通过构造阶段的反向索引查询，避免在每个候选配方上重复扫描全部 srcSteps。
+                Set<Item> sourceInputs = inputsByOutput.get(source);
+                if (sourceInputs != null && sourceInputs.contains(target)
+                        && step.perCraft() > slots) {
+                    // 只有「拆包」方向才过滤：一次产出比消耗的槽位多。
+                    // 压缩方向（9 铁锭 → 1 铁块）仍然保留。
+                    return true;
                 }
             }
         }
