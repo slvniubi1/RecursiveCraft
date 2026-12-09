@@ -167,6 +167,9 @@ public final class CraftTreeScreen extends RcScreen {
     /** 上次从概览定位的材料及其行号，用于重复点击时循环定位同种材料。 */
     private ItemStack lastFocusedItem = ItemStack.EMPTY;
     private int lastFocusedItemRow = -1;
+    /** 上次定位的工作站及其行号，用于重复点击时循环定位。 */
+    private String lastFocusedStation = "";
+    private int lastFocusedStationRow = -1;
 
     public CraftTreeScreen(CraftTreePayload data) {
         super(Component.literal(data.list() ? "合成清单" : "合成树"));
@@ -466,6 +469,8 @@ public final class CraftTreeScreen extends RcScreen {
         clearTreeFocus();
         lastFocusedItem = ItemStack.EMPTY;
         lastFocusedItemRow = -1;
+        lastFocusedStation = "";
+        lastFocusedStationRow = -1;
         List<CraftTreePayload.Entry> entries = data.entries();
         String query = searchText == null ? "" : searchText.trim().toLowerCase(Locale.ROOT);
         boolean searching = !query.isEmpty();
@@ -1523,21 +1528,48 @@ public final class CraftTreeScreen extends RcScreen {
 
     /** 点击右侧工作站卡片后，定位左侧对应的机器合成步骤。 */
     private void focusStationInTree(String stationName) {
+        if (stationName == null || stationName.isBlank()) {
+            clearTreeFocus();
+            return;
+        }
+        boolean continuing = stationName.equals(lastFocusedStation);
+        int previousRow = continuing ? lastFocusedStationRow : -1;
         clearTreeFocus();
         lastFocusedItem = ItemStack.EMPTY;
         lastFocusedItemRow = -1;
-        if (stationName == null || stationName.isBlank()) return;
+
         for (int attempt = 0; attempt < 2; attempt++) {
+            List<Integer> matches = new ArrayList<>();
             for (int i = 0; i < visible.size(); i++) {
-                CraftTreePayload.Entry entry = visible.get(i);
-                if (stationName.equals(entry.station())) {
-                    focusTreeRow(i);
-                    setStatus("已定位工作站：" + stationName, 0xFF8DDBB5, 2200);
-                    return;
-                }
+                if (stationName.equals(visible.get(i).station())) matches.add(i);
             }
-            if (attempt == 0) revealAllTreeRows();
+            if (!matches.isEmpty()) {
+                int selected = matches.get(0);
+                if (continuing && previousRow >= 0) {
+                    for (int match : matches) {
+                        if (match > previousRow) {
+                            selected = match;
+                            break;
+                        }
+                    }
+                }
+                int ordinal = matches.indexOf(selected) + 1;
+                focusTreeRow(selected);
+                lastFocusedStation = stationName;
+                lastFocusedStationRow = selected;
+                String suffix = matches.size() > 1
+                        ? "（第 " + ordinal + "/" + matches.size() + " 处）" : "";
+                setStatus("已定位工作站：" + stationName + suffix, 0xFF8DDBB5, 2600);
+                return;
+            }
+            if (attempt == 0) {
+                revealAllTreeRows();
+                continuing = false;
+                previousRow = -1;
+            }
         }
+        lastFocusedStation = "";
+        lastFocusedStationRow = -1;
         setStatus("完整合成树中也没有该工作站的步骤", 0xFFFFC078, 3000);
     }
 
@@ -1547,6 +1579,8 @@ public final class CraftTreeScreen extends RcScreen {
             clearTreeFocus();
             return;
         }
+        lastFocusedStation = "";
+        lastFocusedStationRow = -1;
         boolean continuing = !lastFocusedItem.isEmpty()
                 && ItemStack.isSameItem(lastFocusedItem, stack);
         int previousRow = continuing ? lastFocusedItemRow : -1;
