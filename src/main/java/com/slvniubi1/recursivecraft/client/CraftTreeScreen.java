@@ -1465,32 +1465,54 @@ public final class CraftTreeScreen extends RcScreen {
         return height;
     }
 
+    /**
+     * 定位失败时清除仅影响显示的搜索/缺口过滤，保留库存模式与配方选择。
+     * 这样概览栏点击不会因为左侧当前筛选条件而失效。
+     */
+    private void revealAllTreeRows() {
+        if (searchOpen || !searchText.isEmpty()) closeSearch();
+        if (gapsOnly) {
+            gapsOnly = false;
+            if (filterButton != null) {
+                filterButton.setMessage(Component.literal("缺口"));
+            }
+        }
+        refreshVisible();
+        scroll = 0;
+    }
+
     /** 点击右侧工作站卡片后，定位左侧对应的机器合成步骤。 */
     private void focusStationInTree(String stationName) {
         if (stationName == null || stationName.isBlank()) return;
-        for (int i = 0; i < visible.size(); i++) {
-            CraftTreePayload.Entry entry = visible.get(i);
-            if (stationName.equals(entry.station())) {
-                scroll = Mth.clamp(i * ROW, 0, maxScroll());
-                setStatus("已定位工作站：" + stationName, 0xFF8DDBB5, 2200);
-                return;
+        for (int attempt = 0; attempt < 2; attempt++) {
+            for (int i = 0; i < visible.size(); i++) {
+                CraftTreePayload.Entry entry = visible.get(i);
+                if (stationName.equals(entry.station())) {
+                    scroll = Mth.clamp(i * ROW, 0, maxScroll());
+                    setStatus("已定位工作站：" + stationName, 0xFF8DDBB5, 2200);
+                    return;
+                }
             }
+            if (attempt == 0) revealAllTreeRows();
         }
-        setStatus("当前筛选结果中没有该工作站的步骤", 0xFFFFC078, 3000);
+        setStatus("完整合成树中也没有该工作站的步骤", 0xFFFFC078, 3000);
     }
 
-    /** 点击右侧缺料卡片后，在左侧树中定位对应物品。 */
+    /** 点击右侧材料卡片后，在左侧树中定位对应物品。 */
     private void focusItemInTree(ItemStack stack) {
         if (stack == null || stack.isEmpty()) return;
-        for (int i = 0; i < visible.size(); i++) {
-            CraftTreePayload.Entry entry = visible.get(i);
-            if (ItemStack.isSameItem(entry.stack(), stack)) {
-                scroll = Mth.clamp(i * ROW, 0, maxScroll());
-                setStatus("已定位：" + stack.getHoverName().getString(), 0xFF8DDBB5, 2200);
-                return;
+        for (int attempt = 0; attempt < 2; attempt++) {
+            for (int i = 0; i < visible.size(); i++) {
+                CraftTreePayload.Entry entry = visible.get(i);
+                if (ItemStack.isSameItem(entry.stack(), stack)) {
+                    scroll = Mth.clamp(i * ROW, 0, maxScroll());
+                    setStatus("已定位：" + stack.getHoverName().getString(), 0xFF8DDBB5, 2200);
+                    return;
+                }
             }
+            if (attempt == 0) revealAllTreeRows();
         }
-        setStatus("当前筛选结果中没有这个材料，请关闭筛选或搜索", 0xFFFFC078, 3000);
+        setStatus("完整合成树中也没有这个材料", 0xFFFFC078, 3000);
     }
 
     private void drawDashboardMetric(GuiGraphics graphics, int x, int right, int y, String label, String value, int valueColor) {
