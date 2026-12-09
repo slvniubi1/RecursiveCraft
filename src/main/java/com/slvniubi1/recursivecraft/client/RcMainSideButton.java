@@ -38,7 +38,7 @@ public final class RcMainSideButton extends AbstractSideButtonWidget {
 
     @Override
     protected List<MutableComponent> getSubText() {
-        return List.of(Component.literal("合成树 / 清单 / 任务").withStyle(ChatFormatting.GRAY));
+        return List.of(Component.literal("合成树 / 清单 / 任务 / 工作站").withStyle(ChatFormatting.GRAY));
     }
 
     @Override
@@ -52,9 +52,9 @@ public final class RcMainSideButton extends AbstractSideButtonWidget {
         if (hoveredNow) {
             graphics.renderComponentTooltip(Minecraft.getInstance().font,
                     List.of(TITLE.copy(),
-                            Component.literal("点开选择：合成树 / 合成清单 / 自动合成任务 / 帮助")
+                            Component.literal("点开选择：合成树 / 合成清单 / 自动合成任务 / 工作站管理 / 帮助")
                                     .withStyle(ChatFormatting.GRAY),
-                            Component.literal("快捷键 R 合成树 · T 任务 · H 帮助")
+                            Component.literal("快捷键 R 合成树 · T 任务 · H 帮助 · 1–5 选择")
                                     .withStyle(ChatFormatting.DARK_GRAY)),
                     mouseX, mouseY);
         }
