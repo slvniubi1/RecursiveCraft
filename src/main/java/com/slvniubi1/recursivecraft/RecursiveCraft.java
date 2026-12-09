@@ -261,6 +261,9 @@ public final class RecursiveCraft {
         System.out.println("[RCC] planner arithmetic selftest: " + (arithmeticOk ? "OK" : "MISMATCH"));
         boolean cycleOk = CraftPlanner.cycleDetectionSelfTest();
         System.out.println("[RCC] planner cycle selftest: " + (cycleOk ? "OK" : "MISMATCH"));
+        boolean renderDedupOk = CraftPlanner.renderInputDedupSelfTest();
+        System.out.println("[RCC] planner render input dedup selftest: "
+                + (renderDedupOk ? "OK" : "MISMATCH"));
         machineRecipeSnapshotSelfTest();
         machineExecutionBoundarySelfTest();
         String[] samples = {
