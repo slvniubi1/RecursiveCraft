@@ -52,6 +52,37 @@ public final class RecursiveCraft {
         }
     }
 
+    private static void machineStatusPayloadSelfTest(net.minecraft.server.MinecraftServer server) {
+        var lines = java.util.stream.IntStream.range(0, 32)
+                .mapToObj(i -> "状态详情 " + i).toList();
+        var payload = new com.slvniubi1.recursivecraft.network.MachineStatusPayload(
+                "测试机器", "只读快照", lines);
+        var buf = new net.minecraft.network.RegistryFriendlyByteBuf(
+                io.netty.buffer.Unpooled.buffer(), server.registryAccess());
+        try {
+            com.slvniubi1.recursivecraft.network.MachineStatusPayload.CODEC.encode(buf, payload);
+            var decoded = com.slvniubi1.recursivecraft.network.MachineStatusPayload.CODEC.decode(buf);
+            boolean roundtrip = decoded.machineName().equals("测试机器")
+                    && decoded.heading().equals("只读快照")
+                    && decoded.lines().size() == 32
+                    && decoded.lines().get(31).equals("状态详情 31");
+            var longText = new com.slvniubi1.recursivecraft.network.MachineStatusPayload(
+                    "机".repeat(80), "标".repeat(300),
+                    java.util.List.of("行".repeat(300)));
+            boolean bounded = longText.machineName().codePointCount(0, longText.machineName().length()) == 64
+                    && longText.heading().codePointCount(0, longText.heading().length()) == 256
+                    && longText.lines().get(0).codePointCount(0, longText.lines().get(0).length()) == 256;
+            System.out.println("[RCC] machine status payload selftest: "
+                    + (roundtrip && bounded ? "OK" : "MISMATCH")
+                    + " roundtrip=" + roundtrip + " bounded=" + bounded);
+        } catch (Throwable error) {
+            System.out.println("[RCC] machine status payload selftest failed: " + error);
+            error.printStackTrace(System.out);
+        } finally {
+            buf.release();
+        }
+    }
+
     private void onRegisterCommands(RegisterCommandsEvent event) {
         CraftCommand.register(event.getDispatcher(), event.getBuildContext());
     }
