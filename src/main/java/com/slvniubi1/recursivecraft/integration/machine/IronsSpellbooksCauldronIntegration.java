@@ -98,16 +98,16 @@ public final class IronsSpellbooksCauldronIntegration {
         Method getAllRecipes = recipeManager.getClass().getMethod("getAllRecipesFor", recipeTypeClass);
 
         appendRecipeCategory(registryClass, recipeManager, getAllRecipes,
-                "ALCHEMIST_CAULDRON_FILL_TYPE", "装液配方", details);
+                "ALCHEMIST_CAULDRON_FILL_TYPE", "装液配方", "fill", details);
         appendRecipeCategory(registryClass, recipeManager, getAllRecipes,
-                "ALCHEMIST_CAULDRON_EMPTY_TYPE", "取液配方", details);
+                "ALCHEMIST_CAULDRON_EMPTY_TYPE", "取液配方", "empty", details);
         appendRecipeCategory(registryClass, recipeManager, getAllRecipes,
-                "ALCHEMIST_CAULDRON_BREW_TYPE", "酿造配方", details);
+                "ALCHEMIST_CAULDRON_BREW_TYPE", "酿造配方", "brew", details);
     }
 
     private static void appendRecipeCategory(Class<?> registryClass, Object recipeManager,
                                              Method getAllRecipes, String fieldName,
-                                             String category, List<String> details)
+                                             String category, String kind, List<String> details)
             throws ReflectiveOperationException {
         Field typeField = registryClass.getField(fieldName);
         Object holder = typeField.get(null);
@@ -118,18 +118,86 @@ public final class IronsSpellbooksCauldronIntegration {
             return;
         }
 
-        List<String> ids = new ArrayList<>();
         int count = 0;
         for (Object recipeHolder : recipes) {
             count++;
-            if (ids.size() < 12) {
-                Class<?> holderClass = Class.forName("net.minecraft.world.item.crafting.RecipeHolder");
-                Object id = holderClass.getMethod("id").invoke(recipeHolder);
-                ids.add(String.valueOf(id));
-            }
+            if (count > 12) continue;
+            Class<?> holderClass = Class.forName("net.minecraft.world.item.crafting.RecipeHolder");
+            Object id = holderClass.getMethod("id").invoke(recipeHolder);
+            Object recipe = holderClass.getMethod("value").invoke(recipeHolder);
+            details.add(category + " " + id + "：" + describeRecipe(recipe, kind));
         }
-        String suffix = count > ids.size() ? "（另有 " + (count - ids.size()) + " 项）" : "";
-        String entries = ids.isEmpty() ? "无" : String.join("、", ids);
-        details.add(category + "（" + count + "）：" + entries + suffix);
+        details.add(category + "总数：" + count + (count > 12 ? "（仅展示前 12 项）" : ""));
     }
+
+    private static String describeRecipe(Object recipe, String kind)
+            throws ReflectiveOperationException {
+        if ("fill".equals(kind)) {
+            Object input = invoke(recipe, "input");
+            Object returned = invoke(recipe, "returned");
+            Object fluid = invoke(recipe, "result");
+            return "输入 " + describeIngredient(input) + " → 返回 " +
+                    describeItem(returned) + "；注入 " + describeFluid(fluid);
+        }
+        if ("empty".equals(kind)) {
+            Object input = invoke(recipe, "input");
+            Object result = invoke(recipe, "result");
+            Object fluid = invoke(recipe, "fluid");
+            return "输入 " + describeIngredient(input) + " + " +
+                    describeFluid(fluid) + " → " + describeItem(result);
+        }
+        if ("brew".equals(kind)) {
+            Object fluidIn = invoke(recipe, "fluidIn");
+            Object reagent = invoke(recipe, "reagent");
+            Object results = invoke(recipe, "results");
+            Object byproduct = invoke(recipe, "byproduct");
+            StringBuilder summary = new StringBuilder("基底 ")
+                    .append(describeFluid(fluidIn)).append(" + 试剂 ")
+                    .append(describeIngredient(reagent)).append(" → 流体产物 ");
+            if (results instanceof Iterable<?> fluids) {
+                List<String> rendered = new ArrayList<>();
+                for (Object fluid : fluids) rendered.add(describeFluid(fluid));
+                summary.append(rendered.isEmpty() ? "无" : String.join("、", rendered));
+            } else {
+                summary.append("未知");
+            }
+            if (byproduct instanceof java.util.Optional<?> optional && optional.isPresent()) {
+                summary.append("；副产物 ").append(describeItem(optional.get()));
+            }
+            return summary.toString();
+        }
+        return "不支持的配方类别";
+    }
+
+    private static Object invoke(Object target, String method)
+            throws ReflectiveOperationException {
+        return target.getClass().getMethod(method).invoke(target);
+    }
+
+    private static String describeIngredient(Object ingredient)
+            throws ReflectiveOperationException {
+        Object rawItems = invoke(ingredient, "getItems");
+        if (!(rawItems instanceof ItemStack[] items) || items.length == 0) return "无/未知";
+        List<String> names = new ArrayList<>();
+        for (int i = 0; i < Math.min(items.length, 5); i++) {
+            names.add(items[i].getHoverName().getString());
+        }
+        String suffix = items.length > names.size() ? " 等" : "";
+        return String.join(" / ", names) + suffix;
+    }
+
+    private static String describeItem(Object value) {
+        if (!(value instanceof ItemStack stack) || stack.isEmpty()) return "无";
+        return stack.getHoverName().getString() + " ×" + stack.getCount();
+    }
+
+    private static String describeFluid(Object value)
+            throws ReflectiveOperationException {
+        Method getAmount = value.getClass().getMethod("getAmount");
+        Method getFluid = value.getClass().getMethod("getFluid");
+        int amount = ((Number) getAmount.invoke(value)).intValue();
+        Fluid fluid = (Fluid) getFluid.invoke(value);
+        return BuiltInRegistries.FLUID.getKey(fluid) + " · " + amount + " mB";
+    }
+}
 }
