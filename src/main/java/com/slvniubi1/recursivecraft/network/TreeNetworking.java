@@ -113,7 +113,7 @@ public final class TreeNetworking {
             lines.add("输入槽：");
             snapshot.inputs().stream().limit(8).forEach(s ->
                     lines.add("  " + s.getHoverName().getString() + " × " + s.getCount()));
-            snapshot.details().stream().limit(8).forEach(lines::add);
+            snapshot.details().stream().limit(24).forEach(lines::add);
             lines.add("输出槽：");
             snapshot.outputs().stream().limit(8).forEach(s ->
                     lines.add("  " + s.getHoverName().getString() + " × " + s.getCount()));
@@ -121,7 +121,7 @@ public final class TreeNetworking {
             snapshot.availableRecipes().stream().limit(4).forEach(recipe ->
                     lines.add("  " + recipe.id() + "（" + recipe.durationTicks() + " tick）"));
             PacketDistributor.sendToPlayer(player, new MachineStatusPayload(name, "读取成功 · 只读快照",
-                    lines.stream().limit(12).toList()));
+                    lines.stream().limit(32).toList()));
         } catch (Throwable error) {
             System.err.println("[RCC] machine status adapter failed for " + machine.blockId() + ": " + error);
             PacketDistributor.sendToPlayer(player, new MachineStatusPayload(name, "读取失败",
