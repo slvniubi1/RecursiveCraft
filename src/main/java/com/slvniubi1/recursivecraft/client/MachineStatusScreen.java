@@ -75,11 +75,22 @@ public final class MachineStatusScreen extends RcScreen {
 
     @Override
     public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
+        int left = (width - 360) / 2;
+        int top = (height - 240) / 2;
         int visibleLines = 9;
         int maxOffset = Math.max(0, lines.size() - visibleLines);
+
+        // 只在状态文本视口内响应滚轮，避免鼠标位于返回按钮或面板外时意外滚动。
+        boolean insideTextViewport = mouseX >= left + 8 && mouseX <= left + 352
+                && mouseY >= top + 54 && mouseY <= top + 188;
+        if (!insideTextViewport || maxOffset == 0 || scrollY == 0) {
+            return false;
+        }
+
+        int previousOffset = scrollOffset;
         scrollOffset = Math.max(0, Math.min(maxOffset,
                 scrollOffset - (int) Math.signum(scrollY) * 3));
-        return true;
+        return scrollOffset != previousOffset;
     }
 
     @Override public void onClose() {
