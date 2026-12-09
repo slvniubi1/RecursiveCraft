@@ -20,7 +20,7 @@ import java.util.List;
  * <p>把清单里所有目标的基础材料需求合并，与提交网络库存对账；再列出没有 RS 样板的
  * 合成步骤。回答「还缺什么、哪几步要手搓」，而不是 0.20 那种逐目标独立的结论。</p>
  */
-public final class OrderAuditScreen extends Screen {
+public final class OrderAuditScreen extends RcScreen {
 
     private static final int MAX_WIDTH = 470;
     private static final int MAX_HEIGHT = 340;

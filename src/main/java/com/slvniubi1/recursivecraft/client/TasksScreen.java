@@ -22,7 +22,7 @@ import java.util.List;
  *
  * <p>每 2 秒自动向服务端请求一次最新列表；进度由 RS 自己推进，这里只读。</p>
  */
-public final class TasksScreen extends Screen {
+public final class TasksScreen extends RcScreen {
 
     private static final int MAX_WIDTH = 450;
     private static final int MAX_HEIGHT = 300;

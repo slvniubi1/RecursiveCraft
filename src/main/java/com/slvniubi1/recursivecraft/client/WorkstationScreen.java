@@ -15,7 +15,7 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 
 /** RS 网格内的已绑定工作站管理界面。 */
-public final class WorkstationScreen extends Screen {
+public final class WorkstationScreen extends RcScreen {
     private static WorkstationScreen active;
     private final Screen parent;
     private List<WorkstationListPayload.Entry> entries = List.of();

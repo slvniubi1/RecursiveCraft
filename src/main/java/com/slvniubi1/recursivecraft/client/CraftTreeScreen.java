@@ -84,7 +84,7 @@ import java.util.Map;
  *
  * <p>0.28：K 键打开合成清单批次库，保存 / 加载整份清单；清单模式顶栏也有「批次」按钮。</p>
  */
-public final class CraftTreeScreen extends Screen {
+public final class CraftTreeScreen extends RcScreen {
 
     private static final int MAX_WIDTH = 420;
     private static final int MAX_HEIGHT = 260;
