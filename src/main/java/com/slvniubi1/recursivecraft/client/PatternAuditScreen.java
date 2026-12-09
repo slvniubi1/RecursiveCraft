@@ -97,13 +97,13 @@ public final class PatternAuditScreen extends RcScreen {
     @Override
     public void render(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
         renderBackground(graphics, mouseX, mouseY, partialTick);
-        graphics.fill(left - 1, top - 1, left + panelW + 1, top + panelH + 1, 0xFF000000);
-        graphics.fill(left, top, left + panelW, top + panelH, 0xFF141414);
+        graphics.fill(left - 1, top - 1, left + panelW + 1, top + panelH + 1, 0xFF0E0E0E);
+        graphics.fill(left, top, left + panelW, top + panelH, 0xF01C1C1C);
 
         String title = data.list() ? "样板体检 · 合成清单"
                 : "样板体检 · " + data.target().getHoverName().getString() + " × " + data.count();
         graphics.drawString(font, font.plainSubstrByWidth(title, panelW - 20),
-                left + PAD, top + 5, 0xFFFFFF, true);
+                left + PAD, top + 5, 0xFFFFFF, false);
 
         String summary = "共 " + result.total() + " 步 · 有样板 " + result.ready()
                 + " · 缺样板 " + result.missingCount();
@@ -111,7 +111,7 @@ public final class PatternAuditScreen extends RcScreen {
         int summaryColor = !result.auditable() ? 0xFF5555
                 : result.missing().isEmpty() ? 0x55FF55 : 0xFFFF55;
         graphics.drawString(font, font.plainSubstrByWidth(summary, panelW - 120),
-                left + PAD, top + 19, summaryColor, true);
+                left + PAD, top + 19, summaryColor, false);
 
         hovered = -1;
         if (!result.auditable()) {
@@ -119,12 +119,12 @@ public final class PatternAuditScreen extends RcScreen {
                     ? "这张计划没有需要合成的步骤"
                     : "样板状态未知：没有连上 RS 网络，或当前界面查不到网络";
             graphics.drawString(font, font.plainSubstrByWidth(message, panelW - 20),
-                    left + PAD, listTop + 10, 0xFF5555, true);
+                    left + PAD, listTop + 10, 0xFF5555, false);
         } else if (result.missing().isEmpty()) {
             graphics.drawString(font, "✓ 全部 " + result.total() + " 个合成步骤都已有样板",
-                    left + PAD, listTop + 10, 0x55FF55, true);
+                    left + PAD, listTop + 10, 0x55FF55, false);
             graphics.drawString(font, "可以直接提交 RS 自动合成，或回树里继续看依赖",
-                    left + PAD, listTop + 24, 0x9E9E9E, true);
+                    left + PAD, listTop + 24, 0x9E9E9E, false);
         } else {
             graphics.enableScissor(left + 2, listTop, left + panelW - 2, listBottom);
             int y = listTop + 2 - scroll;
@@ -142,7 +142,7 @@ public final class PatternAuditScreen extends RcScreen {
         String hint = "点击定位 · Ctrl+C 复制 · L 方案库 · Esc 返回合成树";
         if (System.currentTimeMillis() < statusUntil) hint = status;
         graphics.drawString(font, font.plainSubstrByWidth(hint, panelW - 20),
-                left + PAD, listBottom + 6, 0xB8B8B8, true);
+                left + PAD, listBottom + 6, 0x7F7F7F, false);
 
         super.render(graphics, mouseX, mouseY, partialTick);
 
@@ -164,19 +164,19 @@ public final class PatternAuditScreen extends RcScreen {
             hoveredY = mouseY;
         }
 
-        graphics.drawString(font, "!", x + 4, y + 6, 0xFFFF55, true);
+        graphics.drawString(font, "!", x + 4, y + 6, 0xFFFF55, false);
         graphics.renderItem(item.stack(), x + 14, y + 3);
 
         String name = item.stack().getHoverName().getString();
         String amount = "×" + item.total();
         int amountW = font.width(amount);
         graphics.drawString(font, font.plainSubstrByWidth(name, right - x - 44 - amountW),
-                x + 34, y + 5, 0xFFFFFF, true);
-        graphics.drawString(font, amount, right - 4 - amountW, y + 5, 0xFFFFFF, true);
+                x + 34, y + 5, 0xFFFFFF, false);
+        graphics.drawString(font, amount, right - 4 - amountW, y + 5, 0xFFFFFF, false);
 
         String meta = item.station() + " " + item.crafts() + " 次 · 影响 " + item.dependents() + " 步";
         graphics.drawString(font, font.plainSubstrByWidth(meta, right - x - 40),
-                x + 34, y + 17, 0x8FD8FF, true);
+                x + 34, y + 17, 0x8FD8FF, false);
 
         StringBuilder suggestion = new StringBuilder("样板：产出 ×")
                 .append(Math.max(1, item.perCraft()));
@@ -192,7 +192,7 @@ public final class PatternAuditScreen extends RcScreen {
             }
         }
         graphics.drawString(font, font.plainSubstrByWidth(suggestion.toString(), right - x - 36),
-                x + 34, y + 28, 0xFFAA66, true);
+                x + 34, y + 28, 0xFFAA66, false);
     }
 
     private Component tooltip(PatternAudit.Missing item) {

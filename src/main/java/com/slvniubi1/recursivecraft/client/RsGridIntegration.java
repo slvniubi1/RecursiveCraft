@@ -49,20 +49,20 @@ public final class RsGridIntegration {
         }
     }
 
-    /** 打开统一入口菜单：合成树 / 清单 / 任务 / 帮助。 */
+    /** 打开统一入口菜单：合成树 / 清单 / 任务 / 工作站 / 帮助。 */
     private static void openMenu(AbstractGridScreen<?> grid) {
         Minecraft client = Minecraft.getInstance();
         List<MainMenuScreen.Item> items = List.of(
                 new MainMenuScreen.Item("合成树", new ItemStack(net.minecraft.world.item.Items.CRAFTING_TABLE),
                         "R", () -> openForLastHovered(grid)),
                 new MainMenuScreen.Item("合成清单", new ItemStack(net.minecraft.world.item.Items.CHEST),
-                        "", RsGridIntegration::openList),
+                        "2", RsGridIntegration::openList),
                 new MainMenuScreen.Item("自动合成任务", new ItemStack(net.minecraft.world.item.Items.CLOCK),
                         "T", RsGridIntegration::openTasks),
                 new MainMenuScreen.Item("工作站管理", new ItemStack(net.minecraft.world.item.Items.COMPASS),
-                        "5", () -> WorkstationScreen.open(grid)),
+                        "4", () -> WorkstationScreen.open(grid)),
                 new MainMenuScreen.Item("帮助与快捷键", new ItemStack(net.minecraft.world.item.Items.BOOK),
-                        "H", () -> client.setScreen(new HelpScreen(grid))));
+                        "5", () -> client.setScreen(new HelpScreen(grid))));
         client.setScreen(new MainMenuScreen(grid, items));
     }
 

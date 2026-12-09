@@ -78,11 +78,11 @@ public final class BatchPreviewScreen extends RcScreen {
     @Override
     public void render(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
         renderBackground(graphics, mouseX, mouseY, partialTick);
-        graphics.fill(left - 1, top - 1, left + panelW + 1, top + panelH + 1, 0xFF000000);
-        graphics.fill(left, top, left + panelW, top + panelH, 0xFF141414);
+        graphics.fill(left - 1, top - 1, left + panelW + 1, top + panelH + 1, 0xFF0E0E0E);
+        graphics.fill(left, top, left + panelW, top + panelH, 0xF01C1C1C);
 
         graphics.drawString(font, (data.list() ? "清单预演 · " : "目标预演 · ")
-                + data.entries().size() + " 项", left + PAD, top + 6, 0xFFFFFF, true);
+                + data.entries().size() + " 项", left + PAD, top + 6, 0xFFFFFF, false);
 
         String summary = "可提交 " + data.readyCount() + " · 缺样板 " + data.noPatternCount()
                 + " · 缺材料 " + data.missingCount() + " · 其它 "
@@ -90,18 +90,18 @@ public final class BatchPreviewScreen extends RcScreen {
         int color = data.readyCount() == data.entries().size() && !data.entries().isEmpty()
                 ? 0x55FF55 : 0xFFFF55;
         graphics.drawString(font, font.plainSubstrByWidth(summary, panelW - 20),
-                left + PAD, top + 20, color, true);
+                left + PAD, top + 20, color, false);
 
         String hint = System.currentTimeMillis() < statusUntil ? status
                 : "预演只读取 RS 网络，不会提交任何任务";
         graphics.drawString(font, font.plainSubstrByWidth(hint, panelW - 20),
-                left + PAD, top + 36, 0x9E9E9E, true);
+                left + PAD, top + 36, 0x9E9E9E, false);
 
         hovered = -1;
         graphics.enableScissor(left + 2, listTop, left + panelW - 2, listBottom);
         if (data.entries().isEmpty()) {
             graphics.drawString(font, "没有可预演的目标：先在树里点「＋清单」",
-                    left + PAD, listTop + 10, 0x9E9E9E, true);
+                    left + PAD, listTop + 10, 0x9E9E9E, false);
         }
         int y = listTop + 2 - scroll;
         for (int i = 0; i < data.entries().size(); i++) {
@@ -115,7 +115,7 @@ public final class BatchPreviewScreen extends RcScreen {
 
         graphics.fill(left + PAD, listBottom, left + panelW - PAD, listBottom + 1, 0xFF3A3A3A);
         graphics.drawString(font, "点击条目回树定位 · Esc 返回",
-                left + PAD, top + panelH - 19, 0xB8B8B8, true);
+                left + PAD, top + panelH - 19, 0x7F7F7F, false);
 
         super.render(graphics, mouseX, mouseY, partialTick);
     }
@@ -132,10 +132,10 @@ public final class BatchPreviewScreen extends RcScreen {
 
         graphics.drawString(font,
                 font.plainSubstrByWidth(entry.label() + " × " + entry.count(), panelW - 110),
-                x + 4, y + 4, 0xFFFFFF, true);
+                x + 4, y + 4, 0xFFFFFF, false);
         String state = friendlyType(entry.type());
         graphics.drawString(font, state, right - font.width(state) - 4, y + 4,
-                typeColor(entry.type()), true);
+                typeColor(entry.type()), false);
 
         StringBuilder detail = new StringBuilder();
         if ("SUCCESS".equals(entry.type())) {
@@ -155,9 +155,9 @@ public final class BatchPreviewScreen extends RcScreen {
             detail.append("RS 无法完成这条目标");
         }
         graphics.drawString(font, font.plainSubstrByWidth(detail.toString(), panelW - 30),
-                x + 4, y + 18, 0xFFAA66, true);
+                x + 4, y + 18, 0xFFAA66, false);
         graphics.drawString(font, font.plainSubstrByWidth(entry.type(), panelW - 30),
-                x + 4, y + 29, 0xB8B8B8, true);
+                x + 4, y + 29, 0x7F7F7F, false);
     }
 
     private static String friendlyType(String type) {

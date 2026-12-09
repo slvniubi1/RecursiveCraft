@@ -919,6 +919,27 @@ public final class RecursiveCraft {
                         && decodedList.batches().get(0).name().equals("主基地")
                         && decodedList.batches().get(0).items().size() == 2
                         && decodedList.batches().get(0).items().get(0).getCount() == 32;
+
+                // 0.29：批次 JSON 导出 / 导入往返，外加导入包的编解码
+                String batchJson = com.slvniubi1.recursivecraft.plan.CraftBatchJson.toJson(list.batches());
+                var parsedBatches = com.slvniubi1.recursivecraft.plan.CraftBatchJson.fromJson(batchJson);
+                boolean jsonOk = parsedBatches.size() == 1
+                        && parsedBatches.get(0).name().equals("主基地")
+                        && parsedBatches.get(0).items().size() == 2
+                        && parsedBatches.get(0).items().get(0).getCount() == 32;
+                var importPayload = new com.slvniubi1.recursivecraft.network.CraftBatchImportPayload(parsedBatches);
+                var importBuf = new net.minecraft.network.RegistryFriendlyByteBuf(
+                        io.netty.buffer.Unpooled.buffer(), server.registryAccess());
+                try {
+                    com.slvniubi1.recursivecraft.network.CraftBatchImportPayload.CODEC.encode(importBuf, importPayload);
+                    var decodedImport = com.slvniubi1.recursivecraft.network.CraftBatchImportPayload.CODEC.decode(importBuf);
+                    jsonOk = jsonOk && decodedImport.batches().size() == 1
+                            && decodedImport.batches().get(0).items().size() == 2;
+                } finally {
+                    importBuf.release();
+                }
+                roundtrip = roundtrip && jsonOk;
+                System.out.println("[RCC] craft batch json selftest: " + (jsonOk ? "OK" : "MISMATCH"));
             } finally {
                 buf.release();
             }
