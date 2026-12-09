@@ -1478,7 +1478,9 @@ public final class RecursiveCraft {
                 level.setBlockAndUpdate(rsCablePos, rsCableBlock.defaultBlockState());
                 level.setBlockAndUpdate(rsCable2Pos, rsCableBlock.defaultBlockState());
                 rsPhase = 1;
-                rsDelay = 20;
+                // 网络还要再 tick 几轮才认邻居。CI 上 20 tick 偶尔不够，
+                // 表现为 aggregate 只看到一张非空网络（inserted=0），放到 60 更稳。
+                rsDelay = 60;
                 return;
             }
 
