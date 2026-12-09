@@ -107,6 +107,8 @@ public final class CraftTreeScreen extends RcScreen {
     private int sideLeft;
     private final List<int[]> dashboardMissingBounds = new ArrayList<>();
     private final List<ItemStack> dashboardMissingStacks = new ArrayList<>();
+    private final List<int[]> dashboardStationBounds = new ArrayList<>();
+    private final List<String> dashboardStationNames = new ArrayList<>();
     private int listTop;
     private int listBottom;
     private int controlsY;
@@ -1234,6 +1236,8 @@ public final class CraftTreeScreen extends RcScreen {
     private void renderDashboard(GuiGraphics graphics) {
         dashboardMissingBounds.clear();
         dashboardMissingStacks.clear();
+        dashboardStationBounds.clear();
+        dashboardStationNames.clear();
         int x = sideLeft + 12;
         int right = left + panelW - 12;
         int y = top + 12;
@@ -1247,11 +1251,31 @@ public final class CraftTreeScreen extends RcScreen {
         y += 34;
         String pattern = data.patternedSteps() < 0 ? "未统计" : data.patternedSteps() + " / " + data.craftSteps();
         drawDashboardMetric(graphics, x, right, y, "RS 样板覆盖", pattern, data.patternedSteps() >= data.craftSteps() ? 0xFF70D99A : 0xFFFFC078);
-        y += 42;
+        y += 38;
+        if (!data.stations().isEmpty()) {
+            graphics.drawString(font, "工作站", x, y, 0xFF9BD9BB, true);
+            y += 14;
+            int stationShown = Math.min(3, data.stations().size());
+            for (int i = 0; i < stationShown && y < top + panelH - 145; i++) {
+                CraftTreePayload.StationEntry station = data.stations().get(i);
+                graphics.fill(x, y - 2, right, y + 15, 0xFF203B30);
+                String label = station.name() + " ×" + station.crafts();
+                graphics.drawString(font, font.plainSubstrByWidth(label, right - x - 8),
+                        x + 5, y + 2, 0xFFB9E8D2, false);
+                dashboardStationBounds.add(new int[]{x, right, y - 2, y + 15});
+                dashboardStationNames.add(station.name());
+                y += 19;
+            }
+            if (data.stations().size() > stationShown) {
+                graphics.drawString(font, "另有 " + (data.stations().size() - stationShown) + " 个工作站",
+                        x, y, 0xFF9BB7A8, false);
+                y += 14;
+            }
+        }
         graphics.fill(x, y, right, y + 1, 0xFF315747);
-        y += 10;
+        y += 8;
         graphics.drawString(font, "缺料清单", x, y, 0xFFFFA39A, true);
-        y += 16;
+        y += 15;
         if (data.bases().isEmpty()) {
             graphics.drawString(font, "材料已齐", x, y, 0xFF70D99A, false);
         } else {
@@ -1272,6 +1296,20 @@ public final class CraftTreeScreen extends RcScreen {
         graphics.fill(x, footerY, right, footerY + 1, 0xFF315747);
         graphics.drawString(font, data.aggregated() ? "聚合库存仅用于规划" : "库存按当前 RS 网络统计", x, footerY + 9, 0xFF9BB7A8, false);
         graphics.drawString(font, "P 工序 · B 样板 · V 预演", x, footerY + 22, 0xFF83BFA5, false);
+    }
+
+    /** 点击右侧工作站卡片后，定位左侧对应的机器合成步骤。 */
+    private void focusStationInTree(String stationName) {
+        if (stationName == null || stationName.isBlank()) return;
+        for (int i = 0; i < visible.size(); i++) {
+            CraftTreePayload.Entry entry = visible.get(i);
+            if (stationName.equals(entry.station())) {
+                scroll = Mth.clamp(i * ROW, 0, maxScroll());
+                setStatus("已定位工作站：" + stationName, 0xFF8DDBB5, 2200);
+                return;
+            }
+        }
+        setStatus("当前筛选结果中没有该工作站的步骤", 0xFFFFC078, 3000);
     }
 
     /** 点击右侧缺料卡片后，在左侧树中定位对应物品。 */
@@ -1347,6 +1385,14 @@ public final class CraftTreeScreen extends RcScreen {
         }
         if (button == 0) {
             if (panelW >= 560 && mouseX >= sideLeft) {
+                for (int i = 0; i < dashboardStationBounds.size(); i++) {
+                    int[] bounds = dashboardStationBounds.get(i);
+                    if (mouseX >= bounds[0] && mouseX <= bounds[1]
+                            && mouseY >= bounds[2] && mouseY <= bounds[3]) {
+                        focusStationInTree(dashboardStationNames.get(i));
+                        return true;
+                    }
+                }
                 for (int i = 0; i < dashboardMissingBounds.size(); i++) {
                     int[] bounds = dashboardMissingBounds.get(i);
                     if (mouseX >= bounds[0] && mouseX <= bounds[1]
