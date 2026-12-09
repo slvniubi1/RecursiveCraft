@@ -19,9 +19,18 @@ public record MachineStatusPayload(String machineName, String heading, List<Stri
             StreamCodec.of(MachineStatusPayload::encode, MachineStatusPayload::decode);
 
     public MachineStatusPayload {
-        machineName = machineName == null ? "" : machineName;
-        heading = heading == null ? "" : heading;
-        lines = lines == null ? List.of() : List.copyOf(lines);
+        machineName = bounded(machineName, 64);
+        heading = bounded(heading, 256);
+        lines = lines == null ? List.of() : lines.stream()
+                .map(line -> bounded(line, 256))
+                .toList();
+    }
+
+    private static String bounded(String value, int maxCodePoints) {
+        if (value == null || value.isEmpty()) return "";
+        return value.codePoints().limit(maxCodePoints)
+                .collect(StringBuilder::new, StringBuilder::appendCodePoint, StringBuilder::append)
+                .toString();
     }
 
     private static void encode(RegistryFriendlyByteBuf buf, MachineStatusPayload payload) {
@@ -29,7 +38,7 @@ public record MachineStatusPayload(String machineName, String heading, List<Stri
         buf.writeUtf(payload.heading(), 256);
         buf.writeVarInt(Math.min(payload.lines().size(), 32));
         for (String line : payload.lines().stream().limit(32).toList()) {
-            buf.writeUtf(line == null ? "" : line, 256);
+            buf.writeUtf(line, 256);
         }
     }
 
