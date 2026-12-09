@@ -52,13 +52,16 @@ public final class MachineWorkstationScreen extends RcScreen {
             int y = top + 55 + i * 25;
             addRenderableWidget(Button.builder(Component.literal("打开"), b ->
                     PacketDistributor.sendToServer(new MachineWorkstationActionPayload("open", entry.name())))
-                    .bounds(left + 184, y, 52, 20).build());
+                    .bounds(left + 184, y, 42, 20).build());
+            addRenderableWidget(Button.builder(Component.literal("状态"), b ->
+                    MachineStatusScreen.open(this, entry.name()))
+                    .bounds(left + 228, y, 42, 20).build());
             addRenderableWidget(Button.builder(Component.literal("选中"), b ->
                     PacketDistributor.sendToServer(new MachineWorkstationActionPayload("use", entry.name())))
-                    .bounds(left + 240, y, 52, 20).build());
+                    .bounds(left + 272, y, 42, 20).build());
             addRenderableWidget(Button.builder(Component.literal("移除"), b ->
                     PacketDistributor.sendToServer(new MachineWorkstationActionPayload("remove", entry.name())))
-                    .bounds(left + 296, y, 52, 20).build());
+                    .bounds(left + 316, y, 42, 20).build());
         }
         addRenderableWidget(Button.builder(Component.literal("刷新"), b ->
                 PacketDistributor.sendToServer(new MachineWorkstationActionPayload("list", "")))
