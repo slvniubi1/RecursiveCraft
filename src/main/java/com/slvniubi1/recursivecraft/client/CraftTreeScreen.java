@@ -1307,15 +1307,33 @@ public final class CraftTreeScreen extends RcScreen {
         if (data.bases().isEmpty()) {
             graphics.drawString(font, "材料已齐", x, y, 0xFF70D99A, false);
         } else {
+            long totalGap = data.bases().stream().mapToLong(CraftTreePayload.BaseEntry::amount)
+                    .reduce(0L, (a, b) -> a > Long.MAX_VALUE - b ? Long.MAX_VALUE : a + b);
+            graphics.drawString(font, "共缺 " + totalGap + " 件材料",
+                    x, y, 0xFFFFB1A8, false);
+            y += 14;
             for (CraftTreePayload.BaseEntry base : data.bases()) {
-                graphics.fill(x, y - 4, right, y + 15, 0xFF203B30);
-                graphics.renderItem(base.stack(), x, y - 3);
-                dashboardMissingBounds.add(new int[]{x, right, y - 4, y + 15});
+                long available = 0;
+                for (CraftTreePayload.Entry entry : data.entries()) {
+                    if (entry.kind() == CraftPlanner.Kind.BASE.ordinal()
+                            && ItemStack.isSameItem(entry.stack(), base.stack())) {
+                        available = Math.max(0, entry.stock());
+                        break;
+                    }
+                }
+                long demand = base.amount() > Long.MAX_VALUE - available
+                        ? Long.MAX_VALUE : base.amount() + available;
+                graphics.fill(x, y - 3, right, y + 25, 0xFF203B30);
+                graphics.renderItem(base.stack(), x, y - 1);
+                dashboardMissingBounds.add(new int[]{x, right, y - 3, y + 25});
                 dashboardMissingStacks.add(base.stack().copy());
-                String label = base.stack().getHoverName().getString() + " ×" + base.amount();
+                String label = base.stack().getHoverName().getString();
                 graphics.drawString(font, font.plainSubstrByWidth(label, right - x - 26),
-                        x + 24, y + 1, 0xFFFFB1A8, false);
-                y += 20;
+                        x + 24, y - 1, 0xFFFFD0C9, false);
+                String detail = "需 " + demand + "  库 " + available + "  缺 " + base.amount();
+                graphics.drawString(font, font.plainSubstrByWidth(detail, right - x - 26),
+                        x + 24, y + 11, 0xFFFFA39A, false);
+                y += 30;
             }
         }
         graphics.disableScissor();
@@ -1345,7 +1363,7 @@ public final class CraftTreeScreen extends RcScreen {
         int height = 12 + 20 + 4 * 34 + 36;
         if (!data.targets().isEmpty()) height += 14 + data.targets().size() * 20 + 4;
         if (!data.stations().isEmpty()) height += 14 + data.stations().size() * 19 + 4;
-        height += 8 + 15 + (data.bases().isEmpty() ? 12 : data.bases().size() * 20);
+        height += 8 + 15 + (data.bases().isEmpty() ? 12 : 14 + 12 + data.bases().size() * 30);
         return height;
     }
 
