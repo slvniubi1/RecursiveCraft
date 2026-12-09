@@ -1280,9 +1280,10 @@ public final class CraftTreeScreen extends RcScreen {
             for (CraftTreePayload.TargetEntry target : data.targets()) {
                 graphics.fill(x, y - 3, right, y + 15, 0xFF203B30);
                 graphics.renderItem(target.stack(), x, y - 2);
-                addDashboardHitbox(dashboardTargetBounds, x, right, y - 3, y + 15,
-                        viewTop, viewBottom);
-                dashboardTargetStacks.add(target.stack().copy());
+                if (addDashboardHitbox(dashboardTargetBounds, x, right, y - 3, y + 15,
+                        viewTop, viewBottom)) {
+                    dashboardTargetStacks.add(target.stack().copy());
+                }
                 String label = target.stack().getHoverName().getString() + " ×" + target.count();
                 graphics.drawString(font, font.plainSubstrByWidth(label, right - x - 26),
                         x + 24, y + 1, 0xFFB9E8D2, false);
@@ -1300,9 +1301,10 @@ public final class CraftTreeScreen extends RcScreen {
                 if (!station.fuel().isEmpty()) label += " · " + station.fuel();
                 graphics.drawString(font, font.plainSubstrByWidth(label, right - x - 8),
                         x + 5, y + 2, 0xFFB9E8D2, false);
-                addDashboardHitbox(dashboardStationBounds, x, right, y - 2, y + 15,
-                        viewTop, viewBottom);
-                dashboardStationNames.add(station.name());
+                if (addDashboardHitbox(dashboardStationBounds, x, right, y - 2, y + 15,
+                        viewTop, viewBottom)) {
+                    dashboardStationNames.add(station.name());
+                }
                 y += 19;
             }
             y += 4;
@@ -1333,9 +1335,10 @@ public final class CraftTreeScreen extends RcScreen {
                         ? Long.MAX_VALUE : base.amount() + available;
                 graphics.fill(x, y - 3, right, y + 25, 0xFF203B30);
                 graphics.renderItem(base.stack(), x, y - 1);
-                addDashboardHitbox(dashboardMissingBounds, x, right, y - 3, y + 25,
-                        viewTop, viewBottom);
-                dashboardMissingStacks.add(base.stack().copy());
+                if (addDashboardHitbox(dashboardMissingBounds, x, right, y - 3, y + 25,
+                        viewTop, viewBottom)) {
+                    dashboardMissingStacks.add(base.stack().copy());
+                }
                 String label = base.stack().getHoverName().getString();
                 graphics.drawString(font, font.plainSubstrByWidth(label, right - x - 26),
                         x + 24, y - 1, 0xFFFFD0C9, false);
@@ -1368,11 +1371,13 @@ public final class CraftTreeScreen extends RcScreen {
     }
 
     /** 只让当前可视区域内的概览行响应点击，避免滚出视口的项目仍可被点中。 */
-    private static void addDashboardHitbox(List<int[]> bounds, int x1, int x2,
-                                           int y1, int y2, int viewTop, int viewBottom) {
+    private static boolean addDashboardHitbox(List<int[]> bounds, int x1, int x2,
+                                               int y1, int y2, int viewTop, int viewBottom) {
         int clippedTop = Math.max(y1, viewTop);
         int clippedBottom = Math.min(y2, viewBottom);
-        if (clippedBottom > clippedTop) bounds.add(new int[]{x1, x2, clippedTop, clippedBottom});
+        if (clippedBottom <= clippedTop) return false;
+        bounds.add(new int[]{x1, x2, clippedTop, clippedBottom});
+        return true;
     }
 
     /** 右侧概览栏完整内容高度，用于独立滚动范围计算。 */
