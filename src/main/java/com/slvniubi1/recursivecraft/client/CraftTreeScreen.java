@@ -1290,7 +1290,11 @@ public final class CraftTreeScreen extends RcScreen {
             graphics.drawString(font, "预计产出", x, y, 0xFF9BD9BB, true);
             y += 14;
             for (CraftTreePayload.TargetEntry target : data.targets()) {
-                graphics.fill(x, y - 3, right, y + 15, 0xFF203B30);
+                boolean rowHovered = dashboardRowHovered(mouseX, mouseY, x, right,
+                        y - 3, y + 15, viewTop, viewBottom);
+                graphics.fill(x, y - 3, right, y + 15,
+                        rowHovered ? 0xFF315B46 : 0xFF203B30);
+                if (rowHovered) graphics.fill(x, y - 3, x + 2, y + 15, 0xFF8DDBB5);
                 graphics.renderItem(target.stack(), x, y - 2);
                 if (addDashboardHitbox(dashboardTargetBounds, x, right, y - 3, y + 15,
                         viewTop, viewBottom)) {
@@ -1312,7 +1316,11 @@ public final class CraftTreeScreen extends RcScreen {
             graphics.drawString(font, "工作站", x, y, 0xFF9BD9BB, true);
             y += 14;
             for (CraftTreePayload.StationEntry station : data.stations()) {
-                graphics.fill(x, y - 2, right, y + 15, 0xFF203B30);
+                boolean rowHovered = dashboardRowHovered(mouseX, mouseY, x, right,
+                        y - 2, y + 15, viewTop, viewBottom);
+                graphics.fill(x, y - 2, right, y + 15,
+                        rowHovered ? 0xFF315B46 : 0xFF203B30);
+                if (rowHovered) graphics.fill(x, y - 2, x + 2, y + 15, 0xFF8DDBB5);
                 String label = station.name() + " ×" + station.crafts();
                 if (!station.fuel().isEmpty()) label += " · " + station.fuel();
                 graphics.drawString(font, font.plainSubstrByWidth(label, right - x - 8),
@@ -1353,7 +1361,11 @@ public final class CraftTreeScreen extends RcScreen {
                 }
                 long demand = base.amount() > Long.MAX_VALUE - available
                         ? Long.MAX_VALUE : base.amount() + available;
-                graphics.fill(x, y - 3, right, y + 25, 0xFF203B30);
+                boolean rowHovered = dashboardRowHovered(mouseX, mouseY, x, right,
+                        y - 3, y + 25, viewTop, viewBottom);
+                graphics.fill(x, y - 3, right, y + 25,
+                        rowHovered ? 0xFF493A36 : 0xFF203B30);
+                if (rowHovered) graphics.fill(x, y - 3, x + 2, y + 25, 0xFFFFA39A);
                 graphics.renderItem(base.stack(), x, y - 1);
                 if (addDashboardHitbox(dashboardMissingBounds, x, right, y - 3, y + 25,
                         viewTop, viewBottom)) {
@@ -1423,6 +1435,15 @@ public final class CraftTreeScreen extends RcScreen {
         }
         double progress = (thumbY - geometry[1]) / travel;
         dashboardScroll = Mth.clamp((int) Math.round(progress * geometry[5]), 0, geometry[5]);
+    }
+
+    /** 鼠标位于当前可视的概览条目内时启用悬停高亮。 */
+    private static boolean dashboardRowHovered(double mouseX, double mouseY,
+                                               int x1, int x2, int y1, int y2,
+                                               int viewTop, int viewBottom) {
+        return mouseX >= x1 && mouseX <= x2
+                && mouseY >= Math.max(y1, viewTop)
+                && mouseY < Math.min(y2, viewBottom);
     }
 
     /** 只让当前可视区域内的概览行响应点击，避免滚出视口的项目仍可被点中。 */
