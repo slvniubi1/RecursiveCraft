@@ -25,6 +25,51 @@ public final class TreeNetworking {
 
     private TreeNetworking() {}
 
+    private static void openBoundMachineGui(ServerPlayer player, String name) {
+        BoundMachineStore.Machine machine = BoundMachineStore.get(player).stream()
+                .filter(m -> m.name().equalsIgnoreCase(name)).findFirst().orElse(null);
+        if (machine == null) {
+            player.displayClientMessage(net.minecraft.network.chat.Component.literal("找不到这台绑定机器"), true);
+            return;
+        }
+        var server = player.getServer();
+        if (server == null) return;
+        var dimensionKey = net.minecraft.resources.ResourceKey.create(
+                net.minecraft.core.registries.Registries.DIMENSION, machine.dimension());
+        var level = server.getLevel(dimensionKey);
+        if (level == null || !level.hasChunkAt(machine.pos())) {
+            player.displayClientMessage(net.minecraft.network.chat.Component.literal(
+                    "机器所在维度或区块当前不可用；为避免强制加载区块，已取消打开"), true);
+            return;
+        }
+        var actualBlockId = net.minecraft.core.registries.BuiltInRegistries.BLOCK
+                .getKey(level.getBlockState(machine.pos()).getBlock());
+        if (!machine.blockId().equals(actualBlockId)) {
+            player.displayClientMessage(net.minecraft.network.chat.Component.literal(
+                    "绑定位置的方块已改变，请重新绑定机器"), true);
+            return;
+        }
+        var blockEntity = level.getBlockEntity(machine.pos());
+        if (blockEntity == null) {
+            player.displayClientMessage(net.minecraft.network.chat.Component.literal(
+                    "机器方块实体不存在或尚未加载"), true);
+            return;
+        }
+        boolean opened;
+        try {
+            opened = com.slvniubi1.recursivecraft.integration.machine.MachineAdapterRegistry
+                    .openRemoteGui(player, level, machine.pos(), machine.blockId(), blockEntity);
+        } catch (Throwable error) {
+            System.err.println("[RCC] remote machine GUI adapter failed for "
+                    + machine.blockId() + ": " + error);
+            opened = false;
+        }
+        if (!opened) {
+            player.displayClientMessage(net.minecraft.network.chat.Component.literal(
+                    "这台机器尚未安装远程 GUI 适配器；不会强行打开不兼容的界面"), true);
+        }
+    }
+
     public static void sendMachineWorkstations(ServerPlayer player) {
         List<MachineWorkstationListPayload.Entry> entries = BoundMachineStore.get(player).stream()
                 .map(m -> new MachineWorkstationListPayload.Entry(m.name(), m.dimension().toString(),
@@ -72,6 +117,7 @@ public final class TreeNetworking {
                     switch (payload.action()) {
                         case "use" -> BoundMachineStore.select(player, payload.name());
                         case "remove" -> BoundMachineStore.remove(player, payload.name());
+                        case "open" -> openBoundMachineGui(player, payload.name());
                         default -> { }
                     }
                     sendMachineWorkstations(player);
