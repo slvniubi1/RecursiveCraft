@@ -90,7 +90,11 @@ final class PatternlessSmithing {
 
         long inserted = storage.insert(output, outputCount, Action.EXECUTE, actor);
         if (inserted != outputCount) {
-            if (inserted > 0) storage.extract(output, inserted, Action.EXECUTE, actor);
+            boolean outputRemoved = inserted == 0
+                    || storage.extract(output, inserted, Action.EXECUTE, actor) == inserted;
+            if (!outputRemoved) {
+                return AutocraftResult.error("产物写入失败且部分产物无法撤回；为避免重复物品，未恢复材料，请检查网络库存");
+            }
             return restore(storage, extracted, actor)
                     ? AutocraftResult.error("产物写入失败，材料已回滚")
                     : AutocraftResult.error("产物写入失败，材料回滚不完整；请检查网络库存");
