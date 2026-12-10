@@ -216,9 +216,8 @@ final class PatternlessCrafting {
                 assignmentIngredients = ingredients.stream()
                         .filter(ingredient -> !ingredient.isEmpty()).toList();
             }
-            int[] assignmentOrder = ingredientOrder(assignmentIngredients, stock);
-            if (!assignIngredients(assignmentIngredients, assignmentOrder, 0,
-                    slots, stock, used, costs)) continue;
+            List<IngredientOption> assignmentOrder = ingredientOrder(assignmentIngredients, stock);
+            if (!assignIngredients(assignmentOrder, 0, slots, stock, used, costs)) continue;
 
             CraftingInput input = CraftingInput.of(width, height, Arrays.asList(slots));
             if (!recipe.matches(input, level)) continue;
@@ -261,54 +260,60 @@ final class PatternlessCrafting {
      * ingredient (for example, a broad tag followed by an exact ingredient).
      * Backtracking preserves slot order for shaped recipes while trying alternatives.
      */
+    /** A precomputed ingredient choice list keeps sorting and backtracking cheap. */
+    private record IngredientOption(int slot, boolean empty, List<Item> candidates) {}
+
     /**
-     * Assign the most restrictive ingredients first. A tag with many possible
-     * items must not take stock that is the only match for a later exact ingredient.
-     * The original slot index is retained so shaped recipe geometry is unchanged.
+     * Enumerate each ingredient's available item choices exactly once, then assign
+     * the most restrictive ingredients first. Empty shaped slots remain in their
+     * original positions and are processed last.
      */
-    private static int[] ingredientOrder(List<Ingredient> ingredients, Map<Item, Long> stock) {
-        return java.util.stream.IntStream.range(0, ingredients.size()).boxed()
-                .sorted(Comparator.comparingInt(index -> availableOptions(
-                        ingredients.get(index), stock)))
-                .mapToInt(Integer::intValue).toArray();
+    private static List<IngredientOption> ingredientOrder(List<Ingredient> ingredients,
+                                                           Map<Item, Long> stock) {
+        List<IngredientOption> order = new ArrayList<>(ingredients.size());
+        for (int slot = 0; slot < ingredients.size(); slot++) {
+            Ingredient ingredient = ingredients.get(slot);
+            if (ingredient.isEmpty()) {
+                order.add(new IngredientOption(slot, true, List.of()));
+                continue;
+            }
+            List<Item> candidates = ingredient.getItems().stream()
+                    .filter(PatternlessItemSupport::isRepresentableByItemResource)
+                    .map(ItemStack::getItem)
+                    .distinct()
+                    .filter(item -> stock.getOrDefault(item, 0L) > 0)
+                    .toList();
+            order.add(new IngredientOption(slot, false, candidates));
+        }
+        order.sort(Comparator.comparingInt(option ->
+                option.empty() ? Integer.MAX_VALUE : option.candidates().size()));
+        return order;
     }
 
-    private static int availableOptions(Ingredient ingredient, Map<Item, Long> stock) {
-        if (ingredient.isEmpty()) return Integer.MAX_VALUE;
-        return (int) ingredient.getItems().stream()
-                .filter(PatternlessItemSupport::isRepresentableByItemResource)
-                .map(ItemStack::getItem).distinct()
-                .filter(item -> stock.getOrDefault(item, 0L) > 0)
-                .count();
-    }
-
-    private static boolean assignIngredients(List<Ingredient> ingredients, int[] order, int index,
+    private static boolean assignIngredients(List<IngredientOption> order, int index,
                                               ItemStack[] slots, Map<Item, Long> stock,
                                               Map<Item, Long> used, Map<Item, Long> costs) {
-        if (index >= order.length) return true;
-        int slot = order[index];
-        Ingredient ingredient = ingredients.get(slot);
-        if (ingredient.isEmpty()) {
-            return assignIngredients(ingredients, order, index + 1,
-                    slots, stock, used, costs);
+        if (index >= order.size()) return true;
+        IngredientOption option = order.get(index);
+        if (option.empty()) {
+            return assignIngredients(order, index + 1, slots, stock, used, costs);
         }
+        // Fail immediately when this ingredient has no item currently in stock.
+        if (option.candidates().isEmpty()) return false;
 
-        for (ItemStack option : ingredient.getItems()) {
-            if (!PatternlessItemSupport.isRepresentableByItemResource(option)) continue;
-            Item candidate = option.getItem();
+        for (Item candidate : option.candidates()) {
             long available = stock.getOrDefault(candidate, 0L)
                     - used.getOrDefault(candidate, 0L);
             if (available <= 0) continue;
 
-            slots[slot] = new ItemStack(candidate);
+            slots[option.slot()] = new ItemStack(candidate);
             used.merge(candidate, 1L, PatternlessCrafting::saturatingAdd);
             costs.merge(candidate, 1L, PatternlessCrafting::saturatingAdd);
-            if (assignIngredients(ingredients, order, index + 1,
-                    slots, stock, used, costs)) {
+            if (assignIngredients(order, index + 1, slots, stock, used, costs)) {
                 return true;
             }
 
-            slots[slot] = ItemStack.EMPTY;
+            slots[option.slot()] = ItemStack.EMPTY;
             decrement(used, candidate);
             decrement(costs, candidate);
         }
