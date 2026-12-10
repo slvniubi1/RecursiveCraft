@@ -298,6 +298,16 @@ public final class RecursiveCraft {
 
     /** 仅用于无头环境自检：-Drecursivecraft.selftest=true */
     private void onServerStarted(ServerStartedEvent event) {
+        // Mod constructors run before every third-party block registry entry is guaranteed
+        // to exist. Retry optional block integrations after registries are frozen so the
+        // autocrafter adapter cannot silently skip registration while resolving Blocks.
+        if (net.neoforged.fml.ModList.get().isLoaded("refinedstorage")) {
+            try {
+                com.slvniubi1.recursivecraft.integration.machine.RefinedStorageAutocrafterReadIntegration.register();
+            } catch (Throwable error) {
+                System.err.println("[RCC] Refined Storage autocrafter adapter registration failed: " + error);
+            }
+        }
         var level = event.getServer().overworld();
         boolean itemSupportOk = com.slvniubi1.recursivecraft.integration.PatternlessItemSupport.selfTest();
         System.out.println("[RCC] patternless item component selftest: "
