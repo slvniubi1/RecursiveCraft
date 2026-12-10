@@ -254,7 +254,7 @@ final class PatternlessCrafting {
         }
 
         for (ItemStack option : ingredient.getItems()) {
-            if (option.isEmpty()) continue;
+            if (!PatternlessItemSupport.isRepresentableByItemResource(option)) continue;
             Item candidate = option.getItem();
             long available = stock.getOrDefault(candidate, 0L)
                     - used.getOrDefault(candidate, 0L);
