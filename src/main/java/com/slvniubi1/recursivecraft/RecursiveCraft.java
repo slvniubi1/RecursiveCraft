@@ -257,6 +257,9 @@ public final class RecursiveCraft {
     /** 仅用于无头环境自检：-Drecursivecraft.selftest=true */
     private void onServerStarted(ServerStartedEvent event) {
         var level = event.getServer().overworld();
+        boolean itemSupportOk = com.slvniubi1.recursivecraft.integration.PatternlessItemSupport.selfTest();
+        System.out.println("[RCC] patternless item component selftest: "
+                + (itemSupportOk ? "OK" : "MISMATCH"));
         boolean arithmeticOk = CraftPlanner.arithmeticSelfTest();
         System.out.println("[RCC] planner arithmetic selftest: " + (arithmeticOk ? "OK" : "MISMATCH"));
         boolean cycleOk = CraftPlanner.cycleDetectionSelfTest();
