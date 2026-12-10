@@ -308,26 +308,12 @@ public final class RefinedStorageAutocrafting {
 
     private static AutocraftResult submitPatternless(Network network, ServerLevel level,
                                                         Item item, long amount, Actor actor) {
-        AutocraftResult crafting = PatternlessCrafting.submit(network, level, item, amount, actor);
-        if (crafting.status() != AutocraftResult.Status.ERROR
-                || !crafting.detail().contains("没有样板，也没有匹配的原版工作台配方")) {
-            return crafting;
-        }
-        AutocraftResult cooking = PatternlessCooking.submit(network, level, item, amount, actor);
-        if (cooking.status() != AutocraftResult.Status.ERROR
-                || !cooking.detail().contains("没有匹配的原版单输入配方")) {
-            return cooking;
-        }
-        return PatternlessSmithing.submit(network, level, item, amount, actor);
+        return PatternlessRecipeAdapters.submit(network, level, item, amount, actor);
     }
 
     private static AutocraftPreview previewPatternless(Network network, ServerLevel level,
                                                         Item item, long amount) {
-        AutocraftPreview crafting = PatternlessCrafting.preview(network, level, item, amount);
-        if (crafting.type() != AutocraftPreview.Type.ERROR) return crafting;
-        AutocraftPreview cooking = PatternlessCooking.preview(network, level, item, amount);
-        if (cooking.type() != AutocraftPreview.Type.ERROR) return cooking;
-        return PatternlessSmithing.preview(network, level, item, amount);
+        return PatternlessRecipeAdapters.preview(network, level, item, amount);
     }
 
     /**
