@@ -469,9 +469,14 @@ final class PatternlessCrafting {
 
         int[] matchedIngredient = new int[nextSlot];
         Arrays.fill(matchedIngredient, -1);
+        // Reuse one visitation buffer. Each augmenting-path search needs a fresh
+        // visited set, but allocating a new boolean array for every ingredient is
+        // unnecessary when the graph is bounded to at most nine inventory slots.
+        boolean[] visitedSlots = new boolean[nextSlot];
         for (int ingredient = 0; ingredient < choices.size(); ingredient++) {
+            Arrays.fill(visitedSlots, false);
             if (!matchRemainingIngredient(ingredient, choices, matchedIngredient,
-                    new boolean[nextSlot])) {
+                    visitedSlots)) {
                 return false;
             }
         }
