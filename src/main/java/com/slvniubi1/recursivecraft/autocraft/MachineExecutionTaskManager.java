@@ -28,13 +28,8 @@ public final class MachineExecutionTaskManager {
 
     private static final ConcurrentMap<UUID, MachineExecutionTask> TASKS =
             new ConcurrentHashMap<>();
-    private record PendingOperation(RecipeStep step, List<ItemStack> selectedInputs, long crafts) {
-        private PendingOperation {
-            selectedInputs = selectedInputs == null ? List.of()
-                    : selectedInputs.stream().filter(stack -> stack != null && !stack.isEmpty())
-                            .map(ItemStack::copy).toList();
-        }
-    }
+    private record PendingOperation(RecipeStep step,
+                                    MachineExecutionAdapterRegistry.Request request) {}
     private static final ConcurrentMap<UUID, PendingOperation> OPERATIONS = new ConcurrentHashMap<>();
     /** Verified outputs retained for the next dependency stage; never inferred from the plan. */
     private static final ConcurrentMap<UUID, List<ItemStack>> COMPLETED_OUTPUTS = new ConcurrentHashMap<>();
@@ -70,8 +65,9 @@ public final class MachineExecutionTaskManager {
 
         var recipeId = net.minecraft.resources.ResourceLocation.tryParse(step.id());
         if (recipeId == null) return Optional.empty();
+        final MachineExecutionAdapterRegistry.Request request;
         try {
-            MachineExecutionAdapterRegistry.createRequest(step, selectedInputs, crafts);
+            request = MachineExecutionAdapterRegistry.createRequest(step, selectedInputs, crafts);
         } catch (IllegalArgumentException invalid) {
             return Optional.empty();
         }
@@ -97,7 +93,7 @@ public final class MachineExecutionTaskManager {
             TASKS.put(task.id(), task);
             RecipeStep safeStep = new RecipeStep(step.id(), step.result().copy(),
                     List.copyOf(step.inputs()), step.station(), step.machineTarget());
-            OPERATIONS.put(task.id(), new PendingOperation(safeStep, selectedInputs, crafts));
+            OPERATIONS.put(task.id(), new PendingOperation(safeStep, request));
             return Optional.of(task);
         }
     }
@@ -238,9 +234,10 @@ public final class MachineExecutionTaskManager {
             if (transition(task.id(), MachineExecutionTask.State.PREPARING, now,
                     "正在重新验证机器与配方").isEmpty()) return 1;
             MachineExecutionAdapterRegistry.ExecutionResult result =
-                    MachineExecutionAdapterRegistry.execute(player, operation.step(),
-                            operation.selectedInputs(), operation.crafts());
-            if (result.successful()) {
+                    MachineExecutionAdapterRegistry.execute(player, operation.step(), operation.request());
+            boolean outputsVerified = result.successful()
+                    && matchesExpectedOutputs(operation.request().expectedOutputs(), result.outputs());
+            if (outputsVerified) {
                 // RUNNING is entered only after the adapter has completed its atomic
                 // commit. Preserve only outputs actually reported by that adapter.
                 if (transition(task.id(), MachineExecutionTask.State.RUNNING, now,
@@ -249,15 +246,39 @@ public final class MachineExecutionTaskManager {
                 transition(task.id(), MachineExecutionTask.State.COMPLETED, now,
                         result.message().isBlank() ? "机器操作已完成" : result.message());
             } else {
-                transition(task.id(), MachineExecutionTask.State.FAILED, now,
-                        result.message().isBlank() ? result.status().name() : result.message());
+                String failure = result.successful()
+                        ? "执行器返回的实际产物与计划产物不一致，已阻止下游使用"
+                        : (result.message().isBlank() ? result.status().name() : result.message());
+                transition(task.id(), MachineExecutionTask.State.FAILED, now, failure);
             }
             OPERATIONS.remove(task.id());
             player.displayClientMessage(net.minecraft.network.chat.Component.literal(
-                    result.successful() ? "机器工序已完成" : "机器工序执行失败：" + result.message()), true);
+                    outputsVerified ? "机器工序已完成" : "机器工序执行失败："
+                            + (result.successful() ? "实际产物校验未通过" : result.message())), true);
             return 1;
         }
         return 0;
+    }
+
+    /**
+     * Compare actual adapter outputs with the planned output multiset. Stack splitting
+     * and merging are allowed, but item identity, components and total counts must match.
+     */
+    private static boolean matchesExpectedOutputs(List<ItemStack> expected, List<ItemStack> actual) {
+        List<ItemStack> remaining = new ArrayList<>(copyStacks(actual));
+        for (ItemStack wanted : copyStacks(expected)) {
+            int needed = wanted.getCount();
+            for (ItemStack candidate : remaining) {
+                if (candidate.isEmpty()
+                        || !ItemStack.isSameItemSameComponents(wanted, candidate)) continue;
+                int taken = Math.min(needed, candidate.getCount());
+                candidate.shrink(taken);
+                needed -= taken;
+                if (needed == 0) break;
+            }
+            if (needed != 0) return false;
+        }
+        return remaining.stream().allMatch(ItemStack::isEmpty);
     }
 
     /** Server shutdown hook; active tasks are discarded rather than falsely resumed. */
