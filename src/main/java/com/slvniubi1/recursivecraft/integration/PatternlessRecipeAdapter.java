@@ -11,16 +11,21 @@ import net.minecraft.world.item.Item;
  * Extension point for network-side, patternless recipe execution.
  *
  * <p>Adapters must return an ERROR preview/result when they do not handle the
- * requested output. Implementations perform network-side conversion; they must
- * not imply that a physical machine was operated unless they actually schedule it.</p>
+ * requested output. {@link #preview} is a read-only probe: it must not mutate
+ * network storage, world state, or machine state. The registry may call it before
+ * submission, and the preview can become stale before {@link #submit} runs, so
+ * submit implementations must revalidate the recipe and available resources.</p>
+ *
+ * <p>Implementations perform network-side conversion; they must not imply that a
+ * physical machine was operated unless they actually schedule it.</p>
  */
 public interface PatternlessRecipeAdapter {
     /** Stable identifier used to prevent duplicate registrations. */
     String id();
 
-    /** Preview this output, or return an ERROR result when it is not supported. */
+    /** Read-only preview; return ERROR only when this adapter does not support the output. */
     AutocraftPreview preview(Network network, ServerLevel level, Item target, long amount);
 
-    /** Submit this output, or return an ERROR result when it is not supported. */
+    /** Revalidate current state, then submit; do not rely on an earlier preview remaining valid. */
     AutocraftResult submit(Network network, ServerLevel level, Item target, long amount, Actor actor);
 }
