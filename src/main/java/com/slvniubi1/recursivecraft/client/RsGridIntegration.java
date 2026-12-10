@@ -63,6 +63,8 @@ public final class RsGridIntegration {
                         "4", () -> WorkstationScreen.open(grid)),
                 new MainMenuScreen.Item("模组机器管理", new ItemStack(net.minecraft.world.item.Items.ANVIL),
                         "6", () -> MachineWorkstationScreen.open(grid)),
+                new MainMenuScreen.Item("机器任务", new ItemStack(net.minecraft.world.item.Items.HOPPER),
+                        "7", () -> MachineTasksScreen.open(grid)),
                 new MainMenuScreen.Item("帮助与快捷键", new ItemStack(net.minecraft.world.item.Items.BOOK),
                         "5", () -> client.setScreen(new HelpScreen(grid))));
         client.setScreen(new MainMenuScreen(grid, items));

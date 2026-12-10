@@ -1,0 +1,198 @@
+package com.slvniubi1.recursivecraft.client;
+
+import com.slvniubi1.recursivecraft.network.MachineTaskActionPayload;
+import com.slvniubi1.recursivecraft.network.MachineTasksPayload;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.components.Button;
+import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.network.chat.Component;
+import net.neoforged.neoforge.network.PacketDistributor;
+
+import java.util.List;
+import java.util.Locale;
+
+/**
+ * 机器任务控制中心（0.32）：独立于 RS 自动合成任务的机器执行队列。
+ *
+ * <p>只读取有界的任务快照；取消操作仍由服务端任务管理器校验归属和状态。</p>
+ */
+public final class MachineTasksScreen extends RcScreen {
+
+    private static final int MAX_WIDTH = 520;
+    private static final int MAX_HEIGHT = 330;
+    private static final int PAD = 12;
+    private static final int ROW = 34;
+    private static final int VISIBLE = 7;
+
+    private static MachineTasksScreen active;
+
+    private final Screen parent;
+    private List<MachineTasksPayload.Entry> tasks = List.of();
+    private int panelW;
+    private int panelH;
+    private int left;
+    private int top;
+    private int listTop;
+    private int scroll;
+
+    private MachineTasksScreen(Screen parent) {
+        super(Component.literal("机器任务"));
+        this.parent = parent;
+    }
+
+    public static void open(Screen parent) {
+        active = new MachineTasksScreen(parent);
+        Minecraft.getInstance().setScreen(active);
+        PacketDistributor.sendToServer(MachineTaskActionPayload.refresh());
+    }
+
+    public static void update(MachineTasksPayload payload) {
+        if (active == null || Minecraft.getInstance().screen != active) return;
+        active.tasks = payload == null ? List.of() : payload.tasks();
+        active.rebuild();
+    }
+
+    @Override
+    protected void init() {
+        panelW = Math.max(300, Math.min(MAX_WIDTH, width - 12));
+        panelH = Math.max(210, Math.min(MAX_HEIGHT, height - 12));
+        left = (width - panelW) / 2;
+        top = (height - panelH) / 2;
+        listTop = top + 48;
+        rebuild();
+    }
+
+    private void rebuild() {
+        clearWidgets();
+        int max = Math.max(0, tasks.size() - VISIBLE);
+        scroll = Math.max(0, Math.min(scroll, max));
+        int count = Math.min(VISIBLE, Math.max(0, tasks.size() - scroll));
+        for (int i = 0; i < count; i++) {
+            MachineTasksPayload.Entry task = tasks.get(scroll + i);
+            int y = listTop + i * ROW;
+            if (!terminal(task.state())) {
+                addRenderableWidget(Button.builder(Component.literal("取消"), b -> cancel(task.id()))
+                        .bounds(left + panelW - PAD - 48, y + 7, 44, 18)
+                        .build());
+            }
+        }
+        addRenderableWidget(Button.builder(Component.literal("刷新"), b -> refresh())
+                .bounds(left + PAD, top + panelH - 28, 64, 20).build());
+        addRenderableWidget(Button.builder(Component.literal("关闭"), b -> onClose())
+                .bounds(left + panelW - PAD - 64, top + panelH - 28, 64, 20).build());
+    }
+
+    private void refresh() {
+        PacketDistributor.sendToServer(MachineTaskActionPayload.refresh());
+    }
+
+    private void cancel(java.util.UUID id) {
+        PacketDistributor.sendToServer(MachineTaskActionPayload.cancel(id));
+    }
+
+    @Override
+    public void render(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
+        renderBackground(g, mouseX, mouseY, partialTick);
+        g.fill(left - 2, top - 2, left + panelW + 2, top + panelH + 2, 0xFF050607);
+        g.fill(left, top, left + panelW, top + panelH, 0xFF171B21);
+        g.fill(left, top, left + panelW, top + 40, 0xFF222A33);
+        g.fill(left, top, left + panelW, top + 2, 0xFF78DC77);
+        g.fill(left + 1, top + 40, left + panelW - 1, top + 41, 0xFF3C4A58);
+
+        g.drawString(font, "机器任务", left + PAD, top + 9, 0xFFFFFFFF, true);
+        g.drawString(font, "独立机器执行队列 · " + tasks.size() + " 个任务", left + PAD, top + 24,
+                0xFFB8C2CC, true);
+
+        if (tasks.isEmpty()) {
+            g.drawString(font, "当前没有机器任务", left + PAD + 6, listTop + 12, 0xFF909090, true);
+        }
+
+        int count = Math.min(VISIBLE, Math.max(0, tasks.size() - scroll));
+        for (int i = 0; i < count; i++) {
+            MachineTasksPayload.Entry task = tasks.get(scroll + i);
+            int y = listTop + i * ROW;
+            int color = stateColor(task.state());
+            g.fill(left + PAD, y, left + panelW - PAD, y + ROW - 3, 0xFF20262E);
+            g.fill(left + PAD, y, left + PAD + 3, y + ROW - 3, color);
+
+            String machine = shortId(task.blockId());
+            String recipe = shortId(task.recipeId());
+            String state = task.state();
+            g.drawString(font, machine + "  →  " + recipe, left + PAD + 9, y + 4,
+                    0xFFFFFFFF, true);
+            g.drawString(font, state + "  " + task.completedCrafts() + "/" + task.totalCrafts()
+                            + "  (" + percent(task) + "%)",
+                    left + PAD + 9, y + 16, color, true);
+
+            int barX = left + panelW - PAD - 220;
+            int barW = 160;
+            g.fill(barX, y + 19, barX + barW, y + 23, 0xFF0C0F13);
+            g.fill(barX, y + 19, barX + (int) (barW * percent(task) / 100.0), y + 23, color);
+
+            String coords = task.dimension() + " " + task.x() + "," + task.y() + "," + task.z();
+            g.drawString(font, font.plainSubstrByWidth(coords, 220),
+                    left + PAD + 9, y + 26, 0xFF8A96A3, true);
+            if (!task.message().isEmpty()) {
+                String message = font.plainSubstrByWidth(task.message(), 250);
+                g.drawString(font, message, left + panelW - PAD - 226, y + 4, 0xFFB8C2CC, true);
+            }
+        }
+
+        if (tasks.size() > VISIBLE) {
+            g.drawString(font, "滚动 " + (scroll + 1) + "-" + (scroll + count) + " / " + tasks.size(),
+                    left + panelW / 2 - 35, top + panelH - 22, 0xFF909090, true);
+        }
+        super.render(g, mouseX, mouseY, partialTick);
+    }
+
+    private static int percent(MachineTasksPayload.Entry task) {
+        if (task.totalCrafts() <= 0) return 0;
+        return (int) Math.min(100, task.completedCrafts() * 100 / task.totalCrafts());
+    }
+
+    private static boolean terminal(String state) {
+        return "COMPLETED".equals(state) || "FAILED".equals(state) || "CANCELLED".equals(state);
+    }
+
+    private static int stateColor(String state) {
+        if (state == null) return 0xFFB8C2CC;
+        return switch (state.toUpperCase(Locale.ROOT)) {
+            case "RUNNING" -> 0xFF55FF88;
+            case "PREPARING" -> 0xFF55DDFF;
+            case "QUEUED" -> 0xFFFFDD55;
+            case "COMPLETED" -> 0xFF77DD77;
+            case "FAILED" -> 0xFFFF6666;
+            case "CANCELLED" -> 0xFF999999;
+            default -> 0xFFB8C2CC;
+        };
+    }
+
+    private static String shortId(String id) {
+        if (id == null) return "?";
+        int colon = id.indexOf(':');
+        return colon >= 0 ? id.substring(colon + 1) : id;
+    }
+
+    @Override
+    public boolean mouseScrolled(double mouseX, double mouseY, double deltaX, double deltaY) {
+        if (tasks.size() <= VISIBLE || deltaY == 0) return false;
+        int next = Math.max(0, Math.min(tasks.size() - VISIBLE,
+                scroll + (deltaY < 0 ? 1 : -1)));
+        if (next == scroll) return false;
+        scroll = next;
+        rebuild();
+        return true;
+    }
+
+    @Override
+    public void onClose() {
+        active = null;
+        if (minecraft != null) minecraft.setScreen(parent);
+    }
+
+    @Override
+    public boolean isPauseScreen() {
+        return false;
+    }
+}

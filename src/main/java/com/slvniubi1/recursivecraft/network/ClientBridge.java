@@ -58,6 +58,7 @@ public final class ClientBridge {
     public static void machineTasks(MachineTasksPayload payload) {
         if (FMLEnvironment.dist == Dist.CLIENT) {
             com.slvniubi1.recursivecraft.client.MachineTasksClientState.update(payload);
+            com.slvniubi1.recursivecraft.client.MachineTasksScreen.update(payload);
         }
     }
 

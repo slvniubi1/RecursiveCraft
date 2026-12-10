@@ -68,6 +68,9 @@ public final class MachineWorkstationScreen extends RcScreen {
         addRenderableWidget(Button.builder(Component.literal("刷新"), b ->
                 PacketDistributor.sendToServer(new MachineWorkstationActionPayload("list", "")))
                 .bounds(left + 8, top + 268, 70, 20).build());
+        addRenderableWidget(Button.builder(Component.literal("机器任务"), b ->
+                MachineTasksScreen.open(this))
+                .bounds(left + 84, top + 268, 72, 20).build());
         addRenderableWidget(Button.builder(Component.literal("关闭"), b -> onClose())
                 .bounds(left + 282, top + 268, 70, 20).build());
     }
