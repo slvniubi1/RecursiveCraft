@@ -16,6 +16,7 @@ import net.minecraft.world.item.crafting.CraftingRecipe;
 import net.minecraft.world.item.crafting.Ingredient;
 import net.minecraft.world.item.crafting.RecipeHolder;
 import net.minecraft.world.item.crafting.RecipeType;
+import net.minecraft.world.item.crafting.ShapedRecipe;
 
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -171,13 +172,30 @@ final class PatternlessCrafting {
 
             List<Ingredient> ingredients = recipe.getIngredients();
             if (ingredients.isEmpty() || ingredients.size() > 9) continue;
-            ItemStack[] slots = new ItemStack[9];
+
+            // Shaped recipes must be evaluated with their real dimensions. Supplying
+            // a synthetic 3x3 input can make ingredient positions drift away from
+            // the recipe's declared pattern (especially for 1xN / Nx1 recipes).
+            int width = recipe instanceof ShapedRecipe shaped ? shaped.getWidth() : 3;
+            int height = recipe instanceof ShapedRecipe shaped ? shaped.getHeight() : 3;
+            if (width < 1 || height < 1 || width > 3 || height > 3
+                    || (long) width * height != ingredients.size() && recipe instanceof ShapedRecipe) {
+                continue;
+            }
+
+            int slotCount = recipe instanceof ShapedRecipe ? width * height : 9;
+            ItemStack[] slots = new ItemStack[slotCount];
             Arrays.fill(slots, ItemStack.EMPTY);
             Map<Item, Long> costs = new HashMap<>();
             Map<Item, Long> used = new HashMap<>();
-            if (!assignIngredients(ingredients, 0, slots, stock, used, costs)) continue;
+            if (recipe instanceof ShapedRecipe) {
+                if (!assignIngredients(ingredients, 0, slots, stock, used, costs)) continue;
+            } else {
+                List<Ingredient> packed = ingredients.stream().filter(ingredient -> !ingredient.isEmpty()).toList();
+                if (!assignIngredients(packed, 0, slots, stock, used, costs)) continue;
+            }
 
-            CraftingInput input = CraftingInput.of(3, 3, Arrays.asList(slots));
+            CraftingInput input = CraftingInput.of(width, height, Arrays.asList(slots));
             if (!recipe.matches(input, level)) continue;
             ItemStack assembled = recipe.assemble(input, level.registryAccess());
             if (assembled.isEmpty() || assembled.getItem() != target) continue;
