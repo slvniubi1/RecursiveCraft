@@ -230,9 +230,8 @@ public final class RecursiveCraft {
         // 允许工作台、铁砧等没有 BlockEntity 的工作站绑定。
         // 若玩家点到机器正前方的一格遮挡方块，且其背面紧邻唯一受支持的工作站，
         // 则将绑定目标解析到该工作站；不会扫描区块或跨越多格寻找目标。
-        if (blockEntity == null
-                && !com.slvniubi1.recursivecraft.integration.machine.MachineRecipeAdapterRegistry
-                        .supports(blockId)) {
+        if (!com.slvniubi1.recursivecraft.integration.machine.MachineRecipeAdapterRegistry
+                .supports(blockId)) {
             var behindFace = pos.relative(event.getFace().getOpposite());
             if (level.hasChunkAt(behindFace)) {
                 var behindId = net.minecraft.core.registries.BuiltInRegistries.BLOCK
