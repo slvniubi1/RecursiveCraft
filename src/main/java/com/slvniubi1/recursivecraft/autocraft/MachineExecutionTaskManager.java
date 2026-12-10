@@ -30,7 +30,13 @@ public final class MachineExecutionTaskManager {
 
     /** Register a task only after the target has passed current server validation. */
     public static Optional<MachineExecutionTask> enqueue(ServerPlayer player, RecipeStep step) {
+        return enqueue(player, step, 1);
+    }
+
+    public static Optional<MachineExecutionTask> enqueue(ServerPlayer player, RecipeStep step,
+                                                           long crafts) {
         if (player == null || step == null || !step.isMachineStep()
+                || crafts < 1 || crafts > 99_999
                 || player.getServer() == null || !player.getServer().isSameThread()) {
             return Optional.empty();
         }
@@ -59,7 +65,7 @@ public final class MachineExecutionTaskManager {
             if (duplicate) return Optional.empty();
 
             MachineExecutionTask task = MachineExecutionTask.queued(player.getUUID(),
-                    target.dimension(), target.pos(), target.blockId(), recipeId, 1, tick);
+                    target.dimension(), target.pos(), target.blockId(), recipeId, crafts, tick);
             TASKS.put(task.id(), task);
             return Optional.of(task);
         }
