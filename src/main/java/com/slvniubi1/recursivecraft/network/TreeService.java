@@ -265,10 +265,8 @@ public final class TreeService {
         for (ItemStack target : targets) {
             Item item = target.getItem();
             String name = target.getHoverName().getString();
-            if (patterned != null && !patterned.contains(item)) {
-                noPattern.add(name);
-                continue;
-            }
+            // 无样板的目标也交给提交网关：它会尝试原版工作台免样板执行，
+            // 只有找不到可执行配方时才会作为失败返回。
             Optional<AutocraftResult> result = AutocraftGateway.submit(player, item,
                     target.getCount());
             if (result.isEmpty()) {

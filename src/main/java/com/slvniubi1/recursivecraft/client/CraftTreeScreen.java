@@ -18,6 +18,7 @@ import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
 import net.minecraft.util.FormattedCharSequence;
 import net.minecraft.util.Mth;
+import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.neoforged.neoforge.network.PacketDistributor;
 import org.lwjgl.glfw.GLFW;
@@ -86,9 +87,9 @@ import java.util.Map;
  */
 public final class CraftTreeScreen extends RcScreen {
 
-    private static final int MAX_WIDTH = 520;
-    private static final int MAX_HEIGHT = 330;
-    private static final int ROW = 22;
+    private static final int MAX_WIDTH = 760;
+    private static final int MAX_HEIGHT = 430;
+    private static final int ROW = 34;
     private static final int HEADER = 64;
     private static final int FOOTER = 58;
     private static final int MAX_INDENT = 8;
@@ -103,10 +104,39 @@ public final class CraftTreeScreen extends RcScreen {
     private int panelH;
     private int left;
     private int top;
+    private int contentRight;
+    private int sideLeft;
+    private final List<int[]> dashboardMissingBounds = new ArrayList<>();
+    private final List<ItemStack> dashboardMissingStacks = new ArrayList<>();
+    private final List<int[]> dashboardTargetBounds = new ArrayList<>();
+    private final List<ItemStack> dashboardTargetStacks = new ArrayList<>();
+    private final List<int[]> dashboardStationBounds = new ArrayList<>();
+    private final List<String> dashboardStationNames = new ArrayList<>();
+    /** 由不可变 payload 预聚合，避免每帧绘制概览时重复扫描所有树节点。 */
+    private final Map<Item, Long> dashboardBaseStock = new HashMap<>();
+    private final Map<String, DashboardStationSummary> dashboardStationSummary = new HashMap<>();
+
+    private static final class DashboardStationSummary {
+        private int steps;
+        private long crafts;
+
+        private void add(long amount) {
+            if (steps < Integer.MAX_VALUE) steps++;
+            crafts = crafts > Long.MAX_VALUE - amount ? Long.MAX_VALUE : crafts + amount;
+        }
+    }
     private int listTop;
     private int listBottom;
     private int controlsY;
     private int scroll;
+    /** 右侧概览栏独立滚动位置，不影响左侧配方树。 */
+    private int dashboardScroll;
+    /** 右侧概览滚动条拖动状态。 */
+    private boolean dashboardScrollbarDragging;
+    private int dashboardScrollbarDragOffset;
+    /** 当前帧右侧概览栏的悬停提示，延后到控件绘制后显示。 */
+    private ItemStack dashboardHoveredStack;
+    private String dashboardHoveredText;
 
     private boolean gapsOnly;
     private List<CraftTreePayload.Entry> visible = List.of();
@@ -145,11 +175,29 @@ public final class CraftTreeScreen extends RcScreen {
     private String statusText = "";
     private int statusColor = 0xFFFFFF;
     private long statusUntil;
+    /** 最近一次从概览栏定位到的树行，短暂强调以便快速找到。 */
+    private int focusedTreeRow = -1;
+    private long focusedTreeUntil;
+    /** 上次从概览定位的材料及其行号，用于重复点击时循环定位同种材料。 */
+    private ItemStack lastFocusedItem = ItemStack.EMPTY;
+    private int lastFocusedItemRow = -1;
+    /** 上次定位的工作站及其行号，用于重复点击时循环定位。 */
+    private String lastFocusedStation = "";
+    private int lastFocusedStationRow = -1;
 
     public CraftTreeScreen(CraftTreePayload data) {
         super(Component.literal(data.list() ? "合成清单" : "合成树"));
         this.data = data;
         this.listMode = data.list();
+        for (CraftTreePayload.Entry entry : data.entries()) {
+            if (entry.kind() == CraftPlanner.Kind.BASE.ordinal()) {
+                dashboardBaseStock.putIfAbsent(entry.stack().getItem(), entry.stock());
+            }
+            if (!entry.station().isEmpty()) {
+                dashboardStationSummary.computeIfAbsent(entry.station(), ignored ->
+                        new DashboardStationSummary()).add(entry.crafts());
+            }
+        }
         this.count = Math.max(MIN_COUNT, data.count());
     }
 
@@ -158,8 +206,21 @@ public final class CraftTreeScreen extends RcScreen {
         // 先按窗口收缩，再保证一个最小可用尺寸（180×110 小于任何正常 GUI 逻辑分辨率）
         panelW = Math.max(180, Math.min(MAX_WIDTH, width - 12));
         panelH = Math.max(110, Math.min(MAX_HEIGHT, height - 12));
+        // 窗口尺寸变化会重新初始化屏幕；避免旧布局下的拖动状态污染新布局。
+        dashboardScrollbarDragging = false;
+        dashboardScrollbarDragOffset = 0;
+        dashboardScroll = Mth.clamp(dashboardScroll, 0, maxDashboardScroll());
+        // init 可能由窗口缩放触发；首帧绘制前不能让旧布局的点击热区继续生效。
+        dashboardMissingBounds.clear();
+        dashboardMissingStacks.clear();
+        dashboardTargetBounds.clear();
+        dashboardTargetStacks.clear();
+        dashboardStationBounds.clear();
+        dashboardStationNames.clear();
         left = (width - panelW) / 2;
         top = (height - panelH) / 2;
+        contentRight = left + (panelW >= 560 ? panelW * 72 / 100 : panelW);
+        sideLeft = contentRight + 2;
         listTop = top + HEADER;
         listBottom = top + panelH - FOOTER;
         if (listBottom < listTop + ROW) listBottom = listTop + ROW;
@@ -170,8 +231,9 @@ public final class CraftTreeScreen extends RcScreen {
         initSearchBox();
 
         int submitW = listMode ? Math.min(136, panelW - 16) : submitWidth();
+        int submitRight = panelW >= 560 ? contentRight : left + panelW;
         submitButton = Button.builder(Component.literal(submitLabel()), b -> submit())
-                .bounds(left + panelW - submitW - 8, controlsY, submitW, 20)
+                .bounds(submitRight - submitW - 8, controlsY, submitW, 20)
                 .build();
         if (listMode && data.targets().isEmpty()) submitButton.active = false;
         addRenderableWidget(submitButton);
@@ -321,7 +383,7 @@ public final class CraftTreeScreen extends RcScreen {
     private void initSearchBox() {
         if (panelW < 240) return;
         searchText = ClientTreeHook.searchQuery();
-        int boxW = panelW >= 280 ? panelW - 20 - 52 : panelW - 20;
+        int boxW = Math.max(80, Math.min(panelW >= 280 ? panelW - 20 - 52 : panelW - 20, contentRight - left - 72));
         searchBox = new EditBox(font, left + 10, top + 18, boxW, 13, Component.literal("搜索"));
         searchBox.setMaxLength(32);
         searchBox.setHint(Component.literal("搜索材料…"));
@@ -437,6 +499,12 @@ public final class CraftTreeScreen extends RcScreen {
     }
 
     private void refreshVisible() {
+        // 可见行索引会因搜索/筛选变化而重排，避免旧索引误高亮另一条材料。
+        clearTreeFocus();
+        lastFocusedItem = ItemStack.EMPTY;
+        lastFocusedItemRow = -1;
+        lastFocusedStation = "";
+        lastFocusedStationRow = -1;
         List<CraftTreePayload.Entry> entries = data.entries();
         String query = searchText == null ? "" : searchText.trim().toLowerCase(Locale.ROOT);
         boolean searching = !query.isEmpty();
@@ -841,10 +909,14 @@ public final class CraftTreeScreen extends RcScreen {
         }
 
         graphics.fill(left - 2, top - 2, left + panelW + 2, top + panelH + 2, 0xFF050607);
-        graphics.fill(left, top, left + panelW, top + panelH, 0xFF171B21);
-        graphics.fill(left, top, left + panelW, top + HEADER, 0xFF222A33);
-        graphics.fill(left, top, left + panelW, top + 2, 0xFF78DC77);
-        graphics.fill(left + 1, top + HEADER, left + panelW - 1, top + HEADER + 1, 0xFF3C4A58);
+        graphics.fill(left, top, left + panelW, top + panelH, 0xFF0C1714);
+        if (panelW >= 560) {
+            graphics.fill(contentRight, top + 2, left + panelW - 2, top + panelH - 2, 0xFF12231D);
+            graphics.fill(contentRight, top + 2, contentRight + 1, top + panelH - 2, 0xFF376B58);
+        }
+        graphics.fill(left, top, left + panelW, top + HEADER, 0xFF14251F);
+        graphics.fill(left, top, left + panelW, top + 2, 0xFF68C99A);
+        graphics.fill(left + 1, top + HEADER, left + panelW - 1, top + HEADER + 1, 0xFF315747);
         graphics.fill(left, top + panelH - FOOTER, left + panelW, top + panelH, 0xFF1B2027);
 
         int reserve = headerReserve();
@@ -871,6 +943,9 @@ public final class CraftTreeScreen extends RcScreen {
         hoveredEntry = null;
         hoveredVisibleIndex = -1;
         renderList(graphics, mouseX, mouseY);
+        dashboardHoveredStack = null;
+        dashboardHoveredText = null;
+        if (panelW >= 560) renderDashboard(graphics, mouseX, mouseY);
         renderFooter(graphics);
         renderStatus(graphics);
 
@@ -882,6 +957,10 @@ public final class CraftTreeScreen extends RcScreen {
             hoveredEntry = null;
         } else if (subtitleHovered) {
             renderStockTooltip(graphics, mouseX, mouseY);
+        } else if (dashboardHoveredStack != null && !dashboardHoveredStack.isEmpty()) {
+            graphics.renderTooltip(font, dashboardHoveredStack, mouseX, mouseY);
+        } else if (dashboardHoveredText != null && !dashboardHoveredText.isBlank()) {
+            graphics.renderTooltip(font, Component.literal(dashboardHoveredText), mouseX, mouseY);
         }
     }
 
@@ -921,13 +1000,13 @@ public final class CraftTreeScreen extends RcScreen {
             return;
         }
 
-        graphics.enableScissor(left + 4, listTop, left + panelW - 4, listBottom);
+        graphics.enableScissor(left + 4, listTop, contentRight - 4, listBottom);
 
         int y = listTop + 2 - scroll;
         for (int i = 0; i < visible.size(); i++) {
             if (y + ROW > listTop && y < listBottom) {
                 if ((i & 1) == 1) {
-                    graphics.fill(left + 4, y, left + panelW - 4, y + ROW, 0x14FFFFFF);
+                    graphics.fill(left + 4, y, contentRight - 4, y + ROW - 2, 0xFF1B3028);
                 }
                 int targetIndex = i < visibleRoots.size() ? visibleRoots.get(i) : -1;
                 drawRow(graphics, visible.get(i), y, mouseX, mouseY, targetIndex, i);
@@ -945,12 +1024,28 @@ public final class CraftTreeScreen extends RcScreen {
         int x = left + 12 + Math.min(entry.depth(), maxIndent) * 10;
         int textY = y + 7;
 
-        boolean hovered = mouseX >= left + 4 && mouseX <= left + panelW - 4
+        boolean hovered = mouseX >= left + 4 && mouseX <= contentRight - 4
                 && mouseY >= y && mouseY < y + ROW;
         boolean clickable = entry.kind() == CraftPlanner.Kind.ROOT.ordinal()
                 || entry.kind() == CraftPlanner.Kind.CRAFT.ordinal();
+        graphics.fill(left + 5, y + 1, contentRight - 7, y + ROW - 2,
+                (visibleIndex & 1) == 0 ? 0xFF1B3028 : 0xFF172A23);
+        graphics.fill(left + 5, y + 1, left + 7, y + ROW - 2,
+                clickable ? 0xFF39765B : 0xFF294638);
         if (hovered && clickable) {
-            graphics.fill(left + 4, y, left + panelW - 4, y + ROW, 0x28FFFFFF);
+            graphics.fill(left + 5, y + 1, contentRight - 7, y + ROW - 2, 0x2238D9A0);
+        }
+        if (visibleIndex == focusedTreeRow) {
+            long remaining = focusedTreeUntil - System.currentTimeMillis();
+            if (remaining > 0) {
+                boolean bright = (remaining / 180) % 2 == 0;
+                graphics.fill(left + 5, y + 1, contentRight - 7, y + ROW - 2,
+                        bright ? 0x5548DFA0 : 0x2A48DFA0);
+                graphics.fill(left + 5, y + 1, left + 8, y + ROW - 2,
+                        bright ? 0xFF72F0B4 : 0xFF48B987);
+            } else {
+                focusedTreeRow = -1;
+            }
         }
 
         graphics.renderItem(entry.stack(), x, y + 3);
@@ -968,7 +1063,7 @@ public final class CraftTreeScreen extends RcScreen {
             badge = "无样板";
             badgeColor = 0xFF8855;
         }
-        int rightEdge = left + panelW - 12 - removeW;
+        int rightEdge = contentRight - 12 - removeW;
         int badgeX = rightEdge - (badge.isEmpty() ? 0 : font.width(badge));
 
         // 配方徽标：只有同产物存在多条配方时才出现
@@ -1105,10 +1200,43 @@ public final class CraftTreeScreen extends RcScreen {
         lines.add(Component.literal("需求 × " + entry.total()).withStyle(ChatFormatting.GRAY));
         if (entry.stock() > 0) {
             lines.add(Component.literal("已有 × " + entry.stock()).withStyle(ChatFormatting.DARK_GRAY));
+            lines.add(Component.literal("库存抵扣 × " + Math.min(entry.stock(), entry.total()))
+                    .withStyle(ChatFormatting.GREEN));
+        }
+        if (entry.kind() == CraftPlanner.Kind.BASE.ordinal()) {
+            lines.add(Component.literal("需要准备 × " + entry.total())
+                    .withStyle(ChatFormatting.YELLOW));
+        }
+        if (entry.perCraft() > 0) {
+            lines.add(Component.literal("每次产出 × " + entry.perCraft())
+                    .withStyle(ChatFormatting.GRAY));
+        }
+        if (!entry.ingredients().isEmpty()) {
+            lines.add(Component.literal("所选配方输入：").withStyle(ChatFormatting.GRAY));
+            int shownInputs = Math.min(8, entry.ingredients().size());
+            for (int i = 0; i < shownInputs; i++) {
+                ItemStack ingredient = entry.ingredients().get(i);
+                lines.add(Component.literal("· " + ingredient.getHoverName().getString())
+                        .withStyle(ChatFormatting.DARK_AQUA));
+            }
+            if (entry.ingredients().size() > shownInputs) {
+                lines.add(Component.literal("… 还有 " + (entry.ingredients().size() - shownInputs) + " 个输入槽")
+                        .withStyle(ChatFormatting.DARK_GRAY));
+            }
         }
         if (!entry.station().isEmpty()) {
             lines.add(Component.literal(entry.station() + " " + entry.crafts() + " 次")
                     .withStyle(ChatFormatting.AQUA));
+        }
+        if (entry.machineTarget() != null) {
+            var machine = entry.machineTarget();
+            lines.add(Component.literal("绑定机器：" + machine.name())
+                    .withStyle(ChatFormatting.AQUA));
+            lines.add(Component.literal("位置：" + machine.dimension() + " "
+                    + machine.pos().getX() + ", " + machine.pos().getY() + ", "
+                    + machine.pos().getZ()).withStyle(ChatFormatting.GRAY));
+            lines.add(Component.literal("方块：" + machine.blockId())
+                    .withStyle(ChatFormatting.DARK_GRAY));
         }
         if (entry.pattern() == CraftTreePayload.PATTERN_READY) {
             lines.add(Component.literal("RS 样板：有").withStyle(ChatFormatting.GREEN));
@@ -1143,7 +1271,7 @@ public final class CraftTreeScreen extends RcScreen {
         int max = Math.max(0, content - view);
         if (max <= 0) return;
 
-        int barX = left + panelW - 6;
+        int barX = contentRight - 6;
         int barHeight = Math.max(16, view * view / content);
         int barY = listTop + (view - barHeight) * scroll / max;
 
@@ -1153,7 +1281,7 @@ public final class CraftTreeScreen extends RcScreen {
 
     private void renderFooter(GuiGraphics graphics) {
         int y = top + panelH - FOOTER;
-        graphics.fill(left + 8, y, left + panelW - 8, y + 1, 0xFF3A3A3A);
+        graphics.fill(left + 8, y, contentRight - 8, y + 1, 0xFF315747);
 
         if (listMode && data.targets().isEmpty()) {
             graphics.drawString(font, "清单是空的：在合成树里点「＋清单」添加目标",
@@ -1174,7 +1302,7 @@ public final class CraftTreeScreen extends RcScreen {
                 missing.append(base.stack().getHoverName().getString()).append(" ×").append(base.amount());
             }
             if (data.bases().size() > shown) missing.append("   …");
-            graphics.drawString(font, font.plainSubstrByWidth(missing.toString(), panelW - 20),
+            graphics.drawString(font, font.plainSubstrByWidth(missing.toString(), contentRight - left - 20),
                     left + 10, y + 6, 0xFFFF55, false);
         }
 
@@ -1199,16 +1327,376 @@ public final class CraftTreeScreen extends RcScreen {
                     .append(data.craftSteps() - data.patternedSteps()).append(" 步）");
         }
         if (line.length() > 0) {
-            graphics.drawString(font, font.plainSubstrByWidth(line.toString(), panelW - 20),
+            graphics.drawString(font, font.plainSubstrByWidth(line.toString(), contentRight - left - 20),
                     left + 10, y + 18, 0x55FFFF, false);
         }
+    }
+
+    /** 右侧概览栏：独立滚动，左侧配方树位置不受影响。 */
+    private void renderDashboard(GuiGraphics graphics, int mouseX, int mouseY) {
+        dashboardMissingBounds.clear();
+        dashboardMissingStacks.clear();
+        dashboardTargetBounds.clear();
+        dashboardTargetStacks.clear();
+        dashboardStationBounds.clear();
+        dashboardStationNames.clear();
+
+        int x = sideLeft + 12;
+        int right = left + panelW - 12;
+        int viewTop = top + 12;
+        int viewBottom = top + panelH - 58;
+        int maxDashboardScroll = maxDashboardScroll();
+        dashboardScroll = Mth.clamp(dashboardScroll, 0, maxDashboardScroll);
+
+        graphics.enableScissor(x, viewTop, right, viewBottom);
+        int y = viewTop - dashboardScroll;
+        graphics.drawString(font, "制作概览", x, y, 0xFFE5FFF1, true);
+        y += 20;
+        drawDashboardMetric(graphics, x, right, y, "缺少材料",
+                data.bases().size() + " 项",
+                data.bases().isEmpty() ? 0xFF70D99A : 0xFFFF9188);
+        y += 34;
+        drawDashboardMetric(graphics, x, right, y, "待加工步骤",
+                data.stations().stream().mapToLong(CraftTreePayload.StationEntry::crafts).sum() + " 次",
+                0xFF8DDCC0);
+        y += 34;
+        drawDashboardMetric(graphics, x, right, y, "库存来源", data.stockLabel(), 0xFFB9DCCB);
+        y += 34;
+        String pattern = data.patternedSteps() < 0
+                ? "未统计" : data.patternedSteps() + " / " + data.craftSteps();
+        drawDashboardMetric(graphics, x, right, y, "RS 样板覆盖", pattern,
+                data.patternedSteps() >= data.craftSteps() ? 0xFF70D99A : 0xFFFFC078);
+        y += 36;
+
+        if (!data.targets().isEmpty()) {
+            graphics.drawString(font, "预计产出", x, y, 0xFF9BD9BB, true);
+            y += 14;
+            for (CraftTreePayload.TargetEntry target : data.targets()) {
+                boolean rowHovered = dashboardRowHovered(mouseX, mouseY, x, right,
+                        y - 3, y + 15, viewTop, viewBottom);
+                graphics.fill(x, y - 3, right, y + 15,
+                        rowHovered ? 0xFF315B46 : 0xFF203B30);
+                if (rowHovered) graphics.fill(x, y - 3, x + 2, y + 15, 0xFF8DDBB5);
+                graphics.renderItem(target.stack(), x, y - 2);
+                if (addDashboardHitbox(dashboardTargetBounds, x, right, y - 3, y + 15,
+                        viewTop, viewBottom)) {
+                    dashboardTargetStacks.add(target.stack().copy());
+                    if (mouseX >= x && mouseX <= right && mouseY >= Math.max(y - 3, viewTop)
+                            && mouseY < Math.min(y + 15, viewBottom)) {
+                        dashboardHoveredStack = target.stack().copy();
+                    }
+                }
+                String label = target.stack().getHoverName().getString() + " ×" + target.count();
+                graphics.drawString(font, font.plainSubstrByWidth(label, right - x - 26),
+                        x + 24, y + 1, 0xFFB9E8D2, false);
+                y += 20;
+            }
+            y += 4;
+        }
+
+        if (!data.stations().isEmpty()) {
+            graphics.drawString(font, "工作站", x, y, 0xFF9BD9BB, true);
+            y += 14;
+            for (CraftTreePayload.StationEntry station : data.stations()) {
+                boolean rowHovered = dashboardRowHovered(mouseX, mouseY, x, right,
+                        y - 2, y + 15, viewTop, viewBottom);
+                graphics.fill(x, y - 2, right, y + 15,
+                        rowHovered ? 0xFF315B46 : 0xFF203B30);
+                if (rowHovered) graphics.fill(x, y - 2, x + 2, y + 15, 0xFF8DDBB5);
+                String label = station.name() + " ×" + station.crafts();
+                if (!station.fuel().isEmpty()) label += " · " + station.fuel();
+                graphics.drawString(font, font.plainSubstrByWidth(label, right - x - 8),
+                        x + 5, y + 2, 0xFFB9E8D2, false);
+                if (addDashboardHitbox(dashboardStationBounds, x, right, y - 2, y + 15,
+                        viewTop, viewBottom)) {
+                    dashboardStationNames.add(station.name());
+                    if (mouseX >= x && mouseX <= right && mouseY >= Math.max(y - 2, viewTop)
+                            && mouseY < Math.min(y + 15, viewBottom)) {
+                        DashboardStationSummary summary = dashboardStationSummary.get(station.name());
+                        int linkedSteps = summary == null ? 0 : summary.steps;
+                        long linkedCrafts = summary == null ? 0 : summary.crafts;
+                        dashboardHoveredText = label + "\n关联配方步骤：" + linkedSteps
+                                + " 项\n合计操作次数：" + linkedCrafts
+                                + "\n点击定位左侧对应步骤";
+                    }
+                }
+                y += 19;
+            }
+            y += 4;
+        }
+
+        graphics.fill(x, y, right, y + 1, 0xFF315747);
+        y += 8;
+        graphics.drawString(font, "缺料清单", x, y, 0xFFFFA39A, true);
+        y += 15;
+        if (data.bases().isEmpty()) {
+            graphics.drawString(font, "材料已齐", x, y, 0xFF70D99A, false);
+        } else {
+            long totalGap = data.bases().stream().mapToLong(CraftTreePayload.BaseEntry::amount)
+                    .reduce(0L, (a, b) -> a > Long.MAX_VALUE - b ? Long.MAX_VALUE : a + b);
+            graphics.drawString(font, "共缺 " + totalGap + " 件材料",
+                    x, y, 0xFFFFB1A8, false);
+            y += 14;
+            for (CraftTreePayload.BaseEntry base : data.bases()) {
+                long available = Math.max(0,
+                        dashboardBaseStock.getOrDefault(base.stack().getItem(), 0L));
+                long demand = base.amount() > Long.MAX_VALUE - available
+                        ? Long.MAX_VALUE : base.amount() + available;
+                String label = base.stack().getHoverName().getString();
+                boolean rowHovered = dashboardRowHovered(mouseX, mouseY, x, right,
+                        y - 3, y + 25, viewTop, viewBottom);
+                graphics.fill(x, y - 3, right, y + 25,
+                        rowHovered ? 0xFF493A36 : 0xFF203B30);
+                if (rowHovered) graphics.fill(x, y - 3, x + 2, y + 25, 0xFFFFA39A);
+                graphics.renderItem(base.stack(), x, y - 1);
+                if (addDashboardHitbox(dashboardMissingBounds, x, right, y - 3, y + 25,
+                        viewTop, viewBottom)) {
+                    dashboardMissingStacks.add(base.stack().copy());
+                    if (mouseX >= x && mouseX <= right && mouseY >= Math.max(y - 3, viewTop)
+                            && mouseY < Math.min(y + 25, viewBottom)) {
+                        dashboardHoveredText = label + "\n总需求：" + demand
+                                + "\n已有库存：" + available
+                                + "\n尚缺材料：" + base.amount()
+                                + "\n点击定位左侧对应材料";
+                    }
+                }
+                graphics.drawString(font, font.plainSubstrByWidth(label, right - x - 26),
+                        x + 24, y - 1, 0xFFFFD0C9, false);
+                String detail = "需 " + demand + "  库 " + available + "  缺 " + base.amount();
+                graphics.drawString(font, font.plainSubstrByWidth(detail, right - x - 26),
+                        x + 24, y + 11, 0xFFFFA39A, false);
+                y += 30;
+            }
+        }
+        graphics.disableScissor();
+
+        int footerY = top + panelH - 48;
+        graphics.fill(x, footerY, right, footerY + 1, 0xFF315747);
+        graphics.drawString(font, data.aggregated()
+                ? "聚合库存仅用于规划" : "库存按当前 RS 网络统计",
+                x, footerY + 9, 0xFF9BB7A8, false);
+        String dashboardHint = font.plainSubstrByWidth(
+                "滚轮 · Shift+↑↓滚动 Pg翻页 Home/End定位 · P工序 B样板", right - x);
+        graphics.drawString(font, dashboardHint, x, footerY + 22, 0xFF83BFA5, false);
+
+        int[] scrollbar = dashboardScrollbarGeometry();
+        if (scrollbar != null) {
+            int trackX = scrollbar[0];
+            int trackTop = scrollbar[1];
+            int trackBottom = scrollbar[2];
+            int thumbHeight = scrollbar[3];
+            int thumbY = scrollbar[4];
+            graphics.fill(trackX, trackTop, trackX + 5, trackBottom, 0xFF263D33);
+            graphics.fill(trackX, thumbY, trackX + 5, thumbY + thumbHeight,
+                    dashboardScrollbarDragging ? 0xFFB0E8C9 : 0xFF78B99A);
+        }
+    }
+
+    /**
+     * 返回概览滚动条几何信息：轨道 X、顶部、底部、滑块高度、滑块 Y。
+     * 与绘制和鼠标输入共用同一套计算，避免窄屏/缩放时热区错位。
+     */
+    private int[] dashboardScrollbarGeometry() {
+        if (panelW < 560) return null;
+        int trackX = left + panelW - 12 - 5;
+        int trackTop = top + 12;
+        int trackBottom = top + panelH - 58;
+        int trackHeight = trackBottom - trackTop;
+        int viewHeight = Math.max(24, trackHeight);
+        int contentHeight = dashboardContentHeight();
+        int max = maxDashboardScroll();
+        if (max <= 0 || trackHeight <= 0) return null;
+        int thumbHeight = Math.min(trackHeight,
+                Math.max(18, trackHeight * viewHeight / contentHeight));
+        int thumbY = trackTop + (trackHeight - thumbHeight) * dashboardScroll / max;
+        return new int[]{trackX, trackTop, trackBottom, thumbHeight, thumbY, max};
+    }
+
+    private void setDashboardScrollFromThumbY(double thumbY, int[] geometry) {
+        int travel = geometry[2] - geometry[1] - geometry[3];
+        if (travel <= 0) {
+            dashboardScroll = 0;
+            return;
+        }
+        double progress = (thumbY - geometry[1]) / travel;
+        dashboardScroll = Mth.clamp((int) Math.round(progress * geometry[5]), 0, geometry[5]);
+    }
+
+    /** 鼠标位于当前可视的概览条目内时启用悬停高亮。 */
+    private static boolean dashboardRowHovered(double mouseX, double mouseY,
+                                               int x1, int x2, int y1, int y2,
+                                               int viewTop, int viewBottom) {
+        return mouseX >= x1 && mouseX <= x2
+                && mouseY >= Math.max(y1, viewTop)
+                && mouseY < Math.min(y2, viewBottom);
+    }
+
+    /** 只让当前可视区域内的概览行响应点击，避免滚出视口的项目仍可被点中。 */
+    private static boolean addDashboardHitbox(List<int[]> bounds, int x1, int x2,
+                                               int y1, int y2, int viewTop, int viewBottom) {
+        int clippedTop = Math.max(y1, viewTop);
+        int clippedBottom = Math.min(y2, viewBottom);
+        if (clippedBottom <= clippedTop) return false;
+        bounds.add(new int[]{x1, x2, clippedTop, clippedBottom});
+        return true;
+    }
+
+    /** 右侧概览栏可滚动的最大偏移，供绘制、滚轮、键盘和滚动条共用。 */
+    private int maxDashboardScroll() {
+        return Math.max(0, dashboardContentHeight() - Math.max(24, panelH - 70));
+    }
+
+    /** 右侧概览栏完整内容高度，用于独立滚动范围计算。 */
+    private int dashboardContentHeight() {
+        int height = 12 + 20 + 3 * 34 + 36;
+        if (!data.targets().isEmpty()) height += 14 + data.targets().size() * 20 + 4;
+        if (!data.stations().isEmpty()) height += 14 + data.stations().size() * 19 + 4;
+        height += 8 + 15 + (data.bases().isEmpty() ? 12 : 14 + 12 + data.bases().size() * 30);
+        return height;
+    }
+
+    /**
+     * 定位失败时清除仅影响显示的搜索/缺口过滤，保留库存模式与配方选择。
+     * 这样概览栏点击不会因为左侧当前筛选条件而失效。
+     */
+    private void revealAllTreeRows() {
+        if (searchOpen || !searchText.isEmpty()) closeSearch();
+        if (gapsOnly) {
+            gapsOnly = false;
+            if (filterButton != null) {
+                filterButton.setMessage(Component.literal("缺口"));
+            }
+        }
+        refreshVisible();
+        scroll = 0;
+    }
+
+    /** 清除上一条定位状态，防止连续点击后残留旧目标。 */
+    private void clearTreeFocus() {
+        focusedTreeRow = -1;
+        focusedTreeUntil = 0;
+    }
+
+    /** 记录定位目标，短暂闪烁强调后自动恢复普通行样式。 */
+    private void focusTreeRow(int visibleIndex) {
+        focusedTreeRow = visibleIndex;
+        focusedTreeUntil = System.currentTimeMillis() + 1800;
+
+        // 把目标行放在可视区域中央；首尾行则由边界自动钳制到顶部/底部。
+        int viewHeight = Math.max(0, listBottom - listTop);
+        int rowCenter = listTop + 2 + visibleIndex * ROW + ROW / 2;
+        int viewportCenter = listTop + viewHeight / 2;
+        scroll = Mth.clamp(rowCenter - viewportCenter, 0, maxScroll());
+    }
+
+    /** 点击右侧工作站卡片后，定位左侧对应的机器合成步骤。 */
+    private void focusStationInTree(String stationName) {
+        if (stationName == null || stationName.isBlank()) {
+            clearTreeFocus();
+            return;
+        }
+        boolean continuing = stationName.equals(lastFocusedStation);
+        int previousRow = continuing ? lastFocusedStationRow : -1;
+        clearTreeFocus();
+        lastFocusedItem = ItemStack.EMPTY;
+        lastFocusedItemRow = -1;
+
+        for (int attempt = 0; attempt < 2; attempt++) {
+            List<Integer> matches = new ArrayList<>();
+            for (int i = 0; i < visible.size(); i++) {
+                if (stationName.equals(visible.get(i).station())) matches.add(i);
+            }
+            if (!matches.isEmpty()) {
+                int selected = matches.get(0);
+                if (continuing && previousRow >= 0) {
+                    for (int match : matches) {
+                        if (match > previousRow) {
+                            selected = match;
+                            break;
+                        }
+                    }
+                }
+                int ordinal = matches.indexOf(selected) + 1;
+                focusTreeRow(selected);
+                lastFocusedStation = stationName;
+                lastFocusedStationRow = selected;
+                String suffix = matches.size() > 1
+                        ? "（第 " + ordinal + "/" + matches.size() + " 处）" : "";
+                setStatus("已定位工作站：" + stationName + suffix, 0xFF8DDBB5, 2600);
+                return;
+            }
+            if (attempt == 0) {
+                revealAllTreeRows();
+                continuing = false;
+                previousRow = -1;
+            }
+        }
+        lastFocusedStation = "";
+        lastFocusedStationRow = -1;
+        setStatus("完整合成树中也没有该工作站的步骤", 0xFFFFC078, 3000);
+    }
+
+    /** 点击右侧材料卡片后，在左侧树中定位对应物品。 */
+    private void focusItemInTree(ItemStack stack) {
+        if (stack == null || stack.isEmpty()) {
+            clearTreeFocus();
+            return;
+        }
+        lastFocusedStation = "";
+        lastFocusedStationRow = -1;
+        boolean continuing = !lastFocusedItem.isEmpty()
+                && ItemStack.isSameItem(lastFocusedItem, stack);
+        int previousRow = continuing ? lastFocusedItemRow : -1;
+        clearTreeFocus();
+
+        for (int attempt = 0; attempt < 2; attempt++) {
+            List<Integer> matches = new ArrayList<>();
+            for (int i = 0; i < visible.size(); i++) {
+                if (ItemStack.isSameItem(visible.get(i).stack(), stack)) matches.add(i);
+            }
+            if (!matches.isEmpty()) {
+                int selected = matches.get(0);
+                if (continuing && previousRow >= 0) {
+                    for (int match : matches) {
+                        if (match > previousRow) {
+                            selected = match;
+                            break;
+                        }
+                    }
+                }
+                int ordinal = matches.indexOf(selected) + 1;
+                focusTreeRow(selected);
+                lastFocusedItem = stack.copy();
+                lastFocusedItemRow = selected;
+                String suffix = matches.size() > 1
+                        ? "（第 " + ordinal + "/" + matches.size() + " 处）" : "";
+                setStatus("已定位：" + stack.getHoverName().getString() + suffix,
+                        0xFF8DDBB5, 2600);
+                return;
+            }
+            if (attempt == 0) {
+                revealAllTreeRows();
+                continuing = false;
+                previousRow = -1;
+            }
+        }
+        lastFocusedItem = ItemStack.EMPTY;
+        lastFocusedItemRow = -1;
+        setStatus("完整合成树中也没有这个材料", 0xFFFFC078, 3000);
+    }
+
+    private void drawDashboardMetric(GuiGraphics graphics, int x, int right, int y, String label, String value, int valueColor) {
+        graphics.fill(x, y, right, y + 28, 0xFF1B342A);
+        graphics.fill(x, y, x + 2, y + 28, 0xFF39765B);
+        graphics.drawString(font, label, x + 8, y + 4, 0xFF9BB7A8, false);
+        graphics.drawString(font, font.plainSubstrByWidth(value, right - x - 16), x + 8, y + 15, valueColor, true);
     }
 
     /** 提交结果/重算提示：短暂覆盖在列表底部，最多三行，不挤占布局。 */
     private void renderStatus(GuiGraphics graphics) {
         if (statusText.isEmpty() || System.currentTimeMillis() > statusUntil) return;
 
-        int boxW = panelW - 20;
+        int boxW = Math.max(80, contentRight - left - 20);
         List<FormattedCharSequence> lines = font.split(Component.literal(statusText), boxW - 14);
         int shown = Math.min(3, lines.size());
         int boxH = shown * 10 + 8;
@@ -1255,6 +1743,49 @@ public final class CraftTreeScreen extends RcScreen {
             return super.mouseClicked(mouseX, mouseY, button);
         }
         if (button == 0) {
+            if (panelW >= 560) {
+                int[] scrollbar = dashboardScrollbarGeometry();
+                if (scrollbar != null && mouseX >= scrollbar[0] - 3
+                        && mouseX <= scrollbar[0] + 7
+                        && mouseY >= scrollbar[1] && mouseY <= scrollbar[2]) {
+                    dashboardScrollbarDragging = true;
+                    if (mouseY >= scrollbar[4] && mouseY <= scrollbar[4] + scrollbar[3]) {
+                        dashboardScrollbarDragOffset = (int) mouseY - scrollbar[4];
+                    } else {
+                        dashboardScrollbarDragOffset = scrollbar[3] / 2;
+                        setDashboardScrollFromThumbY(mouseY - dashboardScrollbarDragOffset, scrollbar);
+                    }
+                    return true;
+                }
+            }
+            if (panelW >= 560
+                    && mouseX >= sideLeft && mouseX < left + panelW - 12
+                    && mouseY >= top + 12 && mouseY < top + panelH - 58) {
+                for (int i = 0; i < dashboardTargetBounds.size(); i++) {
+                    int[] bounds = dashboardTargetBounds.get(i);
+                    if (mouseX >= bounds[0] && mouseX <= bounds[1]
+                            && mouseY >= bounds[2] && mouseY <= bounds[3]) {
+                        focusItemInTree(dashboardTargetStacks.get(i));
+                        return true;
+                    }
+                }
+                for (int i = 0; i < dashboardStationBounds.size(); i++) {
+                    int[] bounds = dashboardStationBounds.get(i);
+                    if (mouseX >= bounds[0] && mouseX <= bounds[1]
+                            && mouseY >= bounds[2] && mouseY <= bounds[3]) {
+                        focusStationInTree(dashboardStationNames.get(i));
+                        return true;
+                    }
+                }
+                for (int i = 0; i < dashboardMissingBounds.size(); i++) {
+                    int[] bounds = dashboardMissingBounds.get(i);
+                    if (mouseX >= bounds[0] && mouseX <= bounds[1]
+                            && mouseY >= bounds[2] && mouseY <= bounds[3]) {
+                        focusItemInTree(dashboardMissingStacks.get(i));
+                        return true;
+                    }
+                }
+            }
             int index = rowIndexAt(mouseX, mouseY);
             if (index >= 0) {
                 CraftTreePayload.Entry entry = visible.get(index);
@@ -1293,14 +1824,53 @@ public final class CraftTreeScreen extends RcScreen {
     }
 
     private int rowIndexAt(double mouseX, double mouseY) {
-        if (mouseX < left + 4 || mouseX > left + panelW - 4) return -1;
+        if (mouseX < left + 4 || mouseX > contentRight - 4) return -1;
         if (mouseY < listTop || mouseY >= listBottom) return -1;
         int index = (int) ((mouseY - listTop + scroll) / ROW);
         return index >= 0 && index < visible.size() ? index : -1;
     }
 
     @Override
+    public boolean mouseDragged(double mouseX, double mouseY, int button,
+                                double dragX, double dragY) {
+        if (dashboardScrollbarDragging && button == 0) {
+            int[] scrollbar = dashboardScrollbarGeometry();
+            if (scrollbar == null) {
+                dashboardScrollbarDragging = false;
+                dashboardScrollbarDragOffset = 0;
+                return true;
+            }
+            setDashboardScrollFromThumbY(mouseY - dashboardScrollbarDragOffset, scrollbar);
+            return true;
+        }
+        return super.mouseDragged(mouseX, mouseY, button, dragX, dragY);
+    }
+
+    @Override
+    public boolean mouseReleased(double mouseX, double mouseY, int button) {
+        if (button == 0 && dashboardScrollbarDragging) {
+            dashboardScrollbarDragging = false;
+            dashboardScrollbarDragOffset = 0;
+            return true;
+        }
+        return super.mouseReleased(mouseX, mouseY, button);
+    }
+
+    @Override
     public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
+        if (panelW >= 560
+                && mouseX >= sideLeft && mouseX < left + panelW
+                && mouseY >= top + 12 && mouseY < top + panelH - 58) {
+            int max = maxDashboardScroll();
+            if (max <= 0) return false;
+            dashboardScroll = Mth.clamp(
+                    (int) Math.round(dashboardScroll - scrollY * ROW), 0, max);
+            return true;
+        }
+        if (mouseX < left + 4 || mouseX >= contentRight - 4
+                || mouseY < listTop || mouseY >= listBottom) {
+            return false;
+        }
         int max = maxScroll();
         if (max <= 0) return false;
         scroll = Mth.clamp((int) Math.round(scroll - scrollY * ROW * 2), 0, max);
@@ -1404,6 +1974,40 @@ public final class CraftTreeScreen extends RcScreen {
                 setStatus("先把鼠标指向一个合成行，再按 C 对比配方", 0xAAAAAA, 2500);
             }
             return true;
+        }
+
+        // Shift + 方向键控制右侧概览；普通方向键仍控制左侧配方树。
+        if (panelW >= 560 && (modifiers & GLFW.GLFW_MOD_SHIFT) != 0) {
+            int dashboardMax = maxDashboardScroll();
+            switch (keyCode) {
+                case GLFW.GLFW_KEY_UP -> {
+                    dashboardScroll = Mth.clamp(dashboardScroll - ROW * 2, 0, dashboardMax);
+                    return true;
+                }
+                case GLFW.GLFW_KEY_DOWN -> {
+                    dashboardScroll = Mth.clamp(dashboardScroll + ROW * 2, 0, dashboardMax);
+                    return true;
+                }
+                case GLFW.GLFW_KEY_PAGE_UP -> {
+                    int pageStep = Math.max(ROW, panelH - 70 - ROW);
+                    dashboardScroll = Mth.clamp(dashboardScroll - pageStep, 0, dashboardMax);
+                    return true;
+                }
+                case GLFW.GLFW_KEY_PAGE_DOWN -> {
+                    int pageStep = Math.max(ROW, panelH - 70 - ROW);
+                    dashboardScroll = Mth.clamp(dashboardScroll + pageStep, 0, dashboardMax);
+                    return true;
+                }
+                case GLFW.GLFW_KEY_HOME -> {
+                    dashboardScroll = 0;
+                    return true;
+                }
+                case GLFW.GLFW_KEY_END -> {
+                    dashboardScroll = dashboardMax;
+                    return true;
+                }
+                default -> { }
+            }
         }
 
         switch (keyCode) {

@@ -3,6 +3,7 @@ package com.slvniubi1.recursivecraft.network;
 import net.minecraft.server.level.ServerPlayer;
 import net.neoforged.neoforge.network.PacketDistributor;
 import com.slvniubi1.recursivecraft.plan.BoundWorkstationStore;
+import com.slvniubi1.recursivecraft.plan.BoundMachineStore;
 import com.slvniubi1.recursivecraft.autocraft.AutocraftGateway;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.HitResult;
@@ -24,10 +25,136 @@ public final class TreeNetworking {
 
     private TreeNetworking() {}
 
+    private static void openBoundMachineGui(ServerPlayer player, String name) {
+        BoundMachineStore.Machine machine = BoundMachineStore.get(player).stream()
+                .filter(m -> m.name().equalsIgnoreCase(name)).findFirst().orElse(null);
+        if (machine == null) {
+            player.displayClientMessage(net.minecraft.network.chat.Component.literal("找不到这台绑定机器"), true);
+            return;
+        }
+        var server = player.getServer();
+        if (server == null) return;
+        var dimensionKey = net.minecraft.resources.ResourceKey.create(
+                net.minecraft.core.registries.Registries.DIMENSION, machine.dimension());
+        var level = server.getLevel(dimensionKey);
+        if (level == null || !level.hasChunkAt(machine.pos())) {
+            player.displayClientMessage(net.minecraft.network.chat.Component.literal(
+                    "机器所在维度或区块当前不可用；为避免强制加载区块，已取消打开"), true);
+            return;
+        }
+        var actualBlockId = net.minecraft.core.registries.BuiltInRegistries.BLOCK
+                .getKey(level.getBlockState(machine.pos()).getBlock());
+        if (!machine.blockId().equals(actualBlockId)) {
+            player.displayClientMessage(net.minecraft.network.chat.Component.literal(
+                    "绑定位置的方块已改变，请重新绑定机器"), true);
+            return;
+        }
+        var blockEntity = level.getBlockEntity(machine.pos());
+        if (blockEntity == null) {
+            player.displayClientMessage(net.minecraft.network.chat.Component.literal(
+                    "机器方块实体不存在或尚未加载"), true);
+            return;
+        }
+        boolean opened;
+        try {
+            opened = com.slvniubi1.recursivecraft.integration.machine.MachineAdapterRegistry
+                    .openRemoteGui(player, level, machine.pos(), machine.blockId(), blockEntity);
+        } catch (Throwable error) {
+            System.err.println("[RCC] remote machine GUI adapter failed for "
+                    + machine.blockId() + ": " + error);
+            opened = false;
+        }
+        if (!opened) {
+            player.displayClientMessage(net.minecraft.network.chat.Component.literal(
+                    "这台机器尚未安装远程 GUI 适配器；不会强行打开不兼容的界面"), true);
+        }
+    }
+
+    private static void inspectBoundMachine(ServerPlayer player, String name) {
+        BoundMachineStore.Machine machine = BoundMachineStore.get(player).stream()
+                .filter(m -> m.name().equalsIgnoreCase(name)).findFirst().orElse(null);
+        if (machine == null) {
+            PacketDistributor.sendToPlayer(player, new MachineStatusPayload(name, "查询失败",
+                    List.of("找不到这台绑定机器。")));
+            return;
+        }
+        var server = player.getServer();
+        var level = server == null ? null : server.getLevel(net.minecraft.resources.ResourceKey.create(
+                net.minecraft.core.registries.Registries.DIMENSION, machine.dimension()));
+        if (level == null || !level.hasChunkAt(machine.pos())) {
+            PacketDistributor.sendToPlayer(player, new MachineStatusPayload(name, "机器不可用",
+                    List.of("机器所在维度或区块未加载。为避免强制加载区块，已停止查询。")));
+            return;
+        }
+        var actualBlockId = net.minecraft.core.registries.BuiltInRegistries.BLOCK
+                .getKey(level.getBlockState(machine.pos()).getBlock());
+        if (!machine.blockId().equals(actualBlockId)) {
+            PacketDistributor.sendToPlayer(player, new MachineStatusPayload(name, "绑定已失效",
+                    List.of("绑定位置的方块已改变，请重新绑定机器。")));
+            return;
+        }
+        var blockEntity = level.getBlockEntity(machine.pos());
+        if (blockEntity == null) {
+            PacketDistributor.sendToPlayer(player, new MachineStatusPayload(name, "机器不可用",
+                    List.of("机器方块实体不存在。")));
+            return;
+        }
+        try {
+            var snapshot = com.slvniubi1.recursivecraft.integration.machine.MachineRecipeAdapterRegistry
+                    .inspect(player, level, machine.pos(), machine.blockId(), blockEntity);
+            if (snapshot == null) {
+                PacketDistributor.sendToPlayer(player, new MachineStatusPayload(name, "暂不支持读取",
+                        List.of("该机器尚未注册状态/配方适配器。", "当前不会修改机器内容。")));
+                return;
+            }
+            java.util.ArrayList<String> lines = new java.util.ArrayList<>();
+            lines.add("状态：" + (snapshot.active() ? "运行中" : "空闲"));
+            lines.add("进度：" + snapshot.progress() + " / " + snapshot.totalProgress());
+
+            // 核心库存和配方摘要优先显示；适配器详情只能占用剩余行数，
+            // 避免铁魔法等长配方目录挤掉输出槽或可用配方数量。
+            lines.add("输入槽：");
+            snapshot.inputs().stream().limit(8).forEach(stack ->
+                    lines.add("  " + stack.getHoverName().getString() + " × " + stack.getCount()));
+            lines.add("输出槽：");
+            snapshot.outputs().stream().limit(8).forEach(stack ->
+                    lines.add("  " + stack.getHoverName().getString() + " × " + stack.getCount()));
+            lines.add("可用配方：" + snapshot.availableRecipes().size());
+            snapshot.availableRecipes().stream().limit(4).forEach(recipe ->
+                    lines.add("  " + recipe.id() + "（" + recipe.durationTicks() + " tick）"));
+
+            List<String> details = snapshot.details();
+            int detailBudget = Math.max(0, 32 - lines.size());
+            boolean detailsOmitted = details.size() > detailBudget;
+            int detailCount = detailsOmitted && detailBudget > 0
+                    ? detailBudget - 1 : Math.min(details.size(), detailBudget);
+            lines.addAll(details.subList(0, detailCount));
+            if (detailsOmitted && detailBudget > 0) {
+                lines.add("其余详情已省略（共 " + details.size() + " 条）");
+            }
+            PacketDistributor.sendToPlayer(player, new MachineStatusPayload(name, "读取成功 · 只读快照",
+                    lines));
+        } catch (Throwable error) {
+            System.err.println("[RCC] machine status adapter failed for " + machine.blockId() + ": " + error);
+            PacketDistributor.sendToPlayer(player, new MachineStatusPayload(name, "读取失败",
+                    List.of("机器适配器发生异常；请检查服务端日志。")));
+        }
+    }
+
+    public static void sendMachineWorkstations(ServerPlayer player) {
+        List<MachineWorkstationListPayload.Entry> entries = BoundMachineStore.get(player).stream()
+                .map(m -> new MachineWorkstationListPayload.Entry(m.name(), m.dimension().toString(),
+                        m.pos().getX(), m.pos().getY(), m.pos().getZ(), m.blockId().toString()))
+                .toList();
+        BoundMachineStore.Machine selected = BoundMachineStore.selected(player);
+        PacketDistributor.sendToPlayer(player, new MachineWorkstationListPayload(entries,
+                selected == null ? "" : selected.name()));
+    }
+
     public static void register(RegisterPayloadHandlersEvent event) {
-        // 通道版本 19：新增工作站绑定管理请求与列表回传
+        // 通道版本 20：RS 网络管理与模组机器管理拆分为独立请求和列表
         // （0.24 为 17；0.25 / 0.26 / 0.27 纯客户端改动沿用 17）
-        PayloadRegistrar registrar = event.registrar("19");
+        PayloadRegistrar registrar = event.registrar("20");
 
         registrar.playToServer(WorkstationActionPayload.TYPE, WorkstationActionPayload.CODEC,
                 (payload, context) -> context.enqueueWork(() -> {
@@ -53,6 +180,19 @@ public final class TreeNetworking {
                     BoundWorkstationStore.Station selected = BoundWorkstationStore.selected(player);
                     PacketDistributor.sendToPlayer(player, new WorkstationListPayload(entries,
                             selected == null ? "" : selected.name()));
+                }));
+
+        registrar.playToServer(MachineWorkstationActionPayload.TYPE, MachineWorkstationActionPayload.CODEC,
+                (payload, context) -> context.enqueueWork(() -> {
+                    if (!(context.player() instanceof ServerPlayer player)) return;
+                    switch (payload.action()) {
+                        case "use" -> BoundMachineStore.select(player, payload.name());
+                        case "remove" -> BoundMachineStore.remove(player, payload.name());
+                        case "open" -> openBoundMachineGui(player, payload.name());
+                        case "inspect" -> inspectBoundMachine(player, payload.name());
+                        default -> { }
+                    }
+                    sendMachineWorkstations(player);
                 }));
 
         registrar.playToServer(RequestCraftTreePayload.TYPE, RequestCraftTreePayload.CODEC,
@@ -148,6 +288,12 @@ public final class TreeNetworking {
                         TreeService.submit(player, payload.target(), payload.count());
                     }
                 }));
+
+        registrar.playToClient(MachineStatusPayload.TYPE, MachineStatusPayload.CODEC,
+                (payload, context) -> context.enqueueWork(() -> ClientBridge.machineStatus(payload)));
+
+        registrar.playToClient(MachineWorkstationListPayload.TYPE, MachineWorkstationListPayload.CODEC,
+                (payload, context) -> context.enqueueWork(() -> ClientBridge.machineWorkstations(payload)));
 
         registrar.playToClient(WorkstationListPayload.TYPE, WorkstationListPayload.CODEC,
                 (payload, context) -> context.enqueueWork(() -> ClientBridge.workstations(payload)));
