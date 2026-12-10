@@ -290,12 +290,38 @@ public final class PatternlessCrafting {
                     .map(ItemStack::getItem)
                     .distinct()
                     .filter(item -> stock.getOrDefault(item, 0L) > 0)
+                    .sorted(Comparator.comparingLong((Item item) ->
+                            stock.getOrDefault(item, 0L)).reversed())
                     .toList();
             order.add(new IngredientOption(slot, false, candidates));
         }
-        order.sort(Comparator.comparingInt(option ->
-                option.empty() ? Integer.MAX_VALUE : option.candidates().size()));
+        // Prefer ingredients with fewer choices; when tied, expand the one whose
+        // available alternatives have the least combined stock first.
+        order.sort(Comparator.comparingInt((IngredientOption option) ->
+                        option.empty() ? Integer.MAX_VALUE : option.candidates().size())
+                .thenComparingLong(option -> option.empty()
+                        ? Long.MAX_VALUE : candidateCapacity(option.candidates(), stock)));
         return order;
+    }
+
+    private static long candidateCapacity(List<Item> candidates, Map<Item, Long> stock) {
+        long capacity = 0;
+        for (Item candidate : candidates) {
+            long available = Math.max(0, stock.getOrDefault(candidate, 0L));
+            capacity = available > Long.MAX_VALUE - capacity
+                    ? Long.MAX_VALUE : capacity + available;
+        }
+        return capacity;
+    }
+
+    /** Candidate preference keeps abundant alternatives available for flexible slots. */
+    private static List<Item> preferredCandidates(List<Item> candidates, Map<Item, Long> stock) {
+        return candidates.stream()
+                .distinct()
+                .filter(item -> stock.getOrDefault(item, 0L) > 0)
+                .sorted(Comparator.comparingLong((Item item) ->
+                        stock.getOrDefault(item, 0L)).reversed())
+                .toList();
     }
 
     /**
@@ -533,6 +559,20 @@ public final class PatternlessCrafting {
         IngredientOption noChoices = new IngredientOption(4, false, List.of());
         IngredientOption emptySlot = new IngredientOption(5, true, List.of());
 
+        List<Item> abundanceOrder = preferredCandidates(
+                List.of(net.minecraft.world.item.Items.IRON_INGOT,
+                        net.minecraft.world.item.Items.GOLD_INGOT),
+                Map.of(net.minecraft.world.item.Items.IRON_INGOT, 2L,
+                        net.minecraft.world.item.Items.GOLD_INGOT, 8L));
+        boolean abundantAlternativeFirst = abundanceOrder.size() == 2
+                && abundanceOrder.get(0) == net.minecraft.world.item.Items.GOLD_INGOT
+                && abundanceOrder.get(1) == net.minecraft.world.item.Items.IRON_INGOT;
+        boolean missingAlternativeFiltered = preferredCandidates(
+                List.of(net.minecraft.world.item.Items.IRON_INGOT,
+                        net.minecraft.world.item.Items.GOLD_INGOT),
+                Map.of(net.minecraft.world.item.Items.IRON_INGOT, 1L)).equals(
+                        List.of(net.minecraft.world.item.Items.IRON_INGOT));
+
         boolean sharedCapacity = remainingIngredientsFeasible(
                 List.of(ironOnly, new IngredientOption(1, false,
                         List.of(net.minecraft.world.item.Items.IRON_INGOT)),
@@ -601,7 +641,8 @@ public final class PatternlessCrafting {
         boolean memoKeySnapshotImmutable = immutableMemoKey.equals(
                 new AssignmentState(2, new long[]{1L, 2L}));
 
-        return sharedCapacity && fixedIngredientCapacityFastPath
+        return abundantAlternativeFirst && missingAlternativeFiltered
+                && sharedCapacity && fixedIngredientCapacityFastPath
                 && fixedIngredientCapacityRejected && overlappingChoices && insufficientSharedCapacity
                 && augmentingPath && missingChoice && disjointChoicesFastPath
                 && duplicateCandidateAccepted && emptySlotIgnored
