@@ -52,8 +52,12 @@ public final class PatternlessRecipeAdapters {
 
     private PatternlessRecipeAdapters() {}
 
-    /** Register an adapter. Duplicate identifiers are rejected. */
-    public static void register(PatternlessRecipeAdapter adapter) {
+    /**
+     * Register an adapter. Duplicate identifiers are rejected atomically.
+     * Register adapters during mod initialization, before patternless requests
+     * are being processed.
+     */
+    public static synchronized void register(PatternlessRecipeAdapter adapter) {
         if (adapter == null || adapter.id() == null || adapter.id().isBlank()) {
             throw new IllegalArgumentException("Patternless adapter and its id must be non-null");
         }
