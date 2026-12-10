@@ -807,6 +807,14 @@ public final class CraftPlanner {
     // 渲染
     // ------------------------------------------------------------------
 
+    private static boolean isLastInputOccurrence(List<Item> inputs, int index) {
+        Item item = inputs.get(index);
+        for (int i = index + 1; i < inputs.size(); i++) {
+            if (inputs.get(i) == item) return false;
+        }
+        return true;
+    }
+
     private record RenderTask(Item item, int depth, boolean exit) {}
 
     private static void pushInputsForRender(ArrayDeque<RenderTask> pending,
