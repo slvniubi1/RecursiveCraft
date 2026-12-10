@@ -285,14 +285,10 @@ public final class PatternlessCrafting {
                 order.add(new IngredientOption(slot, true, List.of()));
                 continue;
             }
-            List<Item> candidates = Arrays.stream(ingredient.getItems())
+            List<Item> candidates = preferredCandidates(Arrays.stream(ingredient.getItems())
                     .filter(PatternlessItemSupport::isRepresentableByItemResource)
                     .map(ItemStack::getItem)
-                    .distinct()
-                    .filter(item -> stock.getOrDefault(item, 0L) > 0)
-                    .sorted(Comparator.comparingLong((Item item) ->
-                            stock.getOrDefault(item, 0L)).reversed())
-                    .toList();
+                    .toList(), stock);
             order.add(new IngredientOption(slot, false, candidates));
         }
         // Prefer ingredients with fewer choices; when tied, expand the one whose
