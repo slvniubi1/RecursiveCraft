@@ -50,7 +50,9 @@ public final class TreeNetworking {
             return;
         }
         var blockEntity = level.getBlockEntity(machine.pos());
-        if (blockEntity == null) {
+        if (blockEntity == null
+                && !com.slvniubi1.recursivecraft.integration.machine.MachineAdapterRegistry
+                .hasRemoteGui(machine.blockId())) {
             player.displayClientMessage(net.minecraft.network.chat.Component.literal(
                     "机器方块实体不存在或尚未加载"), true);
             return;

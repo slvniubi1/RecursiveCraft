@@ -30,6 +30,7 @@ public final class RecursiveCraft {
         NeoForge.EVENT_BUS.addListener(this::onPlayerLoggedIn);
         NeoForge.EVENT_BUS.addListener(this::onBindWorkstationBySneakUse);
         com.slvniubi1.recursivecraft.integration.machine.VanillaMachineReadIntegration.register();
+        com.slvniubi1.recursivecraft.integration.machine.VanillaRemoteGuiIntegration.register();
         registerOptionalMachineIntegrations();
         if (Boolean.getBoolean("recursivecraft.selftest")) {
             NeoForge.EVENT_BUS.addListener(this::onServerStarted);
@@ -276,23 +277,19 @@ public final class RecursiveCraft {
         // 允许工作台、铁砧等没有 BlockEntity 的工作站绑定。
         // 若玩家点到机器正前方的一格遮挡方块，且其背面紧邻唯一受支持的工作站，
         // 则将绑定目标解析到该工作站；不会扫描区块或跨越多格寻找目标。
-        if (!com.slvniubi1.recursivecraft.integration.machine.MachineRecipeAdapterRegistry
-                .supports(blockId)) {
+        if (!supportsMachineBinding(blockId)) {
             var behindFace = pos.relative(event.getFace().getOpposite());
             if (level.hasChunkAt(behindFace)) {
                 var behindId = net.minecraft.core.registries.BuiltInRegistries.BLOCK
                         .getKey(level.getBlockState(behindFace).getBlock());
-                if (com.slvniubi1.recursivecraft.integration.machine.MachineRecipeAdapterRegistry
-                        .supports(behindId)) {
+                if (supportsMachineBinding(behindId)) {
                     pos = behindFace;
                     blockId = behindId;
                     blockEntity = level.getBlockEntity(pos);
                 }
             }
         }
-        if (blockEntity == null
-                && !com.slvniubi1.recursivecraft.integration.machine.MachineRecipeAdapterRegistry
-                        .supports(blockId)) return;
+        if (blockEntity == null && !supportsMachineBinding(blockId)) return;
 
         var dimension = level.dimension().location();
         var machines = com.slvniubi1.recursivecraft.plan.BoundMachineStore.get(player);
@@ -331,6 +328,14 @@ public final class RecursiveCraft {
             player.displayClientMessage(net.minecraft.network.chat.Component.literal(
                     "已绑定模组机器：" + name), true);
         }
+    }
+
+    /** 可绑定：有只读配方适配器，或有专用远程 GUI 适配器（工作台等无 BlockEntity 的方块）。 */
+    private static boolean supportsMachineBinding(net.minecraft.resources.ResourceLocation blockId) {
+        return com.slvniubi1.recursivecraft.integration.machine.MachineRecipeAdapterRegistry
+                .supports(blockId)
+                || com.slvniubi1.recursivecraft.integration.machine.MachineAdapterRegistry
+                .hasRemoteGui(blockId);
     }
 
     private static boolean containsMachineName(
@@ -383,10 +388,18 @@ public final class RecursiveCraft {
         boolean rsReadAdapterOk = !net.neoforged.fml.ModList.get().isLoaded("refinedstorage")
                 || com.slvniubi1.recursivecraft.integration.machine.MachineRecipeAdapterRegistry
                         .supports(ResourceLocation.parse("refinedstorage:autocrafter"));
+        boolean remoteGuiAdaptersOk = java.util.List.of(
+                "minecraft:crafting_table", "minecraft:stonecutter", "minecraft:smithing_table",
+                "minecraft:anvil", "minecraft:grindstone", "minecraft:loom",
+                "minecraft:cartography_table").stream()
+                .map(ResourceLocation::parse)
+                .allMatch(com.slvniubi1.recursivecraft.integration.machine.MachineAdapterRegistry::hasRemoteGui);
         System.out.println("[RCC] vanilla machine read adapter selftest: "
                 + (machineReadAdaptersOk ? "OK" : "MISMATCH"));
         System.out.println("[RCC] RS autocrafter read adapter selftest: "
                 + (rsReadAdapterOk ? "OK" : "MISMATCH"));
+        System.out.println("[RCC] vanilla remote GUI adapter selftest: "
+                + (remoteGuiAdaptersOk ? "OK" : "MISMATCH"));
 
         machineExecutionBoundarySelfTest();
         String[] samples = {
