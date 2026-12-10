@@ -11,19 +11,19 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
-/**
- * 可选机器配方适配器。
- *
- * <p>模组集成层负责把机器当前输入/输出和可执行配方转换为统一快照。
- * 此接口不直接执行机器操作；递归规划器只读取配方描述，提交阶段另行授权。</p>
- */
+/** Read-only machine recipe and state adapter registry. */
 public final class MachineRecipeAdapterRegistry {
+    public enum ActivityState {
+        RUNNING,
+        IDLE,
+        UNKNOWN
+    }
+
     public record Ingredient(List<ItemStack> alternatives, int count) {
         public Ingredient {
             alternatives = alternatives == null ? List.of()
                     : alternatives.stream().filter(stack -> stack != null && !stack.isEmpty())
                             .map(ItemStack::copy).toList();
-            // 防止错误适配器提供异常大的数量，导致规划阶段展开出海量 Ingredient。
             count = Math.max(1, Math.min(64, count));
         }
         @Override
@@ -51,11 +51,21 @@ public final class MachineRecipeAdapterRegistry {
 
     public record MachineSnapshot(List<ItemStack> inputs, List<ItemStack> outputs,
                                   int progress, int totalProgress, boolean active,
-                                  List<Recipe> availableRecipes, List<String> details) {
+                                  List<Recipe> availableRecipes, List<String> details,
+                                  ActivityState activityState) {
         public MachineSnapshot(List<ItemStack> inputs, List<ItemStack> outputs, int progress,
                                int totalProgress, boolean active, List<Recipe> availableRecipes) {
-            this(inputs, outputs, progress, totalProgress, active, availableRecipes, List.of());
+            this(inputs, outputs, progress, totalProgress, active, availableRecipes, List.of(),
+                    active ? ActivityState.RUNNING : ActivityState.IDLE);
         }
+
+        public MachineSnapshot(List<ItemStack> inputs, List<ItemStack> outputs, int progress,
+                               int totalProgress, boolean active, List<Recipe> availableRecipes,
+                               List<String> details) {
+            this(inputs, outputs, progress, totalProgress, active, availableRecipes, details,
+                    active ? ActivityState.RUNNING : ActivityState.IDLE);
+        }
+
         public MachineSnapshot {
             inputs = copy(inputs);
             outputs = copy(outputs);
@@ -65,15 +75,14 @@ public final class MachineRecipeAdapterRegistry {
                     : details.stream().filter(line -> line != null).limit(256).toList();
             progress = Math.max(0, progress);
             totalProgress = Math.max(0, totalProgress);
+            if (activityState == null) activityState = ActivityState.UNKNOWN;
         }
+
         @Override
-        public List<ItemStack> inputs() {
-            return copy(inputs);
-        }
+        public List<ItemStack> inputs() { return copy(inputs); }
         @Override
-        public List<ItemStack> outputs() {
-            return copy(outputs);
-        }
+        public List<ItemStack> outputs() { return copy(outputs); }
+
         private static List<ItemStack> copy(List<ItemStack> stacks) {
             return stacks == null ? List.of()
                     : stacks.stream().filter(stack -> stack != null && !stack.isEmpty())
