@@ -88,11 +88,15 @@ public final class RefinedStorageAutocrafting {
         if (selected != null) {
             Network network = selectedNetwork(player);
             if (network == null) return AutocraftResult.of(AutocraftResult.Status.NO_NETWORK, 0, 0);
-            return submitOn(network, item, amount, new PlayerActor(player));
+            return submitOn(network, player.serverLevel(), item, amount, new PlayerActor(player));
         }
         // 未绑定工作站时沿用当前网格 / 附近网络行为。
         PreviewProvider provider = gridProvider(player);
         if (provider != null) {
+            Network menuNetwork = currentGridNetwork(player);
+            if (menuNetwork != null) {
+                return submitOn(menuNetwork, player.serverLevel(), item, amount, new PlayerActor(player));
+            }
             return submitOnProvider(provider, player, item, amount);
         }
         Actor actor = new PlayerActor(player);
@@ -251,25 +255,26 @@ public final class RefinedStorageAutocrafting {
         if (network == null) {
             return AutocraftResult.of(AutocraftResult.Status.NO_NETWORK, 0, 0);
         }
-        return submitOn(network, item, amount, actor);
+        return submitOn(network, (ServerLevel) level, item, amount, actor);
     }
 
     /** 在指定网络上提交；自检需要直接锁定某个网络对象时也走这里。 */
-    static AutocraftResult submitOn(Network network, Item item, long amount, Actor actor) {
+    static AutocraftResult submitOn(Network network, ServerLevel level, Item item,
+                                    long amount, Actor actor) {
         if (network == null) {
             return AutocraftResult.of(AutocraftResult.Status.NO_NETWORK, 0, 0);
         }
         AutocraftingNetworkComponent component =
                 network.getComponent(AutocraftingNetworkComponent.class);
         if (component == null) {
-            return AutocraftResult.of(AutocraftResult.Status.NO_COMPONENT, 0, 0);
+            return PatternlessCrafting.submit(network, level, item, amount, actor);
         }
 
         ItemResource resource = new ItemResource(item);
         List<Pattern> forTarget = component.getPatternsByOutput(resource);
         int total = component.getPatterns().size();
         if (forTarget.isEmpty()) {
-            return AutocraftResult.of(AutocraftResult.Status.NO_PATTERN, 0, total);
+            return PatternlessCrafting.submit(network, level, item, amount, actor);
         }
 
         try {
@@ -311,15 +316,11 @@ public final class RefinedStorageAutocrafting {
             }
             AutocraftingNetworkComponent component =
                     selected.getComponent(AutocraftingNetworkComponent.class);
-            if (component == null) {
-                callback.accept(AutocraftPreview.of(AutocraftPreview.Type.NO_COMPONENT));
+            if (component == null || component.getPatternsByOutput(new ItemResource(item)).isEmpty()) {
+                callback.accept(PatternlessCrafting.preview(selected, player.serverLevel(), item, amount));
                 return;
             }
             ItemResource resource = new ItemResource(item);
-            if (component.getPatternsByOutput(resource).isEmpty()) {
-                callback.accept(AutocraftPreview.of(AutocraftPreview.Type.NO_PATTERN));
-                return;
-            }
             runPreview(player,
                     () -> component.getPreview(resource, amount, CancellationToken.NONE),
                     () -> component.getMaxAmount(resource, CancellationToken.NONE),
@@ -329,6 +330,16 @@ public final class RefinedStorageAutocrafting {
         // 未绑定时沿用当前网格 / 附近网络。
         PreviewProvider provider = gridProvider(player);
         if (provider != null) {
+            Network menuNetwork = currentGridNetwork(player);
+            if (menuNetwork != null) {
+                AutocraftingNetworkComponent component =
+                        menuNetwork.getComponent(AutocraftingNetworkComponent.class);
+                if (component == null || component.getPatternsByOutput(new ItemResource(item)).isEmpty()) {
+                    callback.accept(PatternlessCrafting.preview(menuNetwork,
+                            player.serverLevel(), item, amount));
+                    return;
+                }
+            }
             ItemResource resource = new ItemResource(item);
             runPreview(player,
                     () -> provider.getPreview(resource, amount, CancellationToken.NONE),
@@ -344,16 +355,12 @@ public final class RefinedStorageAutocrafting {
         }
         AutocraftingNetworkComponent component =
                 network.getComponent(AutocraftingNetworkComponent.class);
-        if (component == null) {
-            callback.accept(AutocraftPreview.of(AutocraftPreview.Type.NO_COMPONENT));
+        if (component == null || component.getPatternsByOutput(new ItemResource(item)).isEmpty()) {
+            callback.accept(PatternlessCrafting.preview(network, player.serverLevel(), item, amount));
             return;
         }
 
         ItemResource resource = new ItemResource(item);
-        if (component.getPatternsByOutput(resource).isEmpty()) {
-            callback.accept(AutocraftPreview.of(AutocraftPreview.Type.NO_PATTERN));
-            return;
-        }
 
         runPreview(player,
                 () -> component.getPreview(resource, amount, CancellationToken.NONE),
