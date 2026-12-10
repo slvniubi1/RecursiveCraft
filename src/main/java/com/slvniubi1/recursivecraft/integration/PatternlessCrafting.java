@@ -32,7 +32,7 @@ import java.util.Set;
  * an RS pattern. Machine recipes are intentionally handled by dedicated machine
  * execution adapters instead of being silently treated as crafting-table recipes.
  */
-final class PatternlessCrafting {
+public final class PatternlessCrafting {
     private static final long MAX_CRAFTS_PER_REQUEST = 4096;
 
     private record Plan(RecipeHolder<CraftingRecipe> recipe, CraftingInput input,
@@ -522,7 +522,7 @@ final class PatternlessCrafting {
     }
 
     /** Focused regression checks for capacity-aware ingredient matching. */
-    static boolean ingredientMatchingSelfTest() {
+    public static boolean ingredientMatchingSelfTest() {
         IngredientOption ironOnly = new IngredientOption(0, false,
                 List.of(net.minecraft.world.item.Items.IRON_INGOT));
         IngredientOption sharedChoices = new IngredientOption(1, false,
