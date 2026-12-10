@@ -39,11 +39,15 @@ final class PatternlessCrafting {
     private PatternlessCrafting() {}
 
     static AutocraftPreview preview(Network network, ServerLevel level, Item target, long amount) {
+        long current = storedCount(network, target);
+        long requested = Math.max(1, amount);
+        if (current >= requested) {
+            return AutocraftPreview.of(AutocraftPreview.Type.SUCCESS, List.of(), current);
+        }
         Plan plan = findPlan(network, level, target);
         if (plan == null) {
             return AutocraftPreview.error("没有样板，也没有匹配的原版工作台配方");
         }
-        long requested = Math.max(1, amount);
         long deficit = Math.max(0, requested - plan.current());
         long perCraft = Math.max(1, plan.output().getCount());
         long crafts = ceilDiv(deficit, perCraft);
@@ -64,6 +68,9 @@ final class PatternlessCrafting {
 
     static AutocraftResult submit(Network network, ServerLevel level, Item target,
                                   long amount, Actor actor) {
+        if (storedCount(network, target) >= Math.max(1, amount)) {
+            return AutocraftResult.of(AutocraftResult.Status.ALREADY_RUNNING, 0, 0);
+        }
         Plan plan = findPlan(network, level, target);
         if (plan == null) {
             return AutocraftResult.error("没有样板，也没有匹配的原版工作台配方");
@@ -134,6 +141,13 @@ final class PatternlessCrafting {
             insertedRemainders.put(entry.getKey(), inserted);
         }
         return AutocraftResult.of(AutocraftResult.Status.SUBMITTED, 0, 0);
+    }
+
+    /** Read the requested output count without requiring a recipe when stock already satisfies it. */
+    private static long storedCount(Network network, Item target) {
+        if (network == null || target == null) return 0;
+        StorageNetworkComponent storage = network.getComponent(StorageNetworkComponent.class);
+        return storage == null ? 0 : storage.get(new ItemResource(target));
     }
 
     private static Plan findPlan(Network network, ServerLevel level, Item target) {
