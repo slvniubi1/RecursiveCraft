@@ -4,7 +4,11 @@ import com.refinedmods.refinedstorage.api.autocrafting.Ingredient;
 import com.refinedmods.refinedstorage.api.autocrafting.Pattern;
 import com.refinedmods.refinedstorage.api.resource.ResourceAmount;
 import com.refinedmods.refinedstorage.common.api.RefinedStorageApi;
+import com.refinedmods.refinedstorage.common.autocrafting.ProcessingPatternState;
+import com.refinedmods.refinedstorage.common.autocrafting.PatternState;
 import com.refinedmods.refinedstorage.common.autocrafting.autocrafter.AutocrafterBlockEntity;
+import com.refinedmods.refinedstorage.common.autocrafting.patterngrid.PatternType;
+import com.refinedmods.refinedstorage.common.content.DataComponents;
 import com.refinedmods.refinedstorage.common.support.resource.ItemResource;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -21,6 +25,8 @@ import net.minecraft.world.level.block.entity.BlockEntity;
 import java.lang.reflect.Field;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
 
 /** Read-only adapter for Refined Storage 2.x autocrafters. */
 public final class RefinedStorageAutocrafterReadIntegration {
@@ -178,6 +184,63 @@ public final class RefinedStorageAutocrafterReadIntegration {
                     + " activityUnknown=" + unknown;
         } finally {
             patterns.setItem(1, previous);
+        }
+    }
+
+    /** Verify that a processing pattern with two outputs preserves both resources and amounts. */
+    public static String selfTestMultiOutput(ServerLevel level, BlockPos pos) {
+        BlockEntity blockEntity = level.getBlockEntity(pos);
+        if (!(blockEntity instanceof AutocrafterBlockEntity autocrafter)) {
+            return "MISMATCH (autocrafter block entity missing)";
+        }
+        Container patterns = readPatternContainer(autocrafter);
+        if (patterns == null || patterns.getContainerSize() < 3) {
+            return "MISMATCH (pattern container unavailable)";
+        }
+        ItemStack previous = patterns.getItem(2).copy();
+        if (!previous.isEmpty()) return "MISMATCH (test slot 2 is occupied)";
+        Item patternItem = BuiltInRegistries.ITEM.get(
+                ResourceLocation.parse("refinedstorage:pattern"));
+        if (patternItem == net.minecraft.world.item.Items.AIR) {
+            return "MISMATCH (RS pattern item missing)";
+        }
+        try {
+            ItemStack stack = new ItemStack(patternItem);
+            stack.set(DataComponents.INSTANCE.getPatternState(),
+                    new PatternState(UUID.randomUUID(), PatternType.PROCESSING));
+            List<Optional<ProcessingPatternState.ProcessingIngredient>> ingredients = List.of(
+                    Optional.of(new ProcessingPatternState.ProcessingIngredient(
+                            new ResourceAmount(new ItemResource(net.minecraft.world.item.Items.OAK_LOG), 1),
+                            List.of())));
+            List<Optional<ResourceAmount>> outputs = List.of(
+                    Optional.of(new ResourceAmount(
+                            new ItemResource(net.minecraft.world.item.Items.GOLD_INGOT), 2)),
+                    Optional.of(new ResourceAmount(
+                            new ItemResource(net.minecraft.world.item.Items.IRON_INGOT), 3)));
+            stack.set(DataComponents.INSTANCE.getProcessingPatternState(),
+                    new ProcessingPatternState(ingredients, outputs));
+            patterns.setItem(2, stack);
+
+            MachineRecipeAdapterRegistry.MachineSnapshot snapshot =
+                    inspect(null, level, pos, blockEntity);
+            if (snapshot == null) return "MISMATCH (adapter returned null)";
+            MachineRecipeAdapterRegistry.Recipe recipe = snapshot.availableRecipes().stream()
+                    .filter(candidate -> candidate.id().getPath().endsWith("pattern_2"))
+                    .findFirst().orElse(null);
+            boolean gold = recipe != null && recipe.results().stream().anyMatch(result ->
+                    result.is(net.minecraft.world.item.Items.GOLD_INGOT) && result.getCount() == 2);
+            boolean iron = recipe != null && recipe.results().stream().anyMatch(result ->
+                    result.is(net.minecraft.world.item.Items.IRON_INGOT) && result.getCount() == 3);
+            boolean unknown = snapshot.activityState()
+                    == MachineRecipeAdapterRegistry.ActivityState.UNKNOWN;
+            boolean ok = gold && iron && unknown && snapshot.availableRecipes().size() == 2;
+            return (ok ? "OK" : "MISMATCH")
+                    + " recipes=" + snapshot.availableRecipes().size()
+                    + " goldIngot2=" + gold
+                    + " ironIngot3=" + iron
+                    + " activityUnknown=" + unknown;
+        } finally {
+            patterns.setItem(2, previous);
         }
     }
 
