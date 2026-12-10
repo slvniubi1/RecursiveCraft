@@ -23,16 +23,18 @@ import java.util.List;
 /** Read-only adapters for vanilla inventory-backed and block-only workstations. */
 public final class VanillaMachineReadIntegration {
     private static final int RECIPES_NONE = 0;
-    private static final int RECIPES_COOKING = 1;
-    private static final int RECIPES_STONECUTTING = 2;
-    private static final int RECIPES_CRAFTING = 3;
+    private static final int RECIPES_SMELTING = 1;
+    private static final int RECIPES_BLASTING = 2;
+    private static final int RECIPES_SMOKING = 3;
+    private static final int RECIPES_STONECUTTING = 4;
+    private static final int RECIPES_CRAFTING = 5;
 
     private VanillaMachineReadIntegration() {}
 
     public static void register() {
-        registerContainer(Blocks.FURNACE, RECIPES_COOKING);
-        registerContainer(Blocks.BLAST_FURNACE, RECIPES_COOKING);
-        registerContainer(Blocks.SMOKER, RECIPES_COOKING);
+        registerContainer(Blocks.FURNACE, RECIPES_SMELTING);
+        registerContainer(Blocks.BLAST_FURNACE, RECIPES_BLASTING);
+        registerContainer(Blocks.SMOKER, RECIPES_SMOKING);
         registerContainer(Blocks.BREWING_STAND, RECIPES_NONE);
         registerContainer(Blocks.STONECUTTER, RECIPES_STONECUTTING);
         registerBlockOnly(Blocks.CRAFTING_TABLE, RECIPES_CRAFTING);
@@ -80,9 +82,11 @@ public final class VanillaMachineReadIntegration {
         }
 
         List<MachineRecipeAdapterRegistry.Recipe> recipes = switch (recipeMode) {
-            case RECIPES_COOKING -> cookingRecipes(level);
-            case RECIPES_STONECUTTING -> stonecuttingRecipes(level);
-            case RECIPES_CRAFTING -> craftingRecipes(level);
+            case RECIPES_SMELTING -> recipes(level, RecipeType.SMELTING);
+            case RECIPES_BLASTING -> recipes(level, RecipeType.BLASTING);
+            case RECIPES_SMOKING -> recipes(level, RecipeType.SMOKING);
+            case RECIPES_STONECUTTING -> recipes(level, RecipeType.STONECUTTING);
+            case RECIPES_CRAFTING -> recipes(level, RecipeType.CRAFTING);
             default -> List.of();
         };
         boolean hasLitProperty = level.getBlockState(pos).hasProperty(BlockStateProperties.LIT);
@@ -113,23 +117,10 @@ public final class VanillaMachineReadIntegration {
         return false;
     }
 
-    private static List<MachineRecipeAdapterRegistry.Recipe> cookingRecipes(ServerLevel level) {
+    private static <T extends Recipe<?>> List<MachineRecipeAdapterRegistry.Recipe> recipes(
+            ServerLevel level, RecipeType<T> type) {
         List<MachineRecipeAdapterRegistry.Recipe> result = new ArrayList<>();
-        appendRecipes(level, RecipeType.SMELTING, result);
-        appendRecipes(level, RecipeType.BLASTING, result);
-        appendRecipes(level, RecipeType.SMOKING, result);
-        return result.stream().limit(64).toList();
-    }
-
-    private static List<MachineRecipeAdapterRegistry.Recipe> stonecuttingRecipes(ServerLevel level) {
-        List<MachineRecipeAdapterRegistry.Recipe> result = new ArrayList<>();
-        appendRecipes(level, RecipeType.STONECUTTING, result);
-        return result.stream().limit(64).toList();
-    }
-
-    private static List<MachineRecipeAdapterRegistry.Recipe> craftingRecipes(ServerLevel level) {
-        List<MachineRecipeAdapterRegistry.Recipe> result = new ArrayList<>();
-        appendRecipes(level, RecipeType.CRAFTING, result);
+        appendRecipes(level, type, result);
         return result.stream().limit(64).toList();
     }
 
