@@ -13,8 +13,9 @@ import java.util.concurrent.CopyOnWriteArrayList;
 /**
  * Registry for built-in and third-party patternless recipe adapters.
  *
- * <p>Adapters are tried in registration order. An ERROR result means that the
- * adapter did not handle the requested output, allowing the next adapter to try.</p>
+ * <p>Adapters are tried in registration order. Preview determines which adapter
+ * owns a recipe before submission; once selected, a submission failure is returned
+ * directly instead of falling through and accidentally consuming another recipe.</p>
  */
 public final class PatternlessRecipeAdapters {
     private static final List<PatternlessRecipeAdapter> ADAPTERS = new CopyOnWriteArrayList<>();
@@ -80,12 +81,14 @@ public final class PatternlessRecipeAdapters {
     }
 
     static AutocraftResult submit(Network network, ServerLevel level, Item target, long amount, Actor actor) {
-        AutocraftResult last = AutocraftResult.error("没有已注册的适配器支持该配方");
         for (PatternlessRecipeAdapter adapter : ADAPTERS) {
+            AutocraftPreview preview = adapter.preview(network, level, target, amount);
+            if (preview == null || preview.type() == AutocraftPreview.Type.ERROR) continue;
             AutocraftResult result = adapter.submit(network, level, target, amount, actor);
-            if (result != null && result.status() != AutocraftResult.Status.ERROR) return result;
-            if (result != null) last = result;
+            return result == null
+                    ? AutocraftResult.error("适配器返回了空提交结果: " + adapter.id())
+                    : result;
         }
-        return last;
+        return AutocraftResult.error("没有已注册的适配器支持该配方");
     }
 }
