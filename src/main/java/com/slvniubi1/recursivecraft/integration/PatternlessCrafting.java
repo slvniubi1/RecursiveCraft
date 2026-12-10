@@ -373,6 +373,7 @@ final class PatternlessCrafting {
             if (option.empty()) continue;
 
             List<Integer> ingredientChoices = new ArrayList<>();
+            Set<Integer> uniqueChoices = new HashSet<>();
             for (Item candidate : option.candidates()) {
                 long available = stock.getOrDefault(candidate, 0L)
                         - used.getOrDefault(candidate, 0L);
@@ -387,11 +388,20 @@ final class PatternlessCrafting {
                     }
                     slotsByItem.put(candidate, itemSlots);
                 }
-                ingredientChoices.addAll(itemSlots);
+                for (int slot : itemSlots) {
+                    if (uniqueChoices.add(slot)) ingredientChoices.add(slot);
+                }
             }
             if (ingredientChoices.isEmpty()) return false;
             choices.add(ingredientChoices);
         }
+
+        // A cheap capacity bound avoids allocating the matching arrays when the
+        // union of all candidate inventories is already smaller than the demand.
+        if (nextSlot < remainingCount) return false;
+
+        // Constrained ingredients first reduces augmenting-path work in dense recipes.
+        choices.sort(Comparator.comparingInt(List::size));
 
         int[] matchedIngredient = new int[nextSlot];
         Arrays.fill(matchedIngredient, -1);
@@ -463,9 +473,19 @@ final class PatternlessCrafting {
         boolean emptySlotIgnored = remainingIngredientsFeasible(
                 List.of(emptySlot, goldOnly), 0,
                 Map.of(net.minecraft.world.item.Items.GOLD_INGOT, 1L), Map.of());
+        boolean usedStockRespected = !remainingIngredientsFeasible(
+                List.of(ironOnly, new IngredientOption(1, false,
+                        List.of(net.minecraft.world.item.Items.IRON_INGOT))),
+                0, Map.of(net.minecraft.world.item.Items.IRON_INGOT, 2L),
+                Map.of(net.minecraft.world.item.Items.IRON_INGOT, 1L));
+        boolean remainingStockAccepted = remainingIngredientsFeasible(
+                List.of(ironOnly), 0,
+                Map.of(net.minecraft.world.item.Items.IRON_INGOT, 2L),
+                Map.of(net.minecraft.world.item.Items.IRON_INGOT, 1L));
 
         return sharedCapacity && overlappingChoices && insufficientSharedCapacity
-                && augmentingPath && missingChoice && emptySlotIgnored;
+                && augmentingPath && missingChoice && emptySlotIgnored
+                && usedStockRespected && remainingStockAccepted;
     }
 
     private static void decrement(Map<Item, Long> counts, Item item) {
