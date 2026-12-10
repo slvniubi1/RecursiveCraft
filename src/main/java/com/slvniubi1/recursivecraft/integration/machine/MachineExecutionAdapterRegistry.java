@@ -128,6 +128,65 @@ public final class MachineExecutionAdapterRegistry {
     }
 
     /**
+     * Build a bounded request for a single selected machine recipe.
+     * The caller supplies the concrete alternatives chosen by the planner; this
+     * method verifies each stack against its corresponding recipe ingredient.
+     * Multiple crafts are split into legal ItemStack-sized batches.
+     */
+    public static Request createRequest(RecipeStep step, List<ItemStack> selectedInputs, long crafts) {
+        if (step == null || !step.isMachineStep()) {
+            throw new IllegalArgumentException("必须提供机器工序");
+        }
+        if (crafts < 1 || crafts > 99_999) {
+            throw new IllegalArgumentException("机器工序数量超出安全范围");
+        }
+        ResourceLocation recipeId = ResourceLocation.tryParse(step.id());
+        if (recipeId == null) throw new IllegalArgumentException("机器配方 ID 无效");
+        List<ItemStack> chosen = selectedInputs == null ? List.of() : selectedInputs;
+        if (chosen.size() != step.inputs().size()) {
+            throw new IllegalArgumentException("所选原料槽位数量与配方不一致");
+        }
+
+        List<ItemStack> inputs = new java.util.ArrayList<>();
+        for (int i = 0; i < chosen.size(); i++) {
+            ItemStack stack = chosen.get(i);
+            if (stack == null || stack.isEmpty() || !step.inputs().get(i).test(stack)) {
+                throw new IllegalArgumentException("第 " + (i + 1) + " 个原料不符合机器配方");
+            }
+            appendBatches(inputs, stack, crafts);
+        }
+        List<ItemStack> outputs = new java.util.ArrayList<>();
+        appendBatches(outputs, step.result(), crafts);
+        if (inputs.size() > 64 || outputs.size() > 64) {
+            throw new IllegalArgumentException("机器执行请求拆分后超过 64 个物品堆栈");
+        }
+        return new Request(recipeId, inputs, outputs);
+    }
+
+    private static void appendBatches(List<ItemStack> destination, ItemStack template, long multiplier) {
+        long remaining = (long) template.getCount() * multiplier;
+        int maxStack = Math.max(1, template.getMaxStackSize());
+        while (remaining > 0 && destination.size() <= 64) {
+            int amount = (int) Math.min(remaining, maxStack);
+            ItemStack batch = template.copy();
+            batch.setCount(amount);
+            destination.add(batch);
+            remaining -= amount;
+        }
+        if (remaining > 0) throw new IllegalArgumentException("物品数量超出执行请求上限");
+    }
+
+    /** Convenience entry point used by server-side task runners. */
+    public static ExecutionResult execute(ServerPlayer player, RecipeStep step,
+                                          List<ItemStack> selectedInputs, long crafts) {
+        try {
+            return execute(player, step, createRequest(step, selectedInputs, crafts));
+        } catch (IllegalArgumentException exception) {
+            return result(Status.RECIPE_UNAVAILABLE, exception.getMessage());
+        }
+    }
+
+    /**
      * Validate the bound target again, then dispatch to its explicitly registered
      * execution adapter. This method never loads chunks or falls back to a generic
      * container interaction.
