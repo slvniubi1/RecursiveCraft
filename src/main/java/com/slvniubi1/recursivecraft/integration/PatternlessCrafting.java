@@ -387,6 +387,7 @@ final class PatternlessCrafting {
                                                           Map<Item, Long> stock,
                                                           Map<Item, Long> used) {
         int remainingCount = 0;
+        long totalCandidateCapacity = 0;
         Set<Item> seenCandidates = new HashSet<>();
         boolean hasOverlappingCandidates = false;
         for (int i = startIndex; i < order.size(); i++) {
@@ -395,17 +396,26 @@ final class PatternlessCrafting {
             remainingCount++;
             boolean hasAvailableCandidate = false;
             for (Item candidate : option.candidates()) {
-                if (stock.getOrDefault(candidate, 0L) - used.getOrDefault(candidate, 0L) <= 0) {
-                    continue;
-                }
+                long available = stock.getOrDefault(candidate, 0L)
+                        - used.getOrDefault(candidate, 0L);
+                if (available <= 0) continue;
                 hasAvailableCandidate = true;
-                if (!seenCandidates.add(candidate)) hasOverlappingCandidates = true;
+                if (seenCandidates.add(candidate)) {
+                    // The remaining demand is at most nine slots, so cap the sum
+                    // to avoid overflow while retaining an exact feasibility bound.
+                    totalCandidateCapacity = Math.min(remainingCount,
+                            totalCandidateCapacity + Math.min(available, remainingCount));
+                } else {
+                    hasOverlappingCandidates = true;
+                }
             }
             if (!hasAvailableCandidate) return false;
         }
         if (remainingCount <= 1 || !hasOverlappingCandidates) {
             return true;
         }
+        // Reject an undersized union before allocating the matching graph.
+        if (totalCandidateCapacity < remainingCount) return false;
 
         // Expand each remaining item count into at most remainingCount virtual
         // inventory slots, then find a complete bipartite matching. This catches
@@ -419,7 +429,6 @@ final class PatternlessCrafting {
             if (option.empty()) continue;
 
             List<Integer> ingredientChoices = new ArrayList<>();
-            Set<Integer> uniqueChoices = new HashSet<>();
             for (Item candidate : option.candidates()) {
                 long available = stock.getOrDefault(candidate, 0L)
                         - used.getOrDefault(candidate, 0L);
@@ -434,9 +443,9 @@ final class PatternlessCrafting {
                     }
                     slotsByItem.put(candidate, itemSlots);
                 }
-                for (int slot : itemSlots) {
-                    if (uniqueChoices.add(slot)) ingredientChoices.add(slot);
-                }
+                // Ingredient candidates are normally distinct. Repeated entries
+                // are harmless too: the matcher tracks visited inventory slots.
+                ingredientChoices.addAll(itemSlots);
             }
             if (ingredientChoices.isEmpty()) return false;
             choices.add(ingredientChoices);
