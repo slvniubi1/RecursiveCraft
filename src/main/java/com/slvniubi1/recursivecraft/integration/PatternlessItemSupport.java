@@ -15,6 +15,11 @@ public final class PatternlessItemSupport {
         return stack != null && !stack.isEmpty()
                 && ItemStack.isSameItemSameComponents(stack, new ItemStack(stack.getItem()));
     }
+    /** Server-safe regression check for capacity-aware patternless ingredient assignment. */
+    public static boolean ingredientMatchingSelfTest() {
+        return PatternlessCrafting.ingredientMatchingSelfTest();
+    }
+
     /** Server-safe regression check for ordinary, renamed, and damaged stacks. */
     public static boolean selfTest() {
         ItemStack plain = new ItemStack(net.minecraft.world.item.Items.DIAMOND_SWORD);
