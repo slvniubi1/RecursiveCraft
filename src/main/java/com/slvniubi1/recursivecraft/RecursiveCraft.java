@@ -146,6 +146,17 @@ public final class RecursiveCraft {
                 && planned.expectedInputs().get(0).getCount() == 3
                 && planned.expectedOutputs().size() == 1
                 && planned.expectedOutputs().get(0).getCount() == 6;
+        var plannedLine = new com.slvniubi1.recursivecraft.plan.CraftPlanner.Line(
+                0, com.slvniubi1.recursivecraft.plan.CraftPlanner.Kind.CRAFT,
+                net.minecraft.network.chat.Component.literal("测试机器工序"),
+                new ItemStack(net.minecraft.world.item.Items.GOLD_INGOT), 6, 0,
+                "测试机器", 3, "recursivecraft:selftest_machine_recipe", java.util.List.of(),
+                2, java.util.List.of(new ItemStack(net.minecraft.world.item.Items.IRON_INGOT)),
+                step.machineTarget());
+        var lineRequest = com.slvniubi1.recursivecraft.integration.machine.MachineExecutionAdapterRegistry
+                .createRequest(plannedLine);
+        boolean lineRequestOk = lineRequest.expectedInputs().get(0).getCount() == 3
+                && lineRequest.expectedOutputs().get(0).getCount() == 6;
         boolean invalidInputRejected = false;
         try {
             com.slvniubi1.recursivecraft.integration.machine.MachineExecutionAdapterRegistry
@@ -160,9 +171,9 @@ public final class RecursiveCraft {
         } catch (IllegalArgumentException expected) {
             invalidCountRejected = true;
         }
-        ok &= planRequestOk && invalidInputRejected && invalidCountRejected;
+        ok &= planRequestOk && lineRequestOk && invalidInputRejected && invalidCountRejected;
         System.out.println("[RCC] machine execution boundary selftest: "
-                + (ok ? "OK" : "MISMATCH") + " planRequest=" + planRequestOk
+                + (ok ? "OK" : "MISMATCH") + " planRequest=" + planRequestOk + " lineRequest=" + lineRequestOk
                 + " invalidInput=" + invalidInputRejected + " invalidCount=" + invalidCountRejected);
     }
 
