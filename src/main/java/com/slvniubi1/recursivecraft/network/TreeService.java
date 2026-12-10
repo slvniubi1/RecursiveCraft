@@ -45,7 +45,14 @@ import java.util.Set;
 public final class TreeService {
 
     /** 最近一次有效规划中的首个机器工序；短期缓存并且只允许成功入队一次。 */
-    private record CachedMachineStep(RecipeStep step, long crafts, long createdTick) {}
+    private record CachedMachineStep(RecipeStep step, List<ItemStack> selectedInputs,
+                                     long crafts, long createdTick) {
+        private CachedMachineStep {
+            selectedInputs = selectedInputs == null ? List.of()
+                    : selectedInputs.stream().filter(stack -> stack != null && !stack.isEmpty())
+                            .map(ItemStack::copy).toList();
+        }
+    }
     private static final Map<UUID, CachedMachineStep> MACHINE_PLAN_STEPS =
             new java.util.concurrent.ConcurrentHashMap<>();
     private static final long MACHINE_PLAN_TTL = 1_200L;
@@ -130,7 +137,7 @@ public final class TreeService {
             return Optional.empty();
         }
         Optional<MachineExecutionTask> queued = MachineExecutionTaskManager.enqueue(
-                player, cached.step(), cached.crafts());
+                player, cached.step(), cached.selectedInputs(), cached.crafts());
         if (queued.isPresent()) {
             MACHINE_PLAN_STEPS.remove(player.getUUID(), cached);
             player.displayClientMessage(Component.literal("机器工序已加入队列：" + cached.step().station()), true);
@@ -148,14 +155,16 @@ public final class TreeService {
             if (line.kind() != CraftPlanner.Kind.CRAFT || line.machineTarget() == null
                     || line.recipeId() == null || line.recipeId().isBlank()
                     || line.crafts() < 1 || line.ingredients() == null) continue;
-            List<net.minecraft.world.item.crafting.Ingredient> inputs = line.ingredients().stream()
+            List<ItemStack> selectedInputs = line.ingredients().stream()
                     .filter(stack -> stack != null && !stack.isEmpty())
+                    .map(ItemStack::copy).toList();
+            List<net.minecraft.world.item.crafting.Ingredient> inputs = selectedInputs.stream()
                     .map(stack -> net.minecraft.world.item.crafting.Ingredient.of(stack.copy()))
                     .toList();
             RecipeStep step = new RecipeStep(line.recipeId(), line.stack().copy(), inputs,
                     line.station(), line.machineTarget());
-            MACHINE_PLAN_STEPS.put(player.getUUID(), new CachedMachineStep(step, line.crafts(),
-                    player.serverLevel().getGameTime()));
+            MACHINE_PLAN_STEPS.put(player.getUUID(), new CachedMachineStep(step, selectedInputs,
+                    line.crafts(), player.serverLevel().getGameTime()));
             return;
         }
     }
