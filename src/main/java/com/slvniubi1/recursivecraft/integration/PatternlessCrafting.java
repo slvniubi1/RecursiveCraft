@@ -347,17 +347,23 @@ final class PatternlessCrafting {
                                                           Map<Item, Long> stock,
                                                           Map<Item, Long> used) {
         int remainingCount = 0;
+        Set<Item> seenCandidates = new HashSet<>();
+        boolean hasOverlappingCandidates = false;
         for (int i = startIndex; i < order.size(); i++) {
-            if (!order.get(i).empty()) remainingCount++;
-        }
-        if (remainingCount <= 1) {
-            for (int i = startIndex; i < order.size(); i++) {
-                IngredientOption option = order.get(i);
-                if (!option.empty() && option.candidates().stream().noneMatch(item ->
-                        stock.getOrDefault(item, 0L) - used.getOrDefault(item, 0L) > 0)) {
-                    return false;
+            IngredientOption option = order.get(i);
+            if (option.empty()) continue;
+            remainingCount++;
+            boolean hasAvailableCandidate = false;
+            for (Item candidate : option.candidates()) {
+                if (stock.getOrDefault(candidate, 0L) - used.getOrDefault(candidate, 0L) <= 0) {
+                    continue;
                 }
+                hasAvailableCandidate = true;
+                if (!seenCandidates.add(candidate)) hasOverlappingCandidates = true;
             }
+            if (!hasAvailableCandidate) return false;
+        }
+        if (remainingCount <= 1 || !hasOverlappingCandidates) {
             return true;
         }
 
@@ -438,9 +444,6 @@ final class PatternlessCrafting {
         IngredientOption sharedChoices = new IngredientOption(1, false,
                 List.of(net.minecraft.world.item.Items.IRON_INGOT,
                         net.minecraft.world.item.Items.GOLD_INGOT));
-        IngredientOption flexible = new IngredientOption(2, false,
-                List.of(net.minecraft.world.item.Items.IRON_INGOT,
-                        net.minecraft.world.item.Items.GOLD_INGOT));
         IngredientOption goldOnly = new IngredientOption(3, false,
                 List.of(net.minecraft.world.item.Items.GOLD_INGOT));
         IngredientOption noChoices = new IngredientOption(4, false, List.of());
@@ -472,6 +475,15 @@ final class PatternlessCrafting {
         boolean missingChoice = !remainingIngredientsFeasible(
                 List.of(ironOnly, noChoices), 0,
                 Map.of(net.minecraft.world.item.Items.IRON_INGOT, 1L), Map.of());
+        boolean disjointChoicesFastPath = remainingIngredientsFeasible(
+                List.of(ironOnly, goldOnly), 0,
+                Map.of(net.minecraft.world.item.Items.IRON_INGOT, 1L,
+                        net.minecraft.world.item.Items.GOLD_INGOT, 1L), Map.of());
+        boolean duplicateCandidateAccepted = remainingIngredientsFeasible(
+                List.of(new IngredientOption(0, false,
+                        List.of(net.minecraft.world.item.Items.IRON_INGOT,
+                                net.minecraft.world.item.Items.IRON_INGOT))), 0,
+                Map.of(net.minecraft.world.item.Items.IRON_INGOT, 1L), Map.of());
         boolean emptySlotIgnored = remainingIngredientsFeasible(
                 List.of(emptySlot, goldOnly), 0,
                 Map.of(net.minecraft.world.item.Items.GOLD_INGOT, 1L), Map.of());
@@ -486,7 +498,8 @@ final class PatternlessCrafting {
                 Map.of(net.minecraft.world.item.Items.IRON_INGOT, 1L));
 
         return sharedCapacity && overlappingChoices && insufficientSharedCapacity
-                && augmentingPath && missingChoice && emptySlotIgnored
+                && augmentingPath && missingChoice && disjointChoicesFastPath
+                && duplicateCandidateAccepted && emptySlotIgnored
                 && usedStockRespected && remainingStockAccepted;
     }
 
