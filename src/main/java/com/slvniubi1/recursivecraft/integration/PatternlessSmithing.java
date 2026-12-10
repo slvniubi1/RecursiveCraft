@@ -154,11 +154,10 @@ final class PatternlessSmithing {
         for (ItemStack candidate : ingredients.get(slot).getItems()) {
             if (!PatternlessItemSupport.isRepresentableByItemResource(candidate)) continue;
             Item candidateItem = candidate.getItem();
-            long alreadySelected = 0;
-            for (int i = 0; i < slot; i++) {
-                if (selected[i].getItem() == candidateItem) alreadySelected++;
-            }
-            if (stock.getOrDefault(candidateItem, 0L) <= alreadySelected) continue;
+            // Keep recipe candidates even when the current stock cannot satisfy
+            // one craft. Preview still needs the matched recipe's full ingredient
+            // requirements so it can report the exact missing amount instead of
+            // falling through to a generic "no matching recipe" error.
             selected[slot] = new ItemStack(candidateItem);
             Plan found = choose(level, target, recipe, ingredients, stock,
                     current, selected, slot + 1);
