@@ -421,6 +421,53 @@ final class PatternlessCrafting {
         return false;
     }
 
+    /** Focused regression checks for capacity-aware ingredient matching. */
+    static boolean ingredientMatchingSelfTest() {
+        IngredientOption ironOnly = new IngredientOption(0, false,
+                List.of(net.minecraft.world.item.Items.IRON_INGOT));
+        IngredientOption sharedChoices = new IngredientOption(1, false,
+                List.of(net.minecraft.world.item.Items.IRON_INGOT,
+                        net.minecraft.world.item.Items.GOLD_INGOT));
+        IngredientOption flexible = new IngredientOption(2, false,
+                List.of(net.minecraft.world.item.Items.IRON_INGOT,
+                        net.minecraft.world.item.Items.GOLD_INGOT));
+        IngredientOption goldOnly = new IngredientOption(3, false,
+                List.of(net.minecraft.world.item.Items.GOLD_INGOT));
+        IngredientOption noChoices = new IngredientOption(4, false, List.of());
+        IngredientOption emptySlot = new IngredientOption(5, true, List.of());
+
+        boolean sharedCapacity = remainingIngredientsFeasible(
+                List.of(ironOnly, new IngredientOption(1, false,
+                        List.of(net.minecraft.world.item.Items.IRON_INGOT)),
+                        new IngredientOption(2, false,
+                                List.of(net.minecraft.world.item.Items.IRON_INGOT))),
+                0, Map.of(net.minecraft.world.item.Items.IRON_INGOT, 3L), Map.of());
+        boolean overlappingChoices = remainingIngredientsFeasible(
+                List.of(sharedChoices, new IngredientOption(2, false,
+                        List.of(net.minecraft.world.item.Items.IRON_INGOT,
+                                net.minecraft.world.item.Items.GOLD_INGOT))),
+                0, Map.of(net.minecraft.world.item.Items.IRON_INGOT, 1L,
+                        net.minecraft.world.item.Items.GOLD_INGOT, 1L), Map.of());
+        boolean insufficientSharedCapacity = !remainingIngredientsFeasible(
+                List.of(sharedChoices, new IngredientOption(2, false,
+                        List.of(net.minecraft.world.item.Items.IRON_INGOT,
+                                net.minecraft.world.item.Items.GOLD_INGOT))),
+                0, Map.of(net.minecraft.world.item.Items.IRON_INGOT, 1L), Map.of());
+        boolean augmentingPath = remainingIngredientsFeasible(
+                List.of(flexible, ironOnly), 0,
+                Map.of(net.minecraft.world.item.Items.IRON_INGOT, 1L,
+                        net.minecraft.world.item.Items.GOLD_INGOT, 1L), Map.of());
+        boolean missingChoice = !remainingIngredientsFeasible(
+                List.of(ironOnly, noChoices), 0,
+                Map.of(net.minecraft.world.item.Items.IRON_INGOT, 1L), Map.of());
+        boolean emptySlotIgnored = remainingIngredientsFeasible(
+                List.of(emptySlot, goldOnly), 0,
+                Map.of(net.minecraft.world.item.Items.GOLD_INGOT, 1L), Map.of());
+
+        return sharedCapacity && overlappingChoices && insufficientSharedCapacity
+                && augmentingPath && missingChoice && emptySlotIgnored;
+    }
+
     private static void decrement(Map<Item, Long> counts, Item item) {
         long remaining = counts.getOrDefault(item, 0L) - 1L;
         if (remaining <= 0) counts.remove(item);
