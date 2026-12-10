@@ -270,7 +270,12 @@ public final class RefinedStorageAutocrafting {
         AutocraftingNetworkComponent component =
                 network.getComponent(AutocraftingNetworkComponent.class);
         if (component == null) {
-            return PatternlessCrafting.submit(network, level, item, amount, actor);
+            AutocraftResult crafting = PatternlessCrafting.submit(network, level, item, amount, actor);
+            if (crafting.status() != AutocraftResult.Status.ERROR
+                    || !crafting.detail().contains("没有样板，也没有匹配的原版工作台配方")) {
+                return crafting;
+            }
+            return PatternlessCooking.submit(network, level, item, amount, actor);
         }
 
         ItemResource resource = new ItemResource(item);
@@ -320,7 +325,10 @@ public final class RefinedStorageAutocrafting {
             AutocraftingNetworkComponent component =
                     selected.getComponent(AutocraftingNetworkComponent.class);
             if (component == null || component.getPatternsByOutput(new ItemResource(item)).isEmpty()) {
-                callback.accept(PatternlessCrafting.preview(selected, player.serverLevel(), item, amount));
+                AutocraftPreview crafting = PatternlessCrafting.preview(selected, player.serverLevel(), item, amount);
+                callback.accept(crafting.type() == AutocraftPreview.Type.ERROR
+                        ? PatternlessCooking.preview(selected, player.serverLevel(), item, amount)
+                        : crafting);
                 return;
             }
             ItemResource resource = new ItemResource(item);
@@ -359,7 +367,10 @@ public final class RefinedStorageAutocrafting {
         AutocraftingNetworkComponent component =
                 network.getComponent(AutocraftingNetworkComponent.class);
         if (component == null || component.getPatternsByOutput(new ItemResource(item)).isEmpty()) {
-            callback.accept(PatternlessCrafting.preview(network, player.serverLevel(), item, amount));
+            AutocraftPreview crafting = PatternlessCrafting.preview(network, player.serverLevel(), item, amount);
+            callback.accept(crafting.type() == AutocraftPreview.Type.ERROR
+                    ? PatternlessCooking.preview(network, player.serverLevel(), item, amount)
+                    : crafting);
             return;
         }
 
