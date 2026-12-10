@@ -211,7 +211,7 @@ public final class RefinedStorageAutocrafterReadIntegration {
             List<Optional<ProcessingPatternState.ProcessingIngredient>> ingredients = List.of(
                     Optional.of(new ProcessingPatternState.ProcessingIngredient(
                             new ResourceAmount(new ItemResource(net.minecraft.world.item.Items.OAK_LOG), 1),
-                            List.of(new ItemResource(net.minecraft.world.item.Items.BIRCH_LOG)))));
+                            List.of(ResourceLocation.parse("minecraft:logs")))));
             List<Optional<ResourceAmount>> outputs = List.of(
                     Optional.of(new ResourceAmount(
                             new ItemResource(net.minecraft.world.item.Items.GOLD_INGOT), 70)),
