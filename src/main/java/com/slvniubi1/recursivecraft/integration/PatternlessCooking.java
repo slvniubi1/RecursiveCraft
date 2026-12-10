@@ -14,6 +14,8 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.crafting.AbstractCookingRecipe;
 import net.minecraft.world.item.crafting.Ingredient;
 import net.minecraft.world.item.crafting.RecipeHolder;
+import net.minecraft.world.item.crafting.Recipe;
+import net.minecraft.world.item.crafting.StonecutterRecipe;
 import net.minecraft.world.item.crafting.RecipeType;
 import net.minecraft.world.item.crafting.SingleRecipeInput;
 
@@ -39,7 +41,7 @@ final class PatternlessCooking {
             return AutocraftPreview.of(AutocraftPreview.Type.SUCCESS, List.of(), current);
         }
         Plan plan = findPlan(network, level, target);
-        if (plan == null) return AutocraftPreview.error("没有样板，也没有匹配的原版工作台或熔炉类配方");
+        if (plan == null) return AutocraftPreview.error("没有样板，也没有匹配的原版工作台、熔炉类或切石机配方");
         long crafts = ceilDiv(Math.max(0, amount - current), plan.output.getCount());
         List<AutocraftPreview.Entry> entries = List.of(new AutocraftPreview.Entry(
                 new ItemStack(plan.input).getHoverName().getString(),
@@ -113,10 +115,12 @@ final class PatternlessCooking {
         if (plan != null) return plan;
         plan = find(level, target, stock, current, RecipeType.BLASTING);
         if (plan != null) return plan;
-        return find(level, target, stock, current, RecipeType.SMOKING);
+        plan = find(level, target, stock, current, RecipeType.SMOKING);
+        if (plan != null) return plan;
+        return find(level, target, stock, current, RecipeType.STONECUTTING);
     }
 
-    private static <T extends AbstractCookingRecipe> Plan find(
+    private static <T extends Recipe<SingleRecipeInput>> Plan find(
             ServerLevel level, Item target, Map<Item, Long> stock, long current, RecipeType<T> type) {
         for (RecipeHolder<T> holder : level.getRecipeManager().getAllRecipesFor(type)) {
             T recipe = holder.value();
