@@ -316,6 +316,10 @@ public final class RecursiveCraft {
                 .ingredientMatchingSelfTest();
         System.out.println("[RCC] patternless ingredient matching selftest: "
                 + (ingredientMatchingOk ? "OK" : "MISMATCH"));
+        boolean workstationMatchingOk = com.slvniubi1.recursivecraft.integration.PatternlessCrafting
+                .ingredientMatchingSelfTest();
+        System.out.println("[RCC] patternless workstation ingredient matching selftest: "
+                + (workstationMatchingOk ? "OK" : "MISMATCH"));
         boolean arithmeticOk = CraftPlanner.arithmeticSelfTest();
         System.out.println("[RCC] planner arithmetic selftest: " + (arithmeticOk ? "OK" : "MISMATCH"));
         boolean cycleOk = CraftPlanner.cycleDetectionSelfTest();
