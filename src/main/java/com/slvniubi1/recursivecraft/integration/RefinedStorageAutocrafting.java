@@ -282,7 +282,12 @@ public final class RefinedStorageAutocrafting {
         List<Pattern> forTarget = component.getPatternsByOutput(resource);
         int total = component.getPatterns().size();
         if (forTarget.isEmpty()) {
-            return PatternlessCrafting.submit(network, level, item, amount, actor);
+            AutocraftResult crafting = PatternlessCrafting.submit(network, level, item, amount, actor);
+            if (crafting.status() != AutocraftResult.Status.ERROR
+                    || !crafting.detail().contains("没有样板，也没有匹配的原版工作台配方")) {
+                return crafting;
+            }
+            return PatternlessCooking.submit(network, level, item, amount, actor);
         }
 
         try {
@@ -346,8 +351,11 @@ public final class RefinedStorageAutocrafting {
                 AutocraftingNetworkComponent component =
                         menuNetwork.getComponent(AutocraftingNetworkComponent.class);
                 if (component == null || component.getPatternsByOutput(new ItemResource(item)).isEmpty()) {
-                    callback.accept(PatternlessCrafting.preview(menuNetwork,
-                            player.serverLevel(), item, amount));
+                    AutocraftPreview crafting = PatternlessCrafting.preview(menuNetwork,
+                            player.serverLevel(), item, amount);
+                    callback.accept(crafting.type() == AutocraftPreview.Type.ERROR
+                            ? PatternlessCooking.preview(menuNetwork, player.serverLevel(), item, amount)
+                            : crafting);
                     return;
                 }
             }
