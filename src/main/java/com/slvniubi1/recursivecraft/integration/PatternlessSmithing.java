@@ -143,7 +143,8 @@ final class PatternlessSmithing {
             return new Plan(items, output.copy(), current, max, Map.copyOf(stock));
         }
         for (ItemStack candidate : ingredients.get(slot).getItems()) {
-            if (candidate.isEmpty() || stock.getOrDefault(candidate.getItem(), 0L) <= 0) continue;
+            if (!PatternlessItemSupport.isRepresentableByItemResource(candidate)
+                    || stock.getOrDefault(candidate.getItem(), 0L) <= 0) continue;
             selected[slot] = new ItemStack(candidate.getItem());
             Plan found = choose(network, level, target, recipe, ingredients, stock,
                     current, selected, slot + 1);
