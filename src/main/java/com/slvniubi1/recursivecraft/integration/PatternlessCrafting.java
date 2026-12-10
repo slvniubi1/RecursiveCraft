@@ -22,8 +22,10 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * Executes vanilla crafting recipes directly against an RS network without requiring
@@ -217,7 +219,8 @@ final class PatternlessCrafting {
                         .filter(ingredient -> !ingredient.isEmpty()).toList();
             }
             List<IngredientOption> assignmentOrder = ingredientOrder(assignmentIngredients, stock);
-            if (!assignIngredients(assignmentOrder, 0, slots, stock, used, costs)) continue;
+            Set<AssignmentState> failedStates = new HashSet<>();
+            if (!assignIngredients(assignmentOrder, 0, slots, stock, used, costs, failedStates)) continue;
 
             CraftingInput input = CraftingInput.of(width, height, Arrays.asList(slots));
             if (!recipe.matches(input, level)) continue;
@@ -287,16 +290,29 @@ final class PatternlessCrafting {
         return order;
     }
 
+    /** A failed suffix is reusable whenever the same ingredient index has the same inventory usage. */
+    private record AssignmentState(int index, Map<Item, Long> used) {}
+
     private static boolean assignIngredients(List<IngredientOption> order, int index,
                                               ItemStack[] slots, Map<Item, Long> stock,
-                                              Map<Item, Long> used, Map<Item, Long> costs) {
+                                              Map<Item, Long> used, Map<Item, Long> costs,
+                                              Set<AssignmentState> failedStates) {
         if (index >= order.size()) return true;
+        AssignmentState state = new AssignmentState(index, Map.copyOf(used));
+        if (failedStates.contains(state)) return false;
+
         IngredientOption option = order.get(index);
         if (option.empty()) {
-            return assignIngredients(order, index + 1, slots, stock, used, costs);
+            boolean assigned = assignIngredients(order, index + 1, slots, stock,
+                    used, costs, failedStates);
+            if (!assigned) failedStates.add(state);
+            return assigned;
         }
         // Fail immediately when this ingredient has no item currently in stock.
-        if (option.candidates().isEmpty()) return false;
+        if (option.candidates().isEmpty()) {
+            failedStates.add(state);
+            return false;
+        }
 
         for (Item candidate : option.candidates()) {
             long available = stock.getOrDefault(candidate, 0L)
@@ -306,7 +322,7 @@ final class PatternlessCrafting {
             slots[option.slot()] = new ItemStack(candidate);
             used.merge(candidate, 1L, PatternlessCrafting::saturatingAdd);
             costs.merge(candidate, 1L, PatternlessCrafting::saturatingAdd);
-            if (assignIngredients(order, index + 1, slots, stock, used, costs)) {
+            if (assignIngredients(order, index + 1, slots, stock, used, costs, failedStates)) {
                 return true;
             }
 
@@ -314,6 +330,7 @@ final class PatternlessCrafting {
             decrement(used, candidate);
             decrement(costs, candidate);
         }
+        failedStates.add(state);
         return false;
     }
 
