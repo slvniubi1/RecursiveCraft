@@ -46,9 +46,10 @@ final class PatternlessCooking {
         List<AutocraftPreview.Entry> entries = List.of(new AutocraftPreview.Entry(
                 new ItemStack(plan.input).getHoverName().getString(),
                 plan.available, Math.max(0, crafts - plan.available), crafts));
-        return AutocraftPreview.of(crafts <= plan.maxCrafts
+        long supportedCrafts = Math.min(MAX_CRAFTS, plan.maxCrafts);
+        return AutocraftPreview.of(crafts <= MAX_CRAFTS && crafts <= plan.maxCrafts
                 ? AutocraftPreview.Type.SUCCESS : AutocraftPreview.Type.MISSING,
-                entries, safeAdd(current, plan.maxCrafts * (long) plan.output.getCount()));
+                entries, safeAdd(current, safeMultiply(supportedCrafts, plan.output.getCount())));
     }
 
     static AutocraftResult submit(Network network, ServerLevel level, Item target,
