@@ -346,33 +346,79 @@ final class PatternlessCrafting {
                                                           int startIndex,
                                                           Map<Item, Long> stock,
                                                           Map<Item, Long> used) {
-        Map<Item, Long> forcedDemand = new HashMap<>();
+        int remainingCount = 0;
+        for (int i = startIndex; i < order.size(); i++) {
+            if (!order.get(i).empty()) remainingCount++;
+        }
+        if (remainingCount <= 1) {
+            for (int i = startIndex; i < order.size(); i++) {
+                IngredientOption option = order.get(i);
+                if (!option.empty() && option.candidates().stream().noneMatch(item ->
+                        stock.getOrDefault(item, 0L) - used.getOrDefault(item, 0L) > 0)) {
+                    return false;
+                }
+            }
+            return true;
+        }
+
+        // Expand each remaining item count into at most remainingCount virtual
+        // inventory slots, then find a complete bipartite matching. This catches
+        // overlapping choices (for example, three slots sharing only two items),
+        // not just ingredients with no or a single available candidate.
+        Map<Item, List<Integer>> slotsByItem = new HashMap<>();
+        int nextSlot = 0;
+        List<List<Integer>> choices = new ArrayList<>(remainingCount);
         for (int i = startIndex; i < order.size(); i++) {
             IngredientOption option = order.get(i);
             if (option.empty()) continue;
 
-            Item onlyAvailable = null;
-            int availableChoices = 0;
+            List<Integer> ingredientChoices = new ArrayList<>();
             for (Item candidate : option.candidates()) {
-                if (stock.getOrDefault(candidate, 0L)
-                        - used.getOrDefault(candidate, 0L) <= 0) {
-                    continue;
+                long available = stock.getOrDefault(candidate, 0L)
+                        - used.getOrDefault(candidate, 0L);
+                if (available <= 0) continue;
+
+                List<Integer> itemSlots = slotsByItem.get(candidate);
+                if (itemSlots == null) {
+                    itemSlots = new ArrayList<>();
+                    int capacity = (int) Math.min(available, remainingCount);
+                    for (int slot = 0; slot < capacity; slot++) {
+                        itemSlots.add(nextSlot++);
+                    }
+                    slotsByItem.put(candidate, itemSlots);
                 }
-                onlyAvailable = candidate;
-                availableChoices++;
-                if (availableChoices > 1) break;
+                ingredientChoices.addAll(itemSlots);
             }
-            if (availableChoices == 0) return false;
-            if (availableChoices == 1) {
-                forcedDemand.merge(onlyAvailable, 1L, PatternlessCrafting::saturatingAdd);
-            }
+            if (ingredientChoices.isEmpty()) return false;
+            choices.add(ingredientChoices);
         }
-        for (Map.Entry<Item, Long> forced : forcedDemand.entrySet()) {
-            long remaining = stock.getOrDefault(forced.getKey(), 0L)
-                    - used.getOrDefault(forced.getKey(), 0L);
-            if (forced.getValue() > remaining) return false;
+
+        int[] matchedIngredient = new int[nextSlot];
+        Arrays.fill(matchedIngredient, -1);
+        for (int ingredient = 0; ingredient < choices.size(); ingredient++) {
+            if (!matchRemainingIngredient(ingredient, choices, matchedIngredient,
+                    new boolean[nextSlot])) {
+                return false;
+            }
         }
         return true;
+    }
+
+    private static boolean matchRemainingIngredient(int ingredient,
+                                                       List<List<Integer>> choices,
+                                                       int[] matchedIngredient,
+                                                       boolean[] visitedSlots) {
+        for (int slot : choices.get(ingredient)) {
+            if (visitedSlots[slot]) continue;
+            visitedSlots[slot] = true;
+            if (matchedIngredient[slot] == -1
+                    || matchRemainingIngredient(matchedIngredient[slot], choices,
+                    matchedIngredient, visitedSlots)) {
+                matchedIngredient[slot] = ingredient;
+                return true;
+            }
+        }
+        return false;
     }
 
     private static void decrement(Map<Item, Long> counts, Item item) {
