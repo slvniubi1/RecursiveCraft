@@ -211,7 +211,10 @@ public final class RefinedStorageAutocrafterReadIntegration {
             List<Optional<ProcessingPatternState.ProcessingIngredient>> ingredients = List.of(
                     Optional.of(new ProcessingPatternState.ProcessingIngredient(
                             new ResourceAmount(new ItemResource(net.minecraft.world.item.Items.OAK_LOG), 1),
-                            List.of(ResourceLocation.parse("minecraft:logs")))));
+                            List.of(ResourceLocation.parse("minecraft:logs")))),
+                    Optional.of(new ProcessingPatternState.ProcessingIngredient(
+                            new ResourceAmount(new ItemResource(net.minecraft.world.item.Items.IRON_INGOT), 2),
+                            List.of())));
             List<Optional<ResourceAmount>> outputs = List.of(
                     Optional.of(new ResourceAmount(
                             new ItemResource(net.minecraft.world.item.Items.GOLD_INGOT), 70)),
@@ -237,6 +240,9 @@ public final class RefinedStorageAutocrafterReadIntegration {
                                     item.is(net.minecraft.world.item.Items.OAK_LOG))
                             && ingredient.alternatives().stream().anyMatch(item ->
                                     item.is(net.minecraft.world.item.Items.BIRCH_LOG)));
+            boolean separateIngredientPreserved = recipe != null && recipe.ingredients().stream().anyMatch(ingredient ->
+                    ingredient.count() == 2 && ingredient.alternatives().size() == 1
+                            && ingredient.alternatives().get(0).is(net.minecraft.world.item.Items.IRON_INGOT));
             // ResourceAmount rejects zero at construction time; verify the adapter's
             // shared boundary guard rejects zero without fabricating an ItemStack.
             boolean zeroAmountRejected = boundedPositiveCount(0L) == 0
@@ -244,13 +250,14 @@ public final class RefinedStorageAutocrafterReadIntegration {
                             result.is(net.minecraft.world.item.Items.DIAMOND));
             boolean unknown = snapshot.activityState()
                     == MachineRecipeAdapterRegistry.ActivityState.UNKNOWN;
-            boolean ok = gold && iron && alternativesPreserved && zeroAmountRejected && unknown
-                    && snapshot.availableRecipes().size() == 2;
+            boolean ok = gold && iron && alternativesPreserved && separateIngredientPreserved
+                    && zeroAmountRejected && unknown && snapshot.availableRecipes().size() == 2;
             return (ok ? "OK" : "MISMATCH")
                     + " recipes=" + snapshot.availableRecipes().size()
                     + " goldIngotClamped64=" + gold
                     + " ironIngot3=" + iron
                     + " oakOrBirchInput=" + alternativesPreserved
+                    + " separateIronInput2=" + separateIngredientPreserved
                     + " zeroAmountRejected=" + zeroAmountRejected
                     + " activityUnknown=" + unknown;
         } finally {
