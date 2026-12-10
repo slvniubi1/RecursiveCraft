@@ -42,14 +42,25 @@ public final class RecursiveCraft {
      * The bridge itself uses reflection and has no hard link to third-party classes.
      */
     private static void registerOptionalMachineIntegrations() {
-        if (!net.neoforged.fml.ModList.get().isLoaded("irons_spellbooks")) return;
-        try {
-            Class<?> integration = Class.forName(
-                    "com.slvniubi1.recursivecraft.integration.machine.IronsSpellbooksCauldronIntegration");
-            integration.getMethod("register").invoke(null);
-            System.out.println("[RCC] Iron's Spells alchemist cauldron read adapter registered");
-        } catch (Throwable error) {
-            System.err.println("[RCC] Iron's Spells integration unavailable: " + error);
+        if (net.neoforged.fml.ModList.get().isLoaded("refinedstorage")) {
+            try {
+                Class<?> integration = Class.forName(
+                        "com.slvniubi1.recursivecraft.integration.machine.RefinedStorageAutocrafterReadIntegration");
+                integration.getMethod("register").invoke(null);
+                System.out.println("[RCC] Refined Storage autocrafter read adapter registered");
+            } catch (Throwable error) {
+                System.err.println("[RCC] Refined Storage autocrafter read adapter unavailable: " + error);
+            }
+        }
+        if (net.neoforged.fml.ModList.get().isLoaded("irons_spellbooks")) {
+            try {
+                Class<?> integration = Class.forName(
+                        "com.slvniubi1.recursivecraft.integration.machine.IronsSpellbooksCauldronIntegration");
+                integration.getMethod("register").invoke(null);
+                System.out.println("[RCC] Iron's Spells alchemist cauldron read adapter registered");
+            } catch (Throwable error) {
+                System.err.println("[RCC] Iron's Spells integration unavailable: " + error);
+            }
         }
     }
 
