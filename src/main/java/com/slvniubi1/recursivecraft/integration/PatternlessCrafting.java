@@ -8,7 +8,6 @@ import com.refinedmods.refinedstorage.api.storage.Actor;
 import com.refinedmods.refinedstorage.common.support.resource.ItemResource;
 import com.slvniubi1.recursivecraft.autocraft.AutocraftPreview;
 import com.slvniubi1.recursivecraft.autocraft.AutocraftResult;
-import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
@@ -220,8 +219,16 @@ final class PatternlessCrafting {
                         .filter(ingredient -> !ingredient.isEmpty()).toList();
             }
             List<IngredientOption> assignmentOrder = ingredientOrder(assignmentIngredients, stock);
+            Map<Item, Integer> candidateIndexes = new HashMap<>();
+            for (IngredientOption option : assignmentOrder) {
+                for (Item candidate : option.candidates()) {
+                    candidateIndexes.computeIfAbsent(candidate, ignored -> candidateIndexes.size());
+                }
+            }
+            long[] usedCounts = new long[candidateIndexes.size()];
             Set<AssignmentState> failedStates = new HashSet<>();
-            if (!assignIngredients(assignmentOrder, 0, slots, stock, used, costs, failedStates)) continue;
+            if (!assignIngredients(assignmentOrder, 0, slots, stock, used, costs,
+                    candidateIndexes, usedCounts, failedStates)) continue;
 
             CraftingInput input = CraftingInput.of(width, height, Arrays.asList(slots));
             if (!recipe.matches(input, level)) continue;
@@ -292,37 +299,26 @@ final class PatternlessCrafting {
     }
 
     /**
-     * Compact immutable memoization key. The used-item snapshot is stored in sorted
-     * parallel arrays instead of copying a HashMap at every recursive node.
+     * Immutable memoization key over the recipe's pre-indexed candidate items.
+     * The usage vector is cloned once; no map copy, item-array allocation or sort
+     * is needed at each recursive node.
      */
     private static final class AssignmentState {
         private final int index;
-        private final Item[] items;
-        private final long[] counts;
+        private final long[] usedCounts;
         private final int hashCode;
 
-        private AssignmentState(int index, Map<Item, Long> used) {
+        private AssignmentState(int index, long[] usedCounts) {
             this.index = index;
-            this.items = used.keySet().toArray(Item[]::new);
-            Arrays.sort(this.items, Comparator.comparingInt(BuiltInRegistries.ITEM::getId));
-            this.counts = new long[items.length];
-            int hash = 31 + index;
-            for (int i = 0; i < items.length; i++) {
-                long count = used.get(items[i]);
-                counts[i] = count;
-                hash = 31 * hash + items[i].hashCode();
-                hash = 31 * hash + Long.hashCode(count);
-            }
-            this.hashCode = hash;
+            this.usedCounts = usedCounts.clone();
+            this.hashCode = 31 * index + Arrays.hashCode(this.usedCounts);
         }
 
         @Override
         public boolean equals(Object other) {
             if (this == other) return true;
             if (!(other instanceof AssignmentState state)) return false;
-            return index == state.index
-                    && Arrays.equals(items, state.items)
-                    && Arrays.equals(counts, state.counts);
+            return index == state.index && Arrays.equals(usedCounts, state.usedCounts);
         }
 
         @Override
@@ -334,15 +330,17 @@ final class PatternlessCrafting {
     private static boolean assignIngredients(List<IngredientOption> order, int index,
                                               ItemStack[] slots, Map<Item, Long> stock,
                                               Map<Item, Long> used, Map<Item, Long> costs,
+                                              Map<Item, Integer> candidateIndexes,
+                                              long[] usedCounts,
                                               Set<AssignmentState> failedStates) {
         if (index >= order.size()) return true;
-        AssignmentState state = new AssignmentState(index, used);
+        AssignmentState state = new AssignmentState(index, usedCounts);
         if (failedStates.contains(state)) return false;
 
         IngredientOption option = order.get(index);
         if (option.empty()) {
             boolean assigned = assignIngredients(order, index + 1, slots, stock,
-                    used, costs, failedStates);
+                    used, costs, candidateIndexes, usedCounts, failedStates);
             if (!assigned) failedStates.add(state);
             return assigned;
         }
@@ -359,16 +357,20 @@ final class PatternlessCrafting {
 
             slots[option.slot()] = new ItemStack(candidate);
             used.merge(candidate, 1L, PatternlessCrafting::saturatingAdd);
+            int candidateIndex = candidateIndexes.get(candidate);
+            usedCounts[candidateIndex]++;
             costs.merge(candidate, 1L, PatternlessCrafting::saturatingAdd);
             // Forward-check the remaining slots before creating another memoization
             // snapshot or descending into the recursive search.
             if (remainingIngredientsFeasible(order, index + 1, stock, used)
-                    && assignIngredients(order, index + 1, slots, stock, used, costs, failedStates)) {
+                    && assignIngredients(order, index + 1, slots, stock, used, costs,
+                    candidateIndexes, usedCounts, failedStates)) {
                 return true;
             }
 
             slots[option.slot()] = ItemStack.EMPTY;
             decrement(used, candidate);
+            usedCounts[candidateIndex]--;
             decrement(costs, candidate);
         }
         failedStates.add(state);
@@ -535,26 +537,24 @@ final class PatternlessCrafting {
                 Map.of(net.minecraft.world.item.Items.IRON_INGOT, 2L),
                 Map.of(net.minecraft.world.item.Items.IRON_INGOT, 1L));
 
-        boolean memoKeyOrderIndependent = new AssignmentState(2, Map.of(
-                net.minecraft.world.item.Items.IRON_INGOT, 1L,
-                net.minecraft.world.item.Items.GOLD_INGOT, 2L)).equals(
-                new AssignmentState(2, Map.of(
-                        net.minecraft.world.item.Items.GOLD_INGOT, 2L,
-                        net.minecraft.world.item.Items.IRON_INGOT, 1L)));
-        boolean memoKeyIndexSensitive = !new AssignmentState(2, Map.of(
-                net.minecraft.world.item.Items.IRON_INGOT, 1L)).equals(
-                new AssignmentState(3, Map.of(
-                        net.minecraft.world.item.Items.IRON_INGOT, 1L)));
-        boolean memoKeyCountSensitive = !new AssignmentState(2, Map.of(
-                net.minecraft.world.item.Items.IRON_INGOT, 1L)).equals(
-                new AssignmentState(2, Map.of(
-                        net.minecraft.world.item.Items.IRON_INGOT, 2L)));
+        boolean memoKeySameVectorMatches = new AssignmentState(2, new long[]{1L, 2L})
+                .equals(new AssignmentState(2, new long[]{1L, 2L}));
+        boolean memoKeyIndexSensitive = !new AssignmentState(2, new long[]{1L, 2L})
+                .equals(new AssignmentState(3, new long[]{1L, 2L}));
+        boolean memoKeyCountSensitive = !new AssignmentState(2, new long[]{1L, 2L})
+                .equals(new AssignmentState(2, new long[]{1L, 3L}));
+        long[] mutableUsage = {1L, 2L};
+        AssignmentState immutableMemoKey = new AssignmentState(2, mutableUsage);
+        mutableUsage[0] = 99L;
+        boolean memoKeySnapshotImmutable = immutableMemoKey.equals(
+                new AssignmentState(2, new long[]{1L, 2L}));
 
         return sharedCapacity && overlappingChoices && insufficientSharedCapacity
                 && augmentingPath && missingChoice && disjointChoicesFastPath
                 && duplicateCandidateAccepted && emptySlotIgnored
                 && usedStockRespected && remainingStockAccepted
-                && memoKeyOrderIndependent && memoKeyIndexSensitive && memoKeyCountSensitive;
+                && memoKeySameVectorMatches && memoKeyIndexSensitive && memoKeyCountSensitive
+                && memoKeySnapshotImmutable;
     }
 
     private static void decrement(Map<Item, Long> counts, Item item) {
