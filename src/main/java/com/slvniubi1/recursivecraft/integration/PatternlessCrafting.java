@@ -1,0 +1,239 @@
+package com.slvniubi1.recursivecraft.integration;
+
+import com.refinedmods.refinedstorage.api.core.Action;
+import com.refinedmods.refinedstorage.api.network.Network;
+import com.refinedmods.refinedstorage.api.network.storage.StorageNetworkComponent;
+import com.refinedmods.refinedstorage.api.resource.ResourceAmount;
+import com.refinedmods.refinedstorage.api.storage.Actor;
+import com.refinedmods.refinedstorage.common.support.resource.ItemResource;
+import com.slvniubi1.recursivecraft.autocraft.AutocraftPreview;
+import com.slvniubi1.recursivecraft.autocraft.AutocraftResult;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.crafting.CraftingInput;
+import net.minecraft.world.item.crafting.CraftingRecipe;
+import net.minecraft.world.item.crafting.Ingredient;
+import net.minecraft.world.item.crafting.RecipeHolder;
+import net.minecraft.world.item.crafting.RecipeType;
+
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * Executes vanilla crafting recipes directly against an RS network without requiring
+ * an RS pattern. Machine recipes are intentionally handled by dedicated machine
+ * execution adapters instead of being silently treated as crafting-table recipes.
+ */
+final class PatternlessCrafting {
+    private static final long MAX_CRAFTS_PER_REQUEST = 4096;
+
+    private record Plan(RecipeHolder<CraftingRecipe> recipe, CraftingInput input,
+                        ItemStack output, Map<Item, Long> ingredients,
+                        Map<Item, Long> remainders, Map<Item, Long> stock,
+                        long current, long maxCrafts) {}
+
+    private PatternlessCrafting() {}
+
+    static AutocraftPreview preview(Network network, ServerLevel level, Item target, long amount) {
+        Plan plan = findPlan(network, level, target);
+        if (plan == null) {
+            return AutocraftPreview.error("没有样板，也没有匹配的原版工作台配方");
+        }
+        long requested = Math.max(1, amount);
+        long deficit = Math.max(0, requested - plan.current());
+        long perCraft = Math.max(1, plan.output().getCount());
+        long crafts = ceilDiv(deficit, perCraft);
+        long maxAmount = saturatingAdd(plan.current(),
+                saturatingMultiply(plan.maxCrafts(), perCraft));
+        List<AutocraftPreview.Entry> entries = new ArrayList<>();
+        boolean enough = crafts <= plan.maxCrafts();
+        for (Map.Entry<Item, Long> entry : plan.ingredients().entrySet()) {
+            long required = saturatingMultiply(entry.getValue(), crafts);
+            long available = plan.stock().getOrDefault(entry.getKey(), 0L);
+            entries.add(new AutocraftPreview.Entry(
+                    new ItemStack(entry.getKey()).getHoverName().getString(),
+                    available, Math.max(0, required - available), required));
+        }
+        return AutocraftPreview.of(enough ? AutocraftPreview.Type.SUCCESS
+                : AutocraftPreview.Type.MISSING, entries, maxAmount);
+    }
+
+    static AutocraftResult submit(Network network, ServerLevel level, Item target,
+                                  long amount, Actor actor) {
+        Plan plan = findPlan(network, level, target);
+        if (plan == null) {
+            return AutocraftResult.error("没有样板，也没有匹配的原版工作台配方");
+        }
+        long deficit = Math.max(0, amount - plan.current());
+        if (deficit == 0) {
+            return AutocraftResult.of(AutocraftResult.Status.ALREADY_RUNNING, 0, 0);
+        }
+        long crafts = ceilDiv(deficit, Math.max(1, plan.output().getCount()));
+        if (crafts > MAX_CRAFTS_PER_REQUEST || crafts > plan.maxCrafts()) {
+            return AutocraftResult.of(AutocraftResult.Status.MISSING_RESOURCES, 0, 0);
+        }
+
+        StorageNetworkComponent storage = network.getComponent(StorageNetworkComponent.class);
+        if (storage == null) return AutocraftResult.of(AutocraftResult.Status.NO_COMPONENT, 0, 0);
+
+        Map<Item, Long> consumed = scaled(plan.ingredients(), crafts);
+        Map<Item, Long> returned = scaled(plan.remainders(), crafts);
+        long outputCount = saturatingMultiply(plan.output().getCount(), crafts);
+        ItemResource outputResource = new ItemResource(target);
+
+        // Simulate output insertion before extracting anything from the network.
+        if (storage.insert(outputResource, outputCount, Action.SIMULATE, actor) != outputCount) {
+            return AutocraftResult.error("网络存储空间不足，未消耗材料");
+        }
+        for (Map.Entry<Item, Long> entry : returned.entrySet()) {
+            if (storage.insert(new ItemResource(entry.getKey()), entry.getValue(),
+                    Action.SIMULATE, actor) != entry.getValue()) {
+                return AutocraftResult.error("容器返还物无法全部放回网络，未消耗材料");
+            }
+        }
+
+        Map<Item, Long> extracted = new HashMap<>();
+        for (Map.Entry<Item, Long> entry : consumed.entrySet()) {
+            long count = storage.extract(new ItemResource(entry.getKey()),
+                    entry.getValue(), Action.EXECUTE, actor);
+            if (count != entry.getValue()) {
+                rollbackInputs(storage, extracted, actor);
+                if (count > 0) storage.insert(new ItemResource(entry.getKey()), count,
+                        Action.EXECUTE, actor);
+                return AutocraftResult.of(AutocraftResult.Status.MISSING_RESOURCES, 0, 0);
+            }
+            extracted.put(entry.getKey(), count);
+        }
+
+        long insertedOutput = storage.insert(outputResource, outputCount, Action.EXECUTE, actor);
+        if (insertedOutput != outputCount) {
+            if (insertedOutput > 0) storage.extract(outputResource, insertedOutput, Action.EXECUTE, actor);
+            rollbackInputs(storage, extracted, actor);
+            return AutocraftResult.error("产物写入网络失败，已尝试回滚材料");
+        }
+
+        Map<Item, Long> insertedRemainders = new HashMap<>();
+        for (Map.Entry<Item, Long> entry : returned.entrySet()) {
+            long inserted = storage.insert(new ItemResource(entry.getKey()),
+                    entry.getValue(), Action.EXECUTE, actor);
+            if (inserted != entry.getValue()) {
+                for (Map.Entry<Item, Long> done : insertedRemainders.entrySet()) {
+                    storage.extract(new ItemResource(done.getKey()), done.getValue(),
+                            Action.EXECUTE, actor);
+                }
+                if (inserted > 0) storage.extract(new ItemResource(entry.getKey()),
+                        inserted, Action.EXECUTE, actor);
+                storage.extract(outputResource, outputCount, Action.EXECUTE, actor);
+                rollbackInputs(storage, extracted, actor);
+                return AutocraftResult.error("容器返还物写入失败，已尝试回滚");
+            }
+            insertedRemainders.put(entry.getKey(), inserted);
+        }
+        return AutocraftResult.of(AutocraftResult.Status.SUBMITTED, 0, 0);
+    }
+
+    private static Plan findPlan(Network network, ServerLevel level, Item target) {
+        if (network == null || level == null || target == null) return null;
+        StorageNetworkComponent storage = network.getComponent(StorageNetworkComponent.class);
+        if (storage == null) return null;
+
+        Map<Item, Long> stock = new HashMap<>();
+        for (ResourceAmount amount : storage.getAll()) {
+            if (amount.resource() instanceof ItemResource resource && amount.amount() > 0) {
+                stock.merge(resource.item(), amount.amount(), PatternlessCrafting::saturatingAdd);
+            }
+        }
+        long current = stock.getOrDefault(target, 0L);
+
+        for (RecipeHolder<CraftingRecipe> holder :
+                level.getRecipeManager().getAllRecipesFor(RecipeType.CRAFTING)) {
+            CraftingRecipe recipe = holder.value();
+            ItemStack result = recipe.getResultItem(level.registryAccess());
+            if (result.isEmpty() || result.getItem() != target) continue;
+
+            List<Ingredient> ingredients = recipe.getIngredients();
+            if (ingredients.isEmpty() || ingredients.size() > 9) continue;
+            ItemStack[] slots = new ItemStack[9];
+            Arrays.fill(slots, ItemStack.EMPTY);
+            Map<Item, Long> costs = new HashMap<>();
+            Map<Item, Long> used = new HashMap<>();
+            boolean possible = true;
+            for (int i = 0; i < ingredients.size(); i++) {
+                Ingredient ingredient = ingredients.get(i);
+                if (ingredient.isEmpty()) continue;
+                Item selected = null;
+                long bestAvailable = 0;
+                for (ItemStack option : ingredient.getItems()) {
+                    if (option.isEmpty()) continue;
+                    Item candidate = option.getItem();
+                    long available = stock.getOrDefault(candidate, 0L)
+                            - used.getOrDefault(candidate, 0L);
+                    if (available > bestAvailable) {
+                        selected = candidate;
+                        bestAvailable = available;
+                    }
+                }
+                if (selected == null || bestAvailable <= 0) {
+                    possible = false;
+                    break;
+                }
+                slots[i] = new ItemStack(selected);
+                used.merge(selected, 1L, PatternlessCrafting::saturatingAdd);
+                costs.merge(selected, 1L, PatternlessCrafting::saturatingAdd);
+            }
+            if (!possible) continue;
+
+            CraftingInput input = CraftingInput.of(3, 3, Arrays.asList(slots));
+            if (!recipe.matches(input, level)) continue;
+            ItemStack assembled = recipe.assemble(input, level.registryAccess());
+            if (assembled.isEmpty() || assembled.getItem() != target) continue;
+
+            Map<Item, Long> remainders = new HashMap<>();
+            List<ItemStack> remainingItems = recipe.getRemainingItems(input);
+            for (ItemStack remainder : remainingItems) {
+                if (remainder != null && !remainder.isEmpty()) {
+                    remainders.merge(remainder.getItem(), (long) remainder.getCount(),
+                            PatternlessCrafting::saturatingAdd);
+                }
+            }
+            long maxCrafts = Long.MAX_VALUE;
+            for (Map.Entry<Item, Long> cost : costs.entrySet()) {
+                maxCrafts = Math.min(maxCrafts,
+                        stock.getOrDefault(cost.getKey(), 0L) / cost.getValue());
+            }
+            if (costs.isEmpty()) continue;
+            return new Plan(holder, input, assembled.copy(), Map.copyOf(costs),
+                    Map.copyOf(remainders), Map.copyOf(stock), current, maxCrafts);
+        }
+        return null;
+    }
+
+    private static Map<Item, Long> scaled(Map<Item, Long> values, long multiplier) {
+        Map<Item, Long> result = new HashMap<>();
+        values.forEach((item, count) -> result.put(item, saturatingMultiply(count, multiplier)));
+        return result;
+    }
+
+    private static void rollbackInputs(StorageNetworkComponent storage,
+                                       Map<Item, Long> extracted, Actor actor) {
+        extracted.forEach((item, count) ->
+                storage.insert(new ItemResource(item), count, Action.EXECUTE, actor));
+    }
+
+    private static long ceilDiv(long value, long divisor) {
+        return value <= 0 ? 0 : 1 + (value - 1) / divisor;
+    }
+
+    private static long saturatingAdd(long a, long b) {
+        return b > 0 && a > Long.MAX_VALUE - b ? Long.MAX_VALUE : a + b;
+    }
+
+    private static long saturatingMultiply(long a, long b) {
+        return a <= 0 || b <= 0 ? 0
+                : a > Long.MAX_VALUE / b ? Long.MAX_VALUE : a * b;
+    }
+}
