@@ -258,6 +258,18 @@ public final class TreeNetworking {
                     }
                 }));
 
+        registrar.playToServer(MachineTaskActionPayload.TYPE, MachineTaskActionPayload.CODEC,
+                (payload, context) -> context.enqueueWork(() -> {
+                    if (!(context.player() instanceof ServerPlayer player)) return;
+                    long tick = player.serverLevel().getGameTime();
+                    if (payload.action() == MachineTaskActionPayload.Action.CANCEL) {
+                        com.slvniubi1.recursivecraft.autocraft.MachineExecutionTaskManager
+                                .cancel(player, payload.taskId(), tick);
+                    }
+                    PacketDistributor.sendToPlayer(player, MachineTasksPayload.from(
+                            com.slvniubi1.recursivecraft.autocraft.MachineExecutionTaskManager.list(player)));
+                }));
+
         registrar.playToServer(TaskActionPayload.TYPE, TaskActionPayload.CODEC,
                 (payload, context) -> context.enqueueWork(() -> {
                     if (context.player() instanceof ServerPlayer player) {
@@ -339,6 +351,9 @@ public final class TreeNetworking {
 
         registrar.playToClient(BatchPreviewPayload.TYPE, BatchPreviewPayload.CODEC,
                 (payload, context) -> context.enqueueWork(() -> ClientBridge.batchPreview(payload)));
+
+        registrar.playToClient(MachineTasksPayload.TYPE, MachineTasksPayload.CODEC,
+                (payload, context) -> context.enqueueWork(() -> ClientBridge.machineTasks(payload)));
 
         registrar.playToClient(TasksPayload.TYPE, TasksPayload.CODEC,
                 (payload, context) -> context.enqueueWork(() -> ClientBridge.tasks(payload)));
