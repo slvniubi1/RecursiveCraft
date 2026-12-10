@@ -52,10 +52,11 @@ final class PatternlessCrafting {
         long deficit = Math.max(0, requested - plan.current());
         long perCraft = Math.max(1, plan.output().getCount());
         long crafts = ceilDiv(deficit, perCraft);
+        long supportedCrafts = Math.min(MAX_CRAFTS_PER_REQUEST, plan.maxCrafts());
         long maxAmount = saturatingAdd(plan.current(),
-                saturatingMultiply(plan.maxCrafts(), perCraft));
+                saturatingMultiply(supportedCrafts, perCraft));
         List<AutocraftPreview.Entry> entries = new ArrayList<>();
-        boolean enough = crafts <= plan.maxCrafts();
+        boolean enough = crafts <= MAX_CRAFTS_PER_REQUEST && crafts <= plan.maxCrafts();
         for (Map.Entry<Item, Long> entry : plan.ingredients().entrySet()) {
             long required = saturatingMultiply(entry.getValue(), crafts);
             long available = plan.stock().getOrDefault(entry.getKey(), 0L);
