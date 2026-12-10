@@ -77,21 +77,38 @@ public final class PatternlessRecipeAdapters {
     static AutocraftPreview preview(Network network, ServerLevel level, Item target, long amount) {
         AutocraftPreview last = AutocraftPreview.error("没有已注册的适配器支持该配方");
         for (PatternlessRecipeAdapter adapter : ADAPTERS) {
-            AutocraftPreview result = adapter.preview(network, level, target, amount);
-            if (result != null && result.type() != AutocraftPreview.Type.ERROR) return result;
-            if (result != null) last = result;
+            try {
+                AutocraftPreview result = adapter.preview(network, level, target, amount);
+                if (result != null && result.type() != AutocraftPreview.Type.ERROR) return result;
+                if (result != null) last = result;
+            } catch (RuntimeException exception) {
+                last = AutocraftPreview.error("适配器 " + adapter.id() + " 预览失败: "
+                        + exception.getClass().getSimpleName()
+                        + (exception.getMessage() == null ? "" : ": " + exception.getMessage()));
+            }
         }
         return last;
     }
 
     static AutocraftResult submit(Network network, ServerLevel level, Item target, long amount, Actor actor) {
         for (PatternlessRecipeAdapter adapter : ADAPTERS) {
-            AutocraftPreview preview = adapter.preview(network, level, target, amount);
+            final AutocraftPreview preview;
+            try {
+                preview = adapter.preview(network, level, target, amount);
+            } catch (RuntimeException exception) {
+                continue;
+            }
             if (preview == null || preview.type() == AutocraftPreview.Type.ERROR) continue;
-            AutocraftResult result = adapter.submit(network, level, target, amount, actor);
-            return result == null
-                    ? AutocraftResult.error("适配器返回了空提交结果: " + adapter.id())
-                    : result;
+            try {
+                AutocraftResult result = adapter.submit(network, level, target, amount, actor);
+                return result == null
+                        ? AutocraftResult.error("适配器返回了空提交结果: " + adapter.id())
+                        : result;
+            } catch (RuntimeException exception) {
+                return AutocraftResult.error("适配器 " + adapter.id() + " 提交失败: "
+                        + exception.getClass().getSimpleName()
+                        + (exception.getMessage() == null ? "" : ": " + exception.getMessage()));
+            }
         }
         return AutocraftResult.error("没有已注册的适配器支持该配方");
     }
