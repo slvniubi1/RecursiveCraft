@@ -1755,6 +1755,12 @@ public final class RecursiveCraft {
                         level, rsCrafterPos));
 
                 // 0.13 多网络聚合：往第二张网络注入只属于它的物品，再从主网络位置扫描
+                System.out.println("[RCC] RS autocrafter multi-output readback: "
+                        + invoke("machine.RefinedStorageAutocrafterReadIntegration", "selfTestMultiOutput",
+                        new Class<?>[]{net.minecraft.server.level.ServerLevel.class,
+                                net.minecraft.core.BlockPos.class},
+                        level, rsCrafterPos));
+
                 System.out.println("[RCC] RS stock aggregate selftest: "
                         + invoke("RefinedStorageStock", "aggregateSelfTest",
                         new Class<?>[]{net.minecraft.world.level.Level.class,
