@@ -133,7 +133,7 @@ final class PatternlessCooking {
             if (ingredients.isEmpty()) continue;
             Ingredient ingredient = ingredients.get(0);
             for (ItemStack candidate : ingredient.getItems()) {
-                if (candidate.isEmpty()) continue;
+                if (!PatternlessItemSupport.isRepresentableByItemResource(candidate)) continue;
                 long available = stock.getOrDefault(candidate.getItem(), 0L);
                 if (available <= 0) continue;
                 SingleRecipeInput input = new SingleRecipeInput(new ItemStack(candidate.getItem()));
