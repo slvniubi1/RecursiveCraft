@@ -105,7 +105,9 @@ public final class WorkstationScreen extends RcScreen {
         g.drawCenteredString(font, "Recursive Craft · 远程终端", width / 2, top + 12, 0xFFFFFFFF);
         g.drawString(font, "绑定 RS 网络终端后，可从任意已连接的 RS 网格远程使用",
                 left + 12, top + 34, 0xFFB7C8D4, false);
-        g.drawString(font, "已绑定 " + entries.size() + " / 8",
+        g.drawString(font, "已绑定 " + entries.size() + " / 8    显示 "
+                        + (entries.isEmpty() ? 0 : scroll + 1) + "-"
+                        + Math.min(entries.size(), scroll + PAGE_SIZE),
                 left + 12, top + 52, 0xFF80D8FF, false);
         g.drawString(font, "终端 / 网络位置", left + 16, top + 62, 0xFF8EA6B5, false);
 
@@ -136,10 +138,6 @@ public final class WorkstationScreen extends RcScreen {
         g.drawString(font, "远程终端绑定", left + 12, top + 281, 0xFF80D8FF, false);
         g.drawString(font, "准星指向目标 RS 终端后再绑定；远程操作不会强制加载区块。",
                 left + 12, top + 320, 0xFF9BAAB4, false);
-        g.drawString(font, "列表 " + (entries.isEmpty() ? 0 : scroll + 1) + "-"
-                        + Math.min(entries.size(), scroll + PAGE_SIZE) + " / " + entries.size()
-                        + "（滚轮翻页）",
-                left + 116, top + 344, 0xFF9BAAB4, false);
         super.render(g, mouseX, mouseY, partialTick);
     }
 
