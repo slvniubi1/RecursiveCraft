@@ -717,7 +717,13 @@ public final class CraftTreeScreen extends RcScreen {
     // ------------------------------------------------------------------
 
     private void submit() {
-        if (submitting || submitButton == null || !submitButton.active) return;
+        if (submitting || submitButton == null || !submitButton.active || minecraft == null) return;
+        minecraft.setScreen(new ConfirmCraftScreen(this, data, effectiveCount()));
+    }
+
+    /** 由确认页调用：真正把任务发给服务端。 */
+    public void confirmSubmit() {
+        if (submitting || submitButton == null) return;
         submitting = true;
         submitDeadline = System.currentTimeMillis() + 15_000;
         submitButton.active = false;
