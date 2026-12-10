@@ -6,6 +6,7 @@ import com.slvniubi1.recursivecraft.network.CraftTreePayload;
 import com.slvniubi1.recursivecraft.network.CompareRecipesPayload;
 import com.slvniubi1.recursivecraft.network.RequestAutocraftPayload;
 import com.slvniubi1.recursivecraft.network.RequestCraftTreePayload;
+import com.slvniubi1.recursivecraft.network.MachineTaskActionPayload;
 import com.slvniubi1.recursivecraft.plan.CraftPlanner;
 import com.slvniubi1.recursivecraft.plan.RecipeOption;
 import net.minecraft.ChatFormatting;
@@ -328,6 +329,19 @@ public final class CraftTreeScreen extends RcScreen {
                                     + "（自动合成仍只走当前网格所在的网络）")))
                     .build();
             addRenderableWidget(aggregateButton);
+        }
+
+        if (panelW >= 480 && data.entries().stream().anyMatch(entry -> entry.machineTarget() != null)) {
+            right -= 48;
+            Button queueMachine = Button.builder(Component.literal("排队"), b -> {
+                PacketDistributor.sendToServer(MachineTaskActionPayload.queueNextStep());
+                statusText = "已发送首个机器工序排队请求";
+                statusColor = 0xE6C66A;
+                statusUntil = System.currentTimeMillis() + 3_000L;
+            }).bounds(right, top + 40, 44, 18)
+                    .tooltip(Tooltip.create(Component.literal("将当前计划中的首个机器工序加入服务端任务队列")))
+                    .build();
+            addRenderableWidget(queueMachine);
         }
 
         if (panelW >= 320) {
