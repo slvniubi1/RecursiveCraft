@@ -135,6 +135,24 @@ public final class RefinedStorageAutocrafterReadIntegration {
                 + " activityUnknown=" + unknown;
     }
 
+
+    /** Verify that a newly placed autocrafter with empty pattern slots reads as empty. */
+    public static String selfTestEmpty(ServerLevel level, BlockPos pos) {
+        BlockEntity blockEntity = level.getBlockEntity(pos);
+        if (!(blockEntity instanceof AutocrafterBlockEntity)) {
+            return "MISMATCH (autocrafter block entity missing)";
+        }
+        MachineRecipeAdapterRegistry.MachineSnapshot snapshot =
+                inspect(null, level, pos, blockEntity);
+        if (snapshot == null) return "MISMATCH (adapter returned null)";
+        boolean empty = snapshot.availableRecipes().isEmpty();
+        boolean unknown = snapshot.activityState()
+                == MachineRecipeAdapterRegistry.ActivityState.UNKNOWN;
+        return (empty && unknown ? "OK" : "MISMATCH")
+                + " recipes=" + snapshot.availableRecipes().size()
+                + " activityUnknown=" + unknown;
+    }
+
     /**
      * RS 2.0.9 keeps the pattern inventory private and does not expose a public
      * getter. Read the field only; never call setters or create a menu.
