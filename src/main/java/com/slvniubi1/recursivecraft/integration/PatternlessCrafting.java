@@ -254,12 +254,6 @@ final class PatternlessCrafting {
         return candidateOutput > bestOutput ? candidate : best;
     }
 
-    /**
-     * Find a stock-feasible assignment for each ingredient slot.
-     * Greedy selection can consume an item needed by a later, more restrictive
-     * ingredient (for example, a broad tag followed by an exact ingredient).
-     * Backtracking preserves slot order for shaped recipes while trying alternatives.
-     */
     /** A precomputed ingredient choice list keeps sorting and backtracking cheap. */
     private record IngredientOption(int slot, boolean empty, List<Item> candidates) {}
 
