@@ -1730,6 +1730,12 @@ public final class RecursiveCraft {
                         level, new net.minecraft.core.BlockPos[]{
                                 rsControllerPos, rsCablePos, rsStoragePos, rsCrafterPos}));
 
+                System.out.println("[RCC] RS autocrafter empty-slot readback: "
+                        + invoke("machine.RefinedStorageAutocrafterReadIntegration", "selfTestEmpty",
+                        new Class<?>[]{net.minecraft.server.level.ServerLevel.class,
+                                net.minecraft.core.BlockPos.class},
+                        level, rsCrafterPos));
+
                 System.out.println("[RCC] RS pattern inject: " + invoke("RsPatternProbe", "inject",
                         new Class<?>[]{net.minecraft.world.level.Level.class,
                                 net.minecraft.core.BlockPos.class},
