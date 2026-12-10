@@ -2,6 +2,9 @@ package com.slvniubi1.recursivecraft.autocraft;
 
 import com.slvniubi1.recursivecraft.plan.RecipeStep;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.world.item.ItemStack;
+import com.slvniubi1.recursivecraft.integration.machine.MachineExecutionAdapterRegistry;
 
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -25,6 +28,14 @@ public final class MachineExecutionTaskManager {
 
     private static final ConcurrentMap<UUID, MachineExecutionTask> TASKS =
             new ConcurrentHashMap<>();
+    private record PendingOperation(RecipeStep step, List<ItemStack> selectedInputs, long crafts) {
+        private PendingOperation {
+            selectedInputs = selectedInputs == null ? List.of()
+                    : selectedInputs.stream().filter(stack -> stack != null && !stack.isEmpty())
+                            .map(ItemStack::copy).toList();
+        }
+    }
+    private static final ConcurrentMap<UUID, PendingOperation> OPERATIONS = new ConcurrentHashMap<>();
 
     private MachineExecutionTaskManager() {}
 
@@ -35,6 +46,16 @@ public final class MachineExecutionTaskManager {
 
     public static Optional<MachineExecutionTask> enqueue(ServerPlayer player, RecipeStep step,
                                                            long crafts) {
+        List<ItemStack> selected = step == null ? List.of() : step.inputs().stream()
+                .map(ingredient -> {
+                    ItemStack[] options = ingredient.getItems();
+                    return options.length == 0 ? ItemStack.EMPTY : options[0].copy();
+                }).toList();
+        return enqueue(player, step, selected, crafts);
+    }
+
+    public static Optional<MachineExecutionTask> enqueue(ServerPlayer player, RecipeStep step,
+                                                           List<ItemStack> selectedInputs, long crafts) {
         if (player == null || step == null || !step.isMachineStep()
                 || crafts < 1 || crafts > 99_999
                 || player.getServer() == null || !player.getServer().isSameThread()) {
@@ -47,6 +68,12 @@ public final class MachineExecutionTaskManager {
 
         var recipeId = net.minecraft.resources.ResourceLocation.tryParse(step.id());
         if (recipeId == null) return Optional.empty();
+        final MachineExecutionAdapterRegistry.Request request;
+        try {
+            request = MachineExecutionAdapterRegistry.createRequest(step, selectedInputs, crafts);
+        } catch (IllegalArgumentException invalid) {
+            return Optional.empty();
+        }
         long tick = validation.level().getGameTime();
         prune(tick);
 
@@ -67,6 +94,9 @@ public final class MachineExecutionTaskManager {
             MachineExecutionTask task = MachineExecutionTask.queued(player.getUUID(),
                     target.dimension(), target.pos(), target.blockId(), recipeId, crafts, tick);
             TASKS.put(task.id(), task);
+            RecipeStep safeStep = new RecipeStep(step.id(), step.result().copy(),
+                    List.copyOf(step.inputs()), step.station(), step.machineTarget());
+            OPERATIONS.put(task.id(), new PendingOperation(safeStep, selectedInputs, crafts));
             return Optional.of(task);
         }
     }
@@ -96,6 +126,7 @@ public final class MachineExecutionTaskManager {
                     || task.state() != MachineExecutionTask.State.QUEUED) return false;
             TASKS.put(taskId, task.transition(MachineExecutionTask.State.CANCELLED,
                     Math.max(gameTick, task.updatedTick()), "玩家取消"));
+            OPERATIONS.remove(taskId);
             return true;
         }
     }
@@ -145,13 +176,69 @@ public final class MachineExecutionTaskManager {
                     expired.add(id);
                 }
             });
-            expired.forEach(TASKS::remove);
+            expired.forEach(id -> {
+                TASKS.remove(id);
+                OPERATIONS.remove(id);
+            });
             return expired.size();
         }
+    }
+
+    /**
+     * Advance at most one queued machine task per server tick. The adapter contract is
+     * synchronous and server-thread-only; unsupported machines fail explicitly instead
+     * of being marked as running or completed without changing the world.
+     */
+    public static int tick(MinecraftServer server) {
+        if (server == null || !server.isSameThread()) return 0;
+        long now = server.overworld().getGameTime();
+        prune(now);
+        for (MachineExecutionTask task : TASKS.values().stream()
+                .filter(candidate -> candidate.state() == MachineExecutionTask.State.QUEUED)
+                .sorted(Comparator.comparingLong(MachineExecutionTask::createdTick)
+                        .thenComparing(candidate -> candidate.id().toString()))
+                .toList()) {
+            PendingOperation operation = OPERATIONS.get(task.id());
+            if (operation == null) {
+                transition(task.id(), MachineExecutionTask.State.FAILED, now,
+                        "任务执行上下文已丢失，请重新计算合成树");
+                return 1;
+            }
+            ServerPlayer player = server.getPlayerList().getPlayer(task.owner());
+            if (player == null) continue;
+            if (!MachineExecutionAdapterRegistry.supports(task.blockId())) {
+                transition(task.id(), MachineExecutionTask.State.FAILED, now,
+                        "该机器尚无真实执行适配器；当前只支持只读检查和任务排队");
+                OPERATIONS.remove(task.id());
+                player.displayClientMessage(net.minecraft.network.chat.Component.literal(
+                        "机器任务未执行：该机器尚无执行适配器"), true);
+                return 1;
+            }
+            if (transition(task.id(), MachineExecutionTask.State.PREPARING, now,
+                    "正在重新验证机器与配方").isEmpty()) return 1;
+            if (transition(task.id(), MachineExecutionTask.State.RUNNING, now,
+                    "通过预检，正在提交机器操作").isEmpty()) return 1;
+            MachineExecutionAdapterRegistry.ExecutionResult result =
+                    MachineExecutionAdapterRegistry.execute(player, operation.step(),
+                            operation.selectedInputs(), operation.crafts());
+            if (result.successful()) {
+                transition(task.id(), MachineExecutionTask.State.COMPLETED, now,
+                        result.message().isBlank() ? "机器操作已完成" : result.message());
+            } else {
+                transition(task.id(), MachineExecutionTask.State.FAILED, now,
+                        result.message().isBlank() ? result.status().name() : result.message());
+            }
+            OPERATIONS.remove(task.id());
+            player.displayClientMessage(net.minecraft.network.chat.Component.literal(
+                    result.successful() ? "机器工序已完成" : "机器工序执行失败：" + result.message()), true);
+            return 1;
+        }
+        return 0;
     }
 
     /** Server shutdown hook; active tasks are discarded rather than falsely resumed. */
     public static void clear() {
         TASKS.clear();
+        OPERATIONS.clear();
     }
 }
