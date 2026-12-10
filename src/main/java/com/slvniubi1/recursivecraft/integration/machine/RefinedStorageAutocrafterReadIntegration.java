@@ -214,9 +214,11 @@ public final class RefinedStorageAutocrafterReadIntegration {
                             List.of())));
             List<Optional<ResourceAmount>> outputs = List.of(
                     Optional.of(new ResourceAmount(
-                            new ItemResource(net.minecraft.world.item.Items.GOLD_INGOT), 2)),
+                            new ItemResource(net.minecraft.world.item.Items.GOLD_INGOT), 70)),
                     Optional.of(new ResourceAmount(
-                            new ItemResource(net.minecraft.world.item.Items.IRON_INGOT), 3)));
+                            new ItemResource(net.minecraft.world.item.Items.IRON_INGOT), 3)),
+                    Optional.of(new ResourceAmount(
+                            new ItemResource(net.minecraft.world.item.Items.DIAMOND), 0)));
             stack.set(DataComponents.INSTANCE.getProcessingPatternState(),
                     new ProcessingPatternState(ingredients, outputs));
             patterns.setItem(2, stack);
@@ -228,16 +230,20 @@ public final class RefinedStorageAutocrafterReadIntegration {
                     .filter(candidate -> candidate.id().getPath().endsWith("pattern_2"))
                     .findFirst().orElse(null);
             boolean gold = recipe != null && recipe.results().stream().anyMatch(result ->
-                    result.is(net.minecraft.world.item.Items.GOLD_INGOT) && result.getCount() == 2);
+                    result.is(net.minecraft.world.item.Items.GOLD_INGOT) && result.getCount() == 64);
             boolean iron = recipe != null && recipe.results().stream().anyMatch(result ->
                     result.is(net.minecraft.world.item.Items.IRON_INGOT) && result.getCount() == 3);
+            boolean zeroAmountSkipped = recipe != null && recipe.results().stream().noneMatch(result ->
+                    result.is(net.minecraft.world.item.Items.DIAMOND));
             boolean unknown = snapshot.activityState()
                     == MachineRecipeAdapterRegistry.ActivityState.UNKNOWN;
-            boolean ok = gold && iron && unknown && snapshot.availableRecipes().size() == 2;
+            boolean ok = gold && iron && zeroAmountSkipped && unknown
+                    && snapshot.availableRecipes().size() == 2;
             return (ok ? "OK" : "MISMATCH")
                     + " recipes=" + snapshot.availableRecipes().size()
-                    + " goldIngot2=" + gold
+                    + " goldIngotClamped64=" + gold
                     + " ironIngot3=" + iron
+                    + " zeroAmountSkipped=" + zeroAmountSkipped
                     + " activityUnknown=" + unknown;
         } finally {
             patterns.setItem(2, previous);
