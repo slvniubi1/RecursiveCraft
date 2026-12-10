@@ -275,7 +275,7 @@ public final class RefinedStorageAutocrafting {
                     || !crafting.detail().contains("没有样板，也没有匹配的原版工作台配方")) {
                 return crafting;
             }
-            return PatternlessCooking.submit(network, level, item, amount, actor);
+            return submitPatternless(network, level, item, amount, actor);
         }
 
         ItemResource resource = new ItemResource(item);
@@ -287,7 +287,7 @@ public final class RefinedStorageAutocrafting {
                     || !crafting.detail().contains("没有样板，也没有匹配的原版工作台配方")) {
                 return crafting;
             }
-            return PatternlessCooking.submit(network, level, item, amount, actor);
+            return submitPatternless(network, level, item, amount, actor);
         }
 
         try {
@@ -304,6 +304,30 @@ public final class RefinedStorageAutocrafting {
         } catch (RuntimeException e) {
             return AutocraftResult.error(e.getClass().getSimpleName() + ": " + e.getMessage());
         }
+    }
+
+    private static AutocraftResult submitPatternless(Network network, ServerLevel level,
+                                                        Item item, long amount, Actor actor) {
+        AutocraftResult crafting = PatternlessCrafting.submit(network, level, item, amount, actor);
+        if (crafting.status() != AutocraftResult.Status.ERROR
+                || !crafting.detail().contains("没有样板，也没有匹配的原版工作台配方")) {
+            return crafting;
+        }
+        AutocraftResult cooking = PatternlessCooking.submit(network, level, item, amount, actor);
+        if (cooking.status() != AutocraftResult.Status.ERROR
+                || !cooking.detail().contains("没有匹配的原版熔炉类配方")) {
+            return cooking;
+        }
+        return PatternlessSmithing.submit(network, level, item, amount, actor);
+    }
+
+    private static AutocraftPreview previewPatternless(Network network, ServerLevel level,
+                                                        Item item, long amount) {
+        AutocraftPreview crafting = PatternlessCrafting.preview(network, level, item, amount);
+        if (crafting.type() != AutocraftPreview.Type.ERROR) return crafting;
+        AutocraftPreview cooking = PatternlessCooking.preview(network, level, item, amount);
+        if (cooking.type() != AutocraftPreview.Type.ERROR) return cooking;
+        return PatternlessSmithing.preview(network, level, item, amount);
     }
 
     /**
@@ -330,10 +354,7 @@ public final class RefinedStorageAutocrafting {
             AutocraftingNetworkComponent component =
                     selected.getComponent(AutocraftingNetworkComponent.class);
             if (component == null || component.getPatternsByOutput(new ItemResource(item)).isEmpty()) {
-                AutocraftPreview crafting = PatternlessCrafting.preview(selected, player.serverLevel(), item, amount);
-                callback.accept(crafting.type() == AutocraftPreview.Type.ERROR
-                        ? PatternlessCooking.preview(selected, player.serverLevel(), item, amount)
-                        : crafting);
+                callback.accept(previewPatternless(selected, player.serverLevel(), item, amount));
                 return;
             }
             ItemResource resource = new ItemResource(item);
@@ -351,11 +372,7 @@ public final class RefinedStorageAutocrafting {
                 AutocraftingNetworkComponent component =
                         menuNetwork.getComponent(AutocraftingNetworkComponent.class);
                 if (component == null || component.getPatternsByOutput(new ItemResource(item)).isEmpty()) {
-                    AutocraftPreview crafting = PatternlessCrafting.preview(menuNetwork,
-                            player.serverLevel(), item, amount);
-                    callback.accept(crafting.type() == AutocraftPreview.Type.ERROR
-                            ? PatternlessCooking.preview(menuNetwork, player.serverLevel(), item, amount)
-                            : crafting);
+                    callback.accept(previewPatternless(menuNetwork, player.serverLevel(), item, amount));
                     return;
                 }
             }
@@ -375,10 +392,7 @@ public final class RefinedStorageAutocrafting {
         AutocraftingNetworkComponent component =
                 network.getComponent(AutocraftingNetworkComponent.class);
         if (component == null || component.getPatternsByOutput(new ItemResource(item)).isEmpty()) {
-            AutocraftPreview crafting = PatternlessCrafting.preview(network, player.serverLevel(), item, amount);
-            callback.accept(crafting.type() == AutocraftPreview.Type.ERROR
-                    ? PatternlessCooking.preview(network, player.serverLevel(), item, amount)
-                    : crafting);
+            callback.accept(previewPatternless(network, player.serverLevel(), item, amount));
             return;
         }
 
