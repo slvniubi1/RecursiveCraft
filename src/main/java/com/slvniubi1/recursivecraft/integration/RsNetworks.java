@@ -60,6 +60,9 @@ final class RsNetworks {
 
     /** 精确读取某个方块所属的网络（不做扫描） */
     static Network at(Level level, BlockPos pos) {
+        // 绑定终端允许远程访问，但绝不为了远程查询强制加载区块。
+        // 区块未加载时返回 null，由上层给出网络不可用提示。
+        if (level == null || pos == null || !level.hasChunkAt(pos)) return null;
         BlockCapability<NetworkNodeContainerProvider, Direction> cap = capability();
         if (cap == null) return null;
         NetworkNodeContainerProvider provider = level.getCapability(cap, pos, null);
