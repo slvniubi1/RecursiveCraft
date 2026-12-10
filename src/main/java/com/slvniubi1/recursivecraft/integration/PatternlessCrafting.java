@@ -232,12 +232,15 @@ final class PatternlessCrafting {
                             PatternlessCrafting::saturatingAdd);
                 }
             }
+            if (costs.isEmpty() || costs.values().stream().anyMatch(cost -> cost <= 0)) {
+                continue;
+            }
             long maxCrafts = Long.MAX_VALUE;
             for (Map.Entry<Item, Long> cost : costs.entrySet()) {
                 maxCrafts = Math.min(maxCrafts,
                         stock.getOrDefault(cost.getKey(), 0L) / cost.getValue());
             }
-            if (costs.isEmpty()) continue;
+            if (maxCrafts <= 0) continue;
             Plan candidate = new Plan(holder, input, assembled.copy(), Map.copyOf(costs),
                     Map.copyOf(remainders), Map.copyOf(stock), current, maxCrafts);
             best = better(best, candidate);
