@@ -109,9 +109,12 @@ final class PatternlessCrafting {
             long count = storage.extract(new ItemResource(entry.getKey()),
                     entry.getValue(), Action.EXECUTE, actor);
             if (count != entry.getValue()) {
-                rollbackInputs(storage, extracted, actor);
-                if (count > 0) storage.insert(new ItemResource(entry.getKey()), count,
-                        Action.EXECUTE, actor);
+                boolean currentRestored = count == 0 || storage.insert(
+                        new ItemResource(entry.getKey()), count, Action.EXECUTE, actor) == count;
+                boolean previousRestored = rollbackInputs(storage, extracted, actor);
+                if (!currentRestored || !previousRestored) {
+                    return AutocraftResult.error("材料提取不完整，回滚未能全部完成；请检查网络库存");
+                }
                 return AutocraftResult.of(AutocraftResult.Status.MISSING_RESOURCES, 0, 0);
             }
             extracted.put(entry.getKey(), count);
@@ -119,9 +122,15 @@ final class PatternlessCrafting {
 
         long insertedOutput = storage.insert(outputResource, outputCount, Action.EXECUTE, actor);
         if (insertedOutput != outputCount) {
-            if (insertedOutput > 0) storage.extract(outputResource, insertedOutput, Action.EXECUTE, actor);
-            rollbackInputs(storage, extracted, actor);
-            return AutocraftResult.error("产物写入网络失败，已尝试回滚材料");
+            boolean outputRemoved = insertedOutput == 0
+                    || storage.extract(outputResource, insertedOutput, Action.EXECUTE, actor) == insertedOutput;
+            if (!outputRemoved) {
+                return AutocraftResult.error("产物写入失败且部分产物无法撤回；为避免重复物品，未恢复材料，请检查网络库存");
+            }
+            boolean inputsRestored = rollbackInputs(storage, extracted, actor);
+            return AutocraftResult.error(inputsRestored
+                    ? "产物写入失败，材料已回滚"
+                    : "产物写入失败，材料回滚不完整；请检查网络库存");
         }
 
         Map<Item, Long> insertedRemainders = new HashMap<>();
@@ -129,15 +138,24 @@ final class PatternlessCrafting {
             long inserted = storage.insert(new ItemResource(entry.getKey()),
                     entry.getValue(), Action.EXECUTE, actor);
             if (inserted != entry.getValue()) {
+                boolean rollbackComplete = true;
                 for (Map.Entry<Item, Long> done : insertedRemainders.entrySet()) {
-                    storage.extract(new ItemResource(done.getKey()), done.getValue(),
+                    long removed = storage.extract(new ItemResource(done.getKey()), done.getValue(),
                             Action.EXECUTE, actor);
+                    if (removed != done.getValue()) rollbackComplete = false;
                 }
-                if (inserted > 0) storage.extract(new ItemResource(entry.getKey()),
-                        inserted, Action.EXECUTE, actor);
-                storage.extract(outputResource, outputCount, Action.EXECUTE, actor);
-                rollbackInputs(storage, extracted, actor);
-                return AutocraftResult.error("容器返还物写入失败，已尝试回滚");
+                if (inserted > 0 && storage.extract(new ItemResource(entry.getKey()),
+                        inserted, Action.EXECUTE, actor) != inserted) rollbackComplete = false;
+                if (storage.extract(outputResource, outputCount, Action.EXECUTE, actor) != outputCount) {
+                    rollbackComplete = false;
+                }
+                if (!rollbackComplete) {
+                    return AutocraftResult.error("返还物写入失败且部分产物无法撤回；为避免重复物品，未恢复材料，请检查网络库存");
+                }
+                boolean inputsRestored = rollbackInputs(storage, extracted, actor);
+                return AutocraftResult.error(inputsRestored
+                        ? "容器返还物写入失败，材料已回滚"
+                        : "容器返还物写入失败，材料回滚不完整；请检查网络库存");
             }
             insertedRemainders.put(entry.getKey(), inserted);
         }
@@ -268,10 +286,15 @@ final class PatternlessCrafting {
         return result;
     }
 
-    private static void rollbackInputs(StorageNetworkComponent storage,
-                                       Map<Item, Long> extracted, Actor actor) {
-        extracted.forEach((item, count) ->
-                storage.insert(new ItemResource(item), count, Action.EXECUTE, actor));
+    private static boolean rollbackInputs(StorageNetworkComponent storage,
+                                           Map<Item, Long> extracted, Actor actor) {
+        boolean complete = true;
+        for (Map.Entry<Item, Long> entry : extracted.entrySet()) {
+            long restored = storage.insert(new ItemResource(entry.getKey()),
+                    entry.getValue(), Action.EXECUTE, actor);
+            if (restored != entry.getValue()) complete = false;
+        }
+        return complete;
     }
 
     private static long ceilDiv(long value, long divisor) {

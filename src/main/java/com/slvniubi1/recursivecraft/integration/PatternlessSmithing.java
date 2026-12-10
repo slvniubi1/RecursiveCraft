@@ -152,13 +152,18 @@ final class PatternlessSmithing {
         return null;
     }
 
+    /**
+     * Restore every extracted input even if one resource cannot be fully restored.
+     * Returning early would strand the remaining inputs outside the network.
+     */
     private static boolean restore(StorageNetworkComponent storage, Map<Item, Long> extracted, Actor actor) {
+        boolean complete = true;
         for (Map.Entry<Item, Long> entry : extracted.entrySet()) {
             long restored = storage.insert(new ItemResource(entry.getKey()), entry.getValue(),
                     Action.EXECUTE, actor);
-            if (restored != entry.getValue()) return false;
+            if (restored != entry.getValue()) complete = false;
         }
-        return true;
+        return complete;
     }
 
     private static long stored(Network network, Item target) {
