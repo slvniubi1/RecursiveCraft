@@ -260,7 +260,7 @@ public final class RecursiveCraft {
         boolean itemSupportOk = com.slvniubi1.recursivecraft.integration.PatternlessItemSupport.selfTest();
         System.out.println("[RCC] patternless item component selftest: "
                 + (itemSupportOk ? "OK" : "MISMATCH"));
-        boolean ingredientMatchingOk = com.slvniubi1.recursivecraft.integration.PatternlessCrafting
+        boolean ingredientMatchingOk = com.slvniubi1.recursivecraft.integration.PatternlessItemSupport
                 .ingredientMatchingSelfTest();
         System.out.println("[RCC] patternless ingredient matching selftest: "
                 + (ingredientMatchingOk ? "OK" : "MISMATCH"));
