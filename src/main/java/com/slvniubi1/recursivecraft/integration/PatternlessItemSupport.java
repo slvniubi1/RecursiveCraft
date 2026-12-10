@@ -3,7 +3,7 @@ package com.slvniubi1.recursivecraft.integration;
 import net.minecraft.world.item.ItemStack;
 
 /** Guards item-only RS resources against recipes that require specific stack components. */
-final class PatternlessItemSupport {
+public final class PatternlessItemSupport {
     private PatternlessItemSupport() {}
 
     /**
@@ -15,4 +15,18 @@ final class PatternlessItemSupport {
         return stack != null && !stack.isEmpty()
                 && ItemStack.isSameItemSameComponents(stack, new ItemStack(stack.getItem()));
     }
+    /** Server-safe regression check for ordinary, renamed, and damaged stacks. */
+    public static boolean selfTest() {
+        ItemStack plain = new ItemStack(net.minecraft.world.item.Items.DIAMOND_SWORD);
+        ItemStack renamed = plain.copy();
+        renamed.set(net.minecraft.core.component.DataComponents.CUSTOM_NAME,
+                net.minecraft.network.chat.Component.literal("custom"));
+        ItemStack damaged = plain.copy();
+        damaged.setDamageValue(1);
+        return isRepresentableByItemResource(plain)
+                && !isRepresentableByItemResource(renamed)
+                && !isRepresentableByItemResource(damaged)
+                && !isRepresentableByItemResource(ItemStack.EMPTY);
+    }
+
 }
