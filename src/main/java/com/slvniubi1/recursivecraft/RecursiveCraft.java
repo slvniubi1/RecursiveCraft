@@ -273,6 +273,14 @@ public final class RecursiveCraft {
         System.out.println("[RCC] planner render input dedup selftest: "
                 + (renderDedupOk ? "OK" : "MISMATCH"));
         machineRecipeSnapshotSelfTest();
+        boolean machineReadAdaptersOk = java.util.List.of(
+                "minecraft:furnace", "minecraft:blast_furnace", "minecraft:smoker",
+                "minecraft:brewing_stand", "minecraft:stonecutter").stream()
+                .map(ResourceLocation::parse)
+                .allMatch(com.slvniubi1.recursivecraft.integration.machine.MachineRecipeAdapterRegistry::supports);
+        System.out.println("[RCC] vanilla machine read adapter selftest: "
+                + (machineReadAdaptersOk ? "OK" : "MISMATCH"));
+
         machineExecutionBoundarySelfTest();
         String[] samples = {
                 "minecraft:crafting_table",
