@@ -183,6 +183,7 @@ final class PatternlessCrafting {
         }
         long current = stock.getOrDefault(target, 0L);
 
+        Plan best = null;
         for (RecipeHolder<CraftingRecipe> holder :
                 level.getRecipeManager().getAllRecipesFor(RecipeType.CRAFTING)) {
             CraftingRecipe recipe = holder.value();
@@ -233,10 +234,20 @@ final class PatternlessCrafting {
                         stock.getOrDefault(cost.getKey(), 0L) / cost.getValue());
             }
             if (costs.isEmpty()) continue;
-            return new Plan(holder, input, assembled.copy(), Map.copyOf(costs),
+            Plan candidate = new Plan(holder, input, assembled.copy(), Map.copyOf(costs),
                     Map.copyOf(remainders), Map.copyOf(stock), current, maxCrafts);
+            best = better(best, candidate);
         }
-        return null;
+        return best;
+    }
+
+    /** Prefer the recipe that can produce the greatest amount from current stock. */
+    private static Plan better(Plan best, Plan candidate) {
+        if (candidate == null) return best;
+        if (best == null) return candidate;
+        long candidateOutput = saturatingMultiply(candidate.maxCrafts(), candidate.output().getCount());
+        long bestOutput = saturatingMultiply(best.maxCrafts(), best.output().getCount());
+        return candidateOutput > bestOutput ? candidate : best;
     }
 
     /**
