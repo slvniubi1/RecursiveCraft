@@ -403,8 +403,8 @@ final class PatternlessCrafting {
                 if (seenCandidates.add(candidate)) {
                     // The remaining demand is at most nine slots, so cap the sum
                     // to avoid overflow while retaining an exact feasibility bound.
-                    totalCandidateCapacity = Math.min(remainingCount,
-                            totalCandidateCapacity + Math.min(available, remainingCount));
+                    totalCandidateCapacity = Math.min(9L,
+                            totalCandidateCapacity + Math.min(available, 9L));
                 } else {
                     hasOverlappingCandidates = true;
                 }
