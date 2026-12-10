@@ -28,6 +28,7 @@ public final class RecursiveCraft {
         NeoForge.EVENT_BUS.addListener(this::onRegisterCommands);
         NeoForge.EVENT_BUS.addListener(this::onPlayerLoggedOut);
         NeoForge.EVENT_BUS.addListener(this::onPlayerLoggedIn);
+        NeoForge.EVENT_BUS.addListener(this::onMachineTaskTick);
         NeoForge.EVENT_BUS.addListener(this::onBindWorkstationBySneakUse);
         com.slvniubi1.recursivecraft.integration.machine.VanillaMachineReadIntegration.register();
         com.slvniubi1.recursivecraft.integration.machine.VanillaRemoteGuiIntegration.register();
@@ -211,6 +212,10 @@ public final class RecursiveCraft {
 
     private void onRegisterCommands(RegisterCommandsEvent event) {
         CraftCommand.register(event.getDispatcher(), event.getBuildContext());
+    }
+
+    private void onMachineTaskTick(net.neoforged.neoforge.event.tick.ServerTickEvent.Post event) {
+        com.slvniubi1.recursivecraft.autocraft.MachineExecutionTaskManager.tick(event.getServer());
     }
 
     private void onPlayerLoggedOut(PlayerEvent.PlayerLoggedOutEvent event) {
