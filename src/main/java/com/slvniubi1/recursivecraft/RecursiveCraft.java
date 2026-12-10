@@ -216,7 +216,30 @@ public final class RecursiveCraft {
         var pos = event.getPos();
         var level = event.getLevel();
         var blockEntity = level.getBlockEntity(pos);
-        if (blockEntity == null) return;
+        var blockId = net.minecraft.core.registries.BuiltInRegistries.BLOCK
+                .getKey(level.getBlockState(pos).getBlock());
+
+        // 允许工作台、铁砧等没有 BlockEntity 的工作站绑定。
+        // 若玩家点到机器正前方的一格遮挡方块，且其背面紧邻唯一受支持的工作站，
+        // 则将绑定目标解析到该工作站；不会扫描区块或跨越多格寻找目标。
+        if (blockEntity == null
+                && !com.slvniubi1.recursivecraft.integration.machine.MachineRecipeAdapterRegistry
+                        .supports(blockId)) {
+            var behindFace = pos.relative(event.getFace().getOpposite());
+            if (level.hasChunkAt(behindFace)) {
+                var behindId = net.minecraft.core.registries.BuiltInRegistries.BLOCK
+                        .getKey(level.getBlockState(behindFace).getBlock());
+                if (com.slvniubi1.recursivecraft.integration.machine.MachineRecipeAdapterRegistry
+                        .supports(behindId)) {
+                    pos = behindFace;
+                    blockId = behindId;
+                    blockEntity = level.getBlockEntity(pos);
+                }
+            }
+        }
+        if (blockEntity == null
+                && !com.slvniubi1.recursivecraft.integration.machine.MachineRecipeAdapterRegistry
+                        .supports(blockId)) return;
 
         var dimension = level.dimension().location();
         var machines = com.slvniubi1.recursivecraft.plan.BoundMachineStore.get(player);
@@ -246,7 +269,7 @@ public final class RecursiveCraft {
             name = base.substring(0, Math.min(base.length(), limit)) + tail;
         }
 
-        var blockId = net.minecraft.core.registries.BuiltInRegistries.BLOCK
+        blockId = net.minecraft.core.registries.BuiltInRegistries.BLOCK
                 .getKey(level.getBlockState(pos).getBlock());
         boolean bound = com.slvniubi1.recursivecraft.plan.BoundMachineStore.bind(
                 player, name, dimension, pos, blockId);
