@@ -136,6 +136,50 @@ public final class RefinedStorageAutocrafterReadIntegration {
     }
 
 
+
+    /** Inject an unencoded RS pattern temporarily and verify it is skipped safely. */
+    public static String selfTestInvalidPattern(ServerLevel level, BlockPos pos) {
+        BlockEntity blockEntity = level.getBlockEntity(pos);
+        if (!(blockEntity instanceof AutocrafterBlockEntity autocrafter)) {
+            return "MISMATCH (autocrafter block entity missing)";
+        }
+        Container patterns = readPatternContainer(autocrafter);
+        if (patterns == null || patterns.getContainerSize() < 2) {
+            return "MISMATCH (pattern container unavailable)";
+        }
+        ItemStack previous = patterns.getItem(1).copy();
+        if (!previous.isEmpty()) return "MISMATCH (test slot 1 is occupied)";
+        Item patternItem = BuiltInRegistries.ITEM.get(
+                ResourceLocation.parse("refinedstorage:pattern"));
+        if (patternItem == net.minecraft.world.item.Items.AIR) {
+            return "MISMATCH (RS pattern item missing)";
+        }
+        try {
+            // A pattern item without its encoded data component is intentionally invalid.
+            patterns.setItem(1, new ItemStack(patternItem));
+            MachineRecipeAdapterRegistry.MachineSnapshot snapshot =
+                    inspect(null, level, pos, blockEntity);
+            if (snapshot == null) return "MISMATCH (adapter returned null)";
+            boolean validRecipePreserved = snapshot.availableRecipes().size() == 1
+                    && snapshot.availableRecipes().stream().anyMatch(recipe ->
+                            recipe.results().stream().anyMatch(result ->
+                                    result.is(net.minecraft.world.item.Items.OAK_PLANKS)
+                                            && result.getCount() == 4));
+            boolean skippedInvalid = snapshot.details().stream()
+                    .anyMatch(detail -> detail.equals("跳过无效/无物品输出样板：1"));
+            boolean unknown = snapshot.activityState()
+                    == MachineRecipeAdapterRegistry.ActivityState.UNKNOWN;
+            boolean ok = validRecipePreserved && skippedInvalid && unknown;
+            return (ok ? "OK" : "MISMATCH")
+                    + " recipes=" + snapshot.availableRecipes().size()
+                    + " skippedInvalid=" + skippedInvalid
+                    + " validRecipePreserved=" + validRecipePreserved
+                    + " activityUnknown=" + unknown;
+        } finally {
+            patterns.setItem(1, previous);
+        }
+    }
+
     /** Verify that a newly placed autocrafter with empty pattern slots reads as empty. */
     public static String selfTestEmpty(ServerLevel level, BlockPos pos) {
         BlockEntity blockEntity = level.getBlockEntity(pos);
