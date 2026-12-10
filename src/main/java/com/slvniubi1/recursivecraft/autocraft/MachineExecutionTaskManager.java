@@ -19,7 +19,7 @@ import java.util.concurrent.ConcurrentMap;
  *
  * <p>All mutations are expected on the logical server thread. The concurrent
  * map protects read access from UI/network inspection, but does not make world
- * operations safe off-thread. This manager never performs machine I/O.</p>
+ * operations safe off-thread. Adapter dispatch is performed only by the server tick.</p>
  */
 public final class MachineExecutionTaskManager {
     public static final int MAX_TASKS = 128;
@@ -68,9 +68,8 @@ public final class MachineExecutionTaskManager {
 
         var recipeId = net.minecraft.resources.ResourceLocation.tryParse(step.id());
         if (recipeId == null) return Optional.empty();
-        final MachineExecutionAdapterRegistry.Request request;
         try {
-            request = MachineExecutionAdapterRegistry.createRequest(step, selectedInputs, crafts);
+            MachineExecutionAdapterRegistry.createRequest(step, selectedInputs, crafts);
         } catch (IllegalArgumentException invalid) {
             return Optional.empty();
         }
