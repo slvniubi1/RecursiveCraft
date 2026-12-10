@@ -17,12 +17,14 @@ import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.entity.BlockEntity;
 
+import java.lang.reflect.Field;
 import java.util.ArrayList;
 import java.util.List;
 
 /** Read-only adapter for Refined Storage 2.x autocrafters. */
 public final class RefinedStorageAutocrafterReadIntegration {
     private static final int MAX_PATTERNS = 9;
+    private static volatile Field patternContainerField;
     private RefinedStorageAutocrafterReadIntegration() {}
 
     public static void register() {
@@ -35,8 +37,14 @@ public final class RefinedStorageAutocrafterReadIntegration {
     private static MachineRecipeAdapterRegistry.MachineSnapshot inspect(
             ServerPlayer player, ServerLevel level, BlockPos pos, BlockEntity blockEntity) {
         if (!(blockEntity instanceof AutocrafterBlockEntity autocrafter)) return null;
-        Container patterns = autocrafter.getPatternContainer();
-        List<ItemStack> patternStacks = new ArrayList<>();
+        Container patterns = readPatternContainer(autocrafter);
+        if (patterns == null) {
+            return new MachineRecipeAdapterRegistry.MachineSnapshot(
+                    List.of(), List.of(), 0, 0, false, List.of(),
+                    List.of("RS 样板容器在当前版本不可读取；未尝试打开或修改机器界面。",
+                            "运行状态：未知。"),
+                    MachineRecipeAdapterRegistry.ActivityState.UNKNOWN);
+        }
         List<MachineRecipeAdapterRegistry.Recipe> recipes = new ArrayList<>();
         int configured = 0;
 
@@ -82,6 +90,27 @@ public final class RefinedStorageAutocrafterReadIntegration {
         details.add("仅读取样板内容；不会移动样板、提交合成或修改网络。");
         return new MachineRecipeAdapterRegistry.MachineSnapshot(
                 List.of(), List.of(), 0, 0, false, recipes, details);
+    }
+
+    /**
+     * RS 2.0.9 keeps the pattern inventory private and does not expose a public
+     * getter. Read the field only; never call setters or create a menu.
+     */
+    private static Container readPatternContainer(AutocrafterBlockEntity autocrafter) {
+        try {
+            Field field = patternContainerField;
+            if (field == null) {
+                field = AutocrafterBlockEntity.class.getDeclaredField("patternContainer");
+                field.setAccessible(true);
+                patternContainerField = field;
+            }
+            Object value = field.get(autocrafter);
+            return value instanceof Container container ? container : null;
+        } catch (ReflectiveOperationException | RuntimeException error) {
+            System.err.println("[RCC] unable to read RS autocrafter pattern inventory: "
+                    + error.getClass().getSimpleName());
+            return null;
+        }
     }
 
     private static int boundedCount(long amount) {
