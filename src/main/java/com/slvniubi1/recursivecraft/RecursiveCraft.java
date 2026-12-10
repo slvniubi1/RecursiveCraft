@@ -389,9 +389,10 @@ public final class RecursiveCraft {
                 || com.slvniubi1.recursivecraft.integration.machine.MachineRecipeAdapterRegistry
                         .supports(ResourceLocation.parse("refinedstorage:autocrafter"));
         boolean remoteGuiAdaptersOk = java.util.List.of(
-                "minecraft:crafting_table", "minecraft:stonecutter", "minecraft:smithing_table",
-                "minecraft:anvil", "minecraft:grindstone", "minecraft:loom",
-                "minecraft:cartography_table").stream()
+                "minecraft:furnace", "minecraft:blast_furnace", "minecraft:smoker",
+                "minecraft:brewing_stand", "minecraft:crafting_table", "minecraft:stonecutter",
+                "minecraft:smithing_table", "minecraft:anvil", "minecraft:grindstone",
+                "minecraft:loom", "minecraft:cartography_table").stream()
                 .map(ResourceLocation::parse)
                 .allMatch(com.slvniubi1.recursivecraft.integration.machine.MachineAdapterRegistry::hasRemoteGui);
         System.out.println("[RCC] vanilla machine read adapter selftest: "
