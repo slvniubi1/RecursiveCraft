@@ -421,42 +421,51 @@ final class PatternlessCrafting {
         // inventory slots, then find a complete bipartite matching. This catches
         // overlapping choices (for example, three slots sharing only two items),
         // not just ingredients with no or a single available candidate.
-        Map<Item, List<Integer>> slotsByItem = new HashMap<>();
+        Map<Item, int[]> slotsByItem = new HashMap<>();
         int nextSlot = 0;
-        List<List<Integer>> choices = new ArrayList<>(remainingCount);
+        List<int[]> choices = new ArrayList<>(remainingCount);
         for (int i = startIndex; i < order.size(); i++) {
             IngredientOption option = order.get(i);
             if (option.empty()) continue;
 
-            List<Integer> ingredientChoices = new ArrayList<>();
+            int choiceCapacity = 0;
             for (Item candidate : option.candidates()) {
                 long available = stock.getOrDefault(candidate, 0L)
                         - used.getOrDefault(candidate, 0L);
                 if (available <= 0) continue;
 
-                List<Integer> itemSlots = slotsByItem.get(candidate);
+                int[] itemSlots = slotsByItem.get(candidate);
                 if (itemSlots == null) {
-                    itemSlots = new ArrayList<>();
-                    int capacity = (int) Math.min(available, remainingCount);
+                    // No matching can consume more than one unit per remaining
+                    // ingredient, so cap the entire graph at remainingCount slots.
+                    int capacity = (int) Math.min(available, remainingCount - nextSlot);
+                    itemSlots = new int[capacity];
                     for (int slot = 0; slot < capacity; slot++) {
-                        itemSlots.add(nextSlot++);
+                        itemSlots[slot] = nextSlot++;
                     }
                     slotsByItem.put(candidate, itemSlots);
                 }
-                // Ingredient candidates are normally distinct. Repeated entries
-                // are harmless too: the matcher tracks visited inventory slots.
-                ingredientChoices.addAll(itemSlots);
+                choiceCapacity += itemSlots.length;
             }
-            if (ingredientChoices.isEmpty()) return false;
-            choices.add(ingredientChoices);
+
+            int[] ingredientChoices = new int[choiceCapacity];
+            int choiceIndex = 0;
+            for (Item candidate : option.candidates()) {
+                int[] itemSlots = slotsByItem.get(candidate);
+                if (itemSlots == null || itemSlots.length == 0) continue;
+                System.arraycopy(itemSlots, 0, ingredientChoices, choiceIndex, itemSlots.length);
+                choiceIndex += itemSlots.length;
+            }
+            if (choiceIndex == 0) return false;
+            choices.add(choiceIndex == ingredientChoices.length
+                    ? ingredientChoices : Arrays.copyOf(ingredientChoices, choiceIndex));
         }
 
-        // A cheap capacity bound avoids allocating the matching arrays when the
-        // union of all candidate inventories is already smaller than the demand.
+        // The graph has at most one virtual inventory slot per remaining ingredient.
         if (nextSlot < remainingCount) return false;
 
         // Constrained ingredients first reduces augmenting-path work in dense recipes.
-        choices.sort(Comparator.comparingInt(List::size));
+        choices.sort(Comparator.comparingInt(choice -> choice.length));
 
         int[] matchedIngredient = new int[nextSlot];
         Arrays.fill(matchedIngredient, -1);
@@ -470,7 +479,7 @@ final class PatternlessCrafting {
     }
 
     private static boolean matchRemainingIngredient(int ingredient,
-                                                       List<List<Integer>> choices,
+                                                       List<int[]> choices,
                                                        int[] matchedIngredient,
                                                        boolean[] visitedSlots) {
         for (int slot : choices.get(ingredient)) {
