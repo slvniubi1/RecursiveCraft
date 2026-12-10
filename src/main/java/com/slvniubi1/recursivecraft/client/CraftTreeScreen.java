@@ -335,9 +335,7 @@ public final class CraftTreeScreen extends RcScreen {
             right -= 48;
             Button queueMachine = Button.builder(Component.literal("排队"), b -> {
                 PacketDistributor.sendToServer(MachineTaskActionPayload.queueNextStep());
-                statusText = "已发送首个机器工序排队请求";
-                statusColor = 0xE6C66A;
-                statusUntil = System.currentTimeMillis() + 3_000L;
+                setStatus("已发送首个机器工序排队请求", 0xFFE6C66A, 3000);
             }).bounds(right, top + 40, 44, 18)
                     .tooltip(Tooltip.create(Component.literal("将当前计划中的首个机器工序加入服务端任务队列")))
                     .build();
