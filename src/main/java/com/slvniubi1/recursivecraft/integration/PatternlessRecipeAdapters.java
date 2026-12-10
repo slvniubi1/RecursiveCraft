@@ -75,19 +75,25 @@ public final class PatternlessRecipeAdapters {
     }
 
     static AutocraftPreview preview(Network network, ServerLevel level, Item target, long amount) {
-        AutocraftPreview last = AutocraftPreview.error("没有已注册的适配器支持该配方");
+        AutocraftPreview firstFailure = null;
         for (PatternlessRecipeAdapter adapter : ADAPTERS) {
             try {
                 AutocraftPreview result = adapter.preview(network, level, target, amount);
+                // SUCCESS, MISSING, and other meaningful preview states outrank
+                // an adapter's "not my recipe" ERROR result.
                 if (result != null && result.type() != AutocraftPreview.Type.ERROR) return result;
-                if (result != null) last = result;
             } catch (RuntimeException exception) {
-                last = AutocraftPreview.error("适配器 " + adapter.id() + " 预览失败: "
-                        + exception.getClass().getSimpleName()
-                        + (exception.getMessage() == null ? "" : ": " + exception.getMessage()));
+                if (firstFailure == null) {
+                    firstFailure = AutocraftPreview.error("适配器 " + adapter.id() + " 预览失败: "
+                            + exception.getClass().getSimpleName()
+                            + (exception.getMessage() == null ? "" : ": " + exception.getMessage()));
+                }
             }
         }
-        return last;
+        // Do not leak the last adapter's unrelated recipe type into the user-facing
+        // message (for example, claiming raw gold has no smithing recipe).
+        return firstFailure != null ? firstFailure : AutocraftPreview.error(
+                "没有找到支持该物品的配方（原版工作台、熔炉/烟熏炉/高炉或锻造台）");
     }
 
     static AutocraftResult submit(Network network, ServerLevel level, Item target, long amount, Actor actor) {
