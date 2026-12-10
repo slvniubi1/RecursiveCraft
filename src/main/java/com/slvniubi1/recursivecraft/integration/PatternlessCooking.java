@@ -113,20 +113,18 @@ final class PatternlessCooking {
             }
         }
         long current = stock.getOrDefault(target, 0L);
-        Plan plan;
-        plan = find(level, target, stock, current, RecipeType.SMELTING);
-        if (plan != null) return plan;
-        plan = find(level, target, stock, current, RecipeType.BLASTING);
-        if (plan != null) return plan;
-        plan = find(level, target, stock, current, RecipeType.SMOKING);
-        if (plan != null) return plan;
-        plan = find(level, target, stock, current, RecipeType.CAMPFIRE_COOKING);
-        if (plan != null) return plan;
-        return find(level, target, stock, current, RecipeType.STONECUTTING);
+        Plan best = null;
+        best = better(best, find(level, target, stock, current, RecipeType.SMELTING));
+        best = better(best, find(level, target, stock, current, RecipeType.BLASTING));
+        best = better(best, find(level, target, stock, current, RecipeType.SMOKING));
+        best = better(best, find(level, target, stock, current, RecipeType.CAMPFIRE_COOKING));
+        best = better(best, find(level, target, stock, current, RecipeType.STONECUTTING));
+        return best;
     }
 
     private static <T extends Recipe<SingleRecipeInput>> Plan find(
             ServerLevel level, Item target, Map<Item, Long> stock, long current, RecipeType<T> type) {
+        Plan best = null;
         for (RecipeHolder<T> holder : level.getRecipeManager().getAllRecipesFor(type)) {
             T recipe = holder.value();
             ItemStack result = recipe.getResultItem(level.registryAccess());
@@ -142,10 +140,26 @@ final class PatternlessCooking {
                 if (!recipe.matches(input, level)) continue;
                 ItemStack assembled = recipe.assemble(input, level.registryAccess());
                 if (assembled.isEmpty() || assembled.getItem() != target) continue;
-                return new Plan(candidate.getItem(), assembled.copy(), current, available, available);
+                Plan candidatePlan = new Plan(candidate.getItem(), assembled.copy(),
+                        current, available, available);
+                best = better(best, candidatePlan);
             }
         }
-        return null;
+        return best;
+    }
+
+    /** Prefer the recipe variant with the greatest producible output; ties keep registry order. */
+    private static Plan better(Plan best, Plan candidate) {
+        if (candidate == null) return best;
+        if (best == null) return candidate;
+        long candidateOutput = safeMultiply(candidate.maxCrafts, candidate.output.getCount());
+        long bestOutput = safeMultiply(best.maxCrafts, best.output.getCount());
+        return candidateOutput > bestOutput ? candidate : best;
+    }
+
+    private static long safeMultiply(long a, long b) {
+        if (a <= 0 || b <= 0) return 0;
+        return a > Long.MAX_VALUE / b ? Long.MAX_VALUE : a * b;
     }
 
     private static long stored(Network network, Item target) {
