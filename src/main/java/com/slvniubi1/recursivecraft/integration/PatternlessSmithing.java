@@ -112,20 +112,21 @@ final class PatternlessSmithing {
             }
         }
         long current = stock.getOrDefault(target, 0L);
+        Plan best = null;
         for (RecipeHolder<SmithingRecipe> holder :
                 level.getRecipeManager().getAllRecipesFor(RecipeType.SMITHING)) {
             SmithingRecipe recipe = holder.value();
             List<Ingredient> ingredients = recipe.getIngredients();
             if (ingredients.size() != 3) continue;
             ItemStack[] selected = new ItemStack[3];
-            Plan found = choose(network, level, target, recipe, ingredients, stock, current,
+            Plan found = choose(level, target, recipe, ingredients, stock, current,
                     selected, 0);
-            if (found != null) return found;
+            best = better(best, found);
         }
-        return null;
+        return best;
     }
 
-    private static Plan choose(Network network, ServerLevel level, Item target,
+    private static Plan choose(ServerLevel level, Item target,
                                SmithingRecipe recipe, List<Ingredient> ingredients,
                                Map<Item, Long> stock, long current,
                                ItemStack[] selected, int slot) {
@@ -145,6 +146,7 @@ final class PatternlessSmithing {
             if (max <= 0) return null;
             return new Plan(items, output.copy(), current, max, Map.copyOf(stock));
         }
+        Plan best = null;
         for (ItemStack candidate : ingredients.get(slot).getItems()) {
             if (!PatternlessItemSupport.isRepresentableByItemResource(candidate)) continue;
             Item candidateItem = candidate.getItem();
@@ -154,11 +156,19 @@ final class PatternlessSmithing {
             }
             if (stock.getOrDefault(candidateItem, 0L) <= alreadySelected) continue;
             selected[slot] = new ItemStack(candidateItem);
-            Plan found = choose(network, level, target, recipe, ingredients, stock,
+            Plan found = choose(level, target, recipe, ingredients, stock,
                     current, selected, slot + 1);
-            if (found != null) return found;
+            best = better(best, found);
         }
-        return null;
+        selected[slot] = null;
+        return best;
+    }
+
+    /** Prefer the combination that can satisfy the largest number of crafts. */
+    private static Plan better(Plan best, Plan candidate) {
+        if (candidate == null) return best;
+        if (best == null || candidate.maxCrafts > best.maxCrafts) return candidate;
+        return best;
     }
 
     /**
