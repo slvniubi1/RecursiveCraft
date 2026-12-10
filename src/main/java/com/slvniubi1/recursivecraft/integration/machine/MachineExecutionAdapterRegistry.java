@@ -127,6 +127,24 @@ public final class MachineExecutionAdapterRegistry {
         return blockId != null && ADAPTERS.containsKey(blockId);
     }
 
+    /** Convert a machine row from CraftPlanner directly into an execution request. */
+    public static Request createRequest(com.slvniubi1.recursivecraft.plan.CraftPlanner.Line line) {
+        if (line == null || line.machineTarget() == null || line.recipeId() == null
+                || line.recipeId().isBlank() || line.stack() == null || line.stack().isEmpty()
+                || line.perCraft() < 1 || line.crafts() < 1) {
+            throw new IllegalArgumentException("规划行不是有效的机器工序");
+        }
+        ItemStack result = line.stack().copy();
+        result.setCount(line.perCraft());
+        List<net.minecraft.world.item.crafting.Ingredient> ingredients = line.ingredients().stream()
+                .filter(stack -> stack != null && !stack.isEmpty())
+                .map(stack -> net.minecraft.world.item.crafting.Ingredient.of(stack.copy()))
+                .toList();
+        RecipeStep step = new RecipeStep(line.recipeId(), result, ingredients,
+                line.station(), line.machineTarget());
+        return createRequest(step, line.ingredients(), line.crafts());
+    }
+
     /**
      * Build a bounded request for a single selected machine recipe.
      * The caller supplies the concrete alternatives chosen by the planner; this
