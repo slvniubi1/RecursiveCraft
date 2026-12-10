@@ -175,31 +175,7 @@ final class PatternlessCrafting {
             Arrays.fill(slots, ItemStack.EMPTY);
             Map<Item, Long> costs = new HashMap<>();
             Map<Item, Long> used = new HashMap<>();
-            boolean possible = true;
-            for (int i = 0; i < ingredients.size(); i++) {
-                Ingredient ingredient = ingredients.get(i);
-                if (ingredient.isEmpty()) continue;
-                Item selected = null;
-                long bestAvailable = 0;
-                for (ItemStack option : ingredient.getItems()) {
-                    if (option.isEmpty()) continue;
-                    Item candidate = option.getItem();
-                    long available = stock.getOrDefault(candidate, 0L)
-                            - used.getOrDefault(candidate, 0L);
-                    if (available > bestAvailable) {
-                        selected = candidate;
-                        bestAvailable = available;
-                    }
-                }
-                if (selected == null || bestAvailable <= 0) {
-                    possible = false;
-                    break;
-                }
-                slots[i] = new ItemStack(selected);
-                used.merge(selected, 1L, PatternlessCrafting::saturatingAdd);
-                costs.merge(selected, 1L, PatternlessCrafting::saturatingAdd);
-            }
-            if (!possible) continue;
+            if (!assignIngredients(ingredients, 0, slots, stock, used, costs)) continue;
 
             CraftingInput input = CraftingInput.of(3, 3, Arrays.asList(slots));
             if (!recipe.matches(input, level)) continue;
@@ -224,6 +200,48 @@ final class PatternlessCrafting {
                     Map.copyOf(remainders), Map.copyOf(stock), current, maxCrafts);
         }
         return null;
+    }
+
+    /**
+     * Find a stock-feasible assignment for each ingredient slot.
+     * Greedy selection can consume an item needed by a later, more restrictive
+     * ingredient (for example, a broad tag followed by an exact ingredient).
+     * Backtracking preserves slot order for shaped recipes while trying alternatives.
+     */
+    private static boolean assignIngredients(List<Ingredient> ingredients, int index,
+                                              ItemStack[] slots, Map<Item, Long> stock,
+                                              Map<Item, Long> used, Map<Item, Long> costs) {
+        if (index >= ingredients.size()) return true;
+        Ingredient ingredient = ingredients.get(index);
+        if (ingredient.isEmpty()) {
+            return assignIngredients(ingredients, index + 1, slots, stock, used, costs);
+        }
+
+        for (ItemStack option : ingredient.getItems()) {
+            if (option.isEmpty()) continue;
+            Item candidate = option.getItem();
+            long available = stock.getOrDefault(candidate, 0L)
+                    - used.getOrDefault(candidate, 0L);
+            if (available <= 0) continue;
+
+            slots[index] = new ItemStack(candidate);
+            used.merge(candidate, 1L, PatternlessCrafting::saturatingAdd);
+            costs.merge(candidate, 1L, PatternlessCrafting::saturatingAdd);
+            if (assignIngredients(ingredients, index + 1, slots, stock, used, costs)) {
+                return true;
+            }
+
+            slots[index] = ItemStack.EMPTY;
+            decrement(used, candidate);
+            decrement(costs, candidate);
+        }
+        return false;
+    }
+
+    private static void decrement(Map<Item, Long> counts, Item item) {
+        long remaining = counts.getOrDefault(item, 0L) - 1L;
+        if (remaining <= 0) counts.remove(item);
+        else counts.put(item, remaining);
     }
 
     private static Map<Item, Long> scaled(Map<Item, Long> values, long multiplier) {
