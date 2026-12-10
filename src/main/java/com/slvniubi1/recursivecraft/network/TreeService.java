@@ -4,6 +4,8 @@ import com.slvniubi1.recursivecraft.autocraft.AutocraftGateway;
 import com.slvniubi1.recursivecraft.autocraft.AutocraftPreview;
 import com.slvniubi1.recursivecraft.autocraft.AutocraftResult;
 import com.slvniubi1.recursivecraft.autocraft.AutocraftTask;
+import com.slvniubi1.recursivecraft.autocraft.MachineExecutionTask;
+import com.slvniubi1.recursivecraft.autocraft.MachineExecutionTaskManager;
 import com.slvniubi1.recursivecraft.plan.CraftList;
 import com.slvniubi1.recursivecraft.plan.CraftListStore;
 import com.slvniubi1.recursivecraft.plan.CraftBatches;
@@ -13,6 +15,7 @@ import com.slvniubi1.recursivecraft.plan.MaterialGuide;
 import com.slvniubi1.recursivecraft.plan.RestockList;
 import com.slvniubi1.recursivecraft.plan.RestockStore;
 import com.slvniubi1.recursivecraft.plan.RecipeChoiceStore;
+import com.slvniubi1.recursivecraft.plan.RecipeStep;
 import com.slvniubi1.recursivecraft.plan.RecipeComparison;
 import com.slvniubi1.recursivecraft.stock.ExternalStock;
 import com.slvniubi1.recursivecraft.stock.ExternalStockLoader;
@@ -40,6 +43,12 @@ import java.util.Set;
  * {@code startTask}，结果用 {@link AutocraftReplyPayload} 回传给界面就地显示。</p>
  */
 public final class TreeService {
+
+    /** 当前玩家最近一次规划中可提交的首个机器工序；短期缓存，且只允许消费一次。 */
+    private record CachedMachineStep(RecipeStep step, long crafts, long createdTick) {}
+    private static final Map<UUID, CachedMachineStep> MACHINE_PLAN_STEPS =
+            new java.util.concurrent.ConcurrentHashMap<>();
+    private static final long MACHINE_PLAN_TTL = 1_200L;
 
     private TreeService() {}
 
@@ -90,6 +99,7 @@ public final class TreeService {
         }
 
         CraftPlanner.Plan plan = planner.run(targets);
+        cacheFirstMachineStep(player, plan);
         if (plan.error != null) {
             player.displayClientMessage(Component.literal(plan.error)
                     .withStyle(ChatFormatting.RED), false);
@@ -101,6 +111,57 @@ public final class TreeService {
                 ? CraftTreePayload.fromList(plan, targets, patterned, external, effective)
                 : CraftTreePayload.from(plan, target, count, patterned, external, effective);
         PacketDistributor.sendToPlayer(player, payload);
+    }
+
+    /** 将最近一次规划的第一个机器工序放入受校验任务队列。 */
+    public static Optional<MachineExecutionTask> queueNextMachineStep(ServerPlayer player) {
+        if (player == null || player.getServer() == null || !player.getServer().isSameThread()) {
+            return Optional.empty();
+        }
+        CachedMachineStep cached = MACHINE_PLAN_STEPS.get(player.getUUID());
+        if (cached == null) {
+            player.displayClientMessage(Component.literal("当前合成计划没有可排队的机器工序"), true);
+            return Optional.empty();
+        }
+        long tick = player.serverLevel().getGameTime();
+        if (tick < cached.createdTick() || tick - cached.createdTick() > MACHINE_PLAN_TTL) {
+            MACHINE_PLAN_STEPS.remove(player.getUUID(), cached);
+            player.displayClientMessage(Component.literal("机器工序计划已过期，请重新计算合成树"), true);
+            return Optional.empty();
+        }
+        Optional<MachineExecutionTask> task = MachineExecutionTaskManager.enqueue(
+                player, cached.step(), cached.crafts());
+        if (task.isPresent()) {
+            MACHINE_PLAN_STEPS.remove(player.getUUID(), cached);
+            player.displayClientMessage(Component.literal("机器工序已加入队列：" + cached.step().station()), true);
+        } else {
+            player.displayClientMessage(Component.literal("排队失败：请检查工作站绑定、区块加载及重复任务"), true);
+        }
+        return task;
+    }
+
+    private static void cacheFirstMachineStep(ServerPlayer player, CraftPlanner.Plan plan) {
+        if (player == null || plan == null || plan.error != null) return;
+        MACHINE_PLAN_STEPS.remove(player.getUUID());
+        for (CraftPlanner.Line line : plan.lines) {
+            if (line.kind() != CraftPlanner.Kind.CRAFT || line.machineTarget() == null
+                    || line.recipeId() == null || line.recipeId().isBlank()
+                    || line.crafts() < 1 || line.ingredients() == null) continue;
+            List<net.minecraft.world.item.crafting.Ingredient> inputs = line.ingredients().stream()
+                    .filter(stack -> stack != null && !stack.isEmpty())
+                    .map(stack -> net.minecraft.world.item.crafting.Ingredient.of(stack.copy()))
+                    .toList();
+            RecipeStep step = new RecipeStep(line.recipeId(), line.stack().copy(), inputs,
+                    line.station(), line.machineTarget());
+            MACHINE_PLAN_STEPS.put(player.getUUID(), new CachedMachineStep(step, line.crafts(),
+                    player.serverLevel().getGameTime()));
+            return;
+        }
+    }
+
+    /** 清理玩家短期规划缓存，避免登出后保留旧目标。 */
+    public static void clearMachinePlan(ServerPlayer player) {
+        if (player != null) MACHINE_PLAN_STEPS.remove(player.getUUID());
     }
 
     /**
