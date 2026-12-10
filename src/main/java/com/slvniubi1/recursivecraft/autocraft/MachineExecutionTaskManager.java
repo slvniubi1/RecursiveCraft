@@ -36,6 +36,8 @@ public final class MachineExecutionTaskManager {
         }
     }
     private static final ConcurrentMap<UUID, PendingOperation> OPERATIONS = new ConcurrentHashMap<>();
+    /** Verified outputs retained for the next dependency stage; never inferred from the plan. */
+    private static final ConcurrentMap<UUID, List<ItemStack>> COMPLETED_OUTPUTS = new ConcurrentHashMap<>();
 
     private MachineExecutionTaskManager() {}
 
@@ -116,6 +118,25 @@ public final class MachineExecutionTaskManager {
                 ? Optional.of(task) : Optional.empty();
     }
 
+    /**
+     * Read the actual outputs returned by a successful adapter. Ownership is checked
+     * against the task snapshot, and every call receives defensive ItemStack copies.
+     * An empty list means no output was reported; planned outputs are never substituted.
+     */
+    public static List<ItemStack> completedOutputs(ServerPlayer player, UUID taskId) {
+        if (player == null || taskId == null) return List.of();
+        MachineExecutionTask task = TASKS.get(taskId);
+        if (task == null || !task.owner().equals(player.getUUID())
+                || task.state() != MachineExecutionTask.State.COMPLETED) return List.of();
+        return copyStacks(COMPLETED_OUTPUTS.get(taskId));
+    }
+
+    private static List<ItemStack> copyStacks(List<ItemStack> stacks) {
+        return stacks == null ? List.of()
+                : stacks.stream().filter(stack -> stack != null && !stack.isEmpty())
+                        .limit(64).map(ItemStack::copy).toList();
+    }
+
     /** Queued work can be cancelled safely; running machines are not interrupted here. */
     public static boolean cancel(ServerPlayer player, UUID taskId, long gameTick) {
         if (player == null || taskId == null) return false;
@@ -178,6 +199,7 @@ public final class MachineExecutionTaskManager {
             expired.forEach(id -> {
                 TASKS.remove(id);
                 OPERATIONS.remove(id);
+                COMPLETED_OUTPUTS.remove(id);
             });
             return expired.size();
         }
@@ -215,12 +237,15 @@ public final class MachineExecutionTaskManager {
             }
             if (transition(task.id(), MachineExecutionTask.State.PREPARING, now,
                     "正在重新验证机器与配方").isEmpty()) return 1;
-            if (transition(task.id(), MachineExecutionTask.State.RUNNING, now,
-                    "通过预检，正在提交机器操作").isEmpty()) return 1;
             MachineExecutionAdapterRegistry.ExecutionResult result =
                     MachineExecutionAdapterRegistry.execute(player, operation.step(),
                             operation.selectedInputs(), operation.crafts());
             if (result.successful()) {
+                // RUNNING is entered only after the adapter has completed its atomic
+                // commit. Preserve only outputs actually reported by that adapter.
+                if (transition(task.id(), MachineExecutionTask.State.RUNNING, now,
+                        "机器操作已提交，正在登记实际产物").isEmpty()) return 1;
+                COMPLETED_OUTPUTS.put(task.id(), copyStacks(result.outputs()));
                 transition(task.id(), MachineExecutionTask.State.COMPLETED, now,
                         result.message().isBlank() ? "机器操作已完成" : result.message());
             } else {
@@ -239,5 +264,6 @@ public final class MachineExecutionTaskManager {
     public static void clear() {
         TASKS.clear();
         OPERATIONS.clear();
+        COMPLETED_OUTPUTS.clear();
     }
 }
