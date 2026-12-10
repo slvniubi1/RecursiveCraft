@@ -10,6 +10,7 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.crafting.Ingredient;
 import net.minecraft.world.item.crafting.Recipe;
 import net.minecraft.world.item.crafting.RecipeHolder;
+import net.minecraft.world.item.crafting.RecipeInput;
 import net.minecraft.world.item.crafting.RecipeType;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
@@ -132,7 +133,7 @@ public final class VanillaMachineReadIntegration {
         return result.stream().limit(64).toList();
     }
 
-    private static <T extends Recipe<?>> void appendRecipes(
+    private static <I extends RecipeInput, T extends Recipe<I>> void appendRecipes(
             ServerLevel level, RecipeType<T> type,
             List<MachineRecipeAdapterRegistry.Recipe> destination) {
         for (RecipeHolder<T> holder : level.getRecipeManager().getAllRecipesFor(type)) {
