@@ -69,6 +69,7 @@ public final class RefinedStorageAutocrafterReadIntegration {
             }
 
             List<MachineRecipeAdapterRegistry.Ingredient> ingredients = new ArrayList<>();
+            boolean unsupportedIngredient = false;
             for (Ingredient ingredient : pattern.layout().ingredients()) {
                 List<ItemStack> alternatives = ingredient.inputs().stream()
                         .filter(ItemResource.class::isInstance)
@@ -77,10 +78,18 @@ public final class RefinedStorageAutocrafterReadIntegration {
                         .filter(item -> !item.isEmpty())
                         .limit(64).toList();
                 int ingredientCount = boundedPositiveCount(ingredient.amount());
-                if (!alternatives.isEmpty() && ingredientCount > 0) {
-                    ingredients.add(new MachineRecipeAdapterRegistry.Ingredient(
-                            alternatives, ingredientCount));
+                if (alternatives.isEmpty() || ingredientCount <= 0) {
+                    // Never publish a partial recipe: omitting a fluid/tag/invalid input
+                    // would make the planner claim that fewer materials are required.
+                    unsupportedIngredient = true;
+                    break;
                 }
+                ingredients.add(new MachineRecipeAdapterRegistry.Ingredient(
+                        alternatives, ingredientCount));
+            }
+            if (unsupportedIngredient) {
+                skipped++;
+                continue;
             }
 
             List<ItemStack> outputs = new ArrayList<>();
