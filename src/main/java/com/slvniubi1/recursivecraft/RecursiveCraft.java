@@ -216,6 +216,7 @@ public final class RecursiveCraft {
     private void onPlayerLoggedOut(PlayerEvent.PlayerLoggedOutEvent event) {
         if (event.getEntity() instanceof net.minecraft.server.level.ServerPlayer player) {
             com.slvniubi1.recursivecraft.network.TreeService.clearBatchPreview(player);
+            com.slvniubi1.recursivecraft.network.TreeService.clearMachinePlan(player);
         }
     }
 
