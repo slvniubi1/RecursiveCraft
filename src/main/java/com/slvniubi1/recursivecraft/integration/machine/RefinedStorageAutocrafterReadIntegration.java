@@ -25,9 +25,11 @@ import java.util.List;
 public final class RefinedStorageAutocrafterReadIntegration {
     private static final int MAX_PATTERNS = 9;
     private static volatile Field patternContainerField;
+    private static volatile boolean boundarySelfTestLogged;
     private RefinedStorageAutocrafterReadIntegration() {}
 
     public static void register() {
+        runBoundarySelfTestOnce();
         Block block = BuiltInRegistries.BLOCK.get(ResourceLocation.parse("refinedstorage:autocrafter"));
         if (block == Blocks.AIR) return;
         MachineRecipeAdapterRegistry.register(BuiltInRegistries.BLOCK.getKey(block),
@@ -47,13 +49,17 @@ public final class RefinedStorageAutocrafterReadIntegration {
         }
         List<MachineRecipeAdapterRegistry.Recipe> recipes = new ArrayList<>();
         int configured = 0;
+        int skipped = 0;
 
         for (int slot = 0; slot < Math.min(patterns.getContainerSize(), MAX_PATTERNS); slot++) {
             ItemStack stack = patterns.getItem(slot);
             if (stack == null || stack.isEmpty()) continue;
             configured++;
             Pattern pattern = RefinedStorageApi.INSTANCE.getPattern(stack, level).orElse(null);
-            if (pattern == null || pattern.layout() == null) continue;
+            if (pattern == null || pattern.layout() == null) {
+                skipped++;
+                continue;
+            }
 
             List<MachineRecipeAdapterRegistry.Ingredient> ingredients = new ArrayList<>();
             for (Ingredient ingredient : pattern.layout().ingredients()) {
@@ -63,19 +69,23 @@ public final class RefinedStorageAutocrafterReadIntegration {
                         .map(resource -> new ItemStack(resource.item()))
                         .filter(item -> !item.isEmpty())
                         .limit(64).toList();
-                if (!alternatives.isEmpty()) {
+                int ingredientCount = boundedPositiveCount(ingredient.amount());
+                if (!alternatives.isEmpty() && ingredientCount > 0) {
                     ingredients.add(new MachineRecipeAdapterRegistry.Ingredient(
-                            alternatives, boundedCount(ingredient.amount())));
+                            alternatives, ingredientCount));
                 }
             }
 
             List<ItemStack> outputs = new ArrayList<>();
             for (ResourceAmount output : pattern.layout().outputs()) {
                 if (output.resource() instanceof ItemResource itemResource && output.amount() > 0) {
-                    outputs.add(new ItemStack(itemResource.item(), boundedCount(output.amount())));
+                    outputs.add(new ItemStack(itemResource.item(), boundedPositiveCount(output.amount())));
                 }
             }
-            if (outputs.isEmpty()) continue;
+            if (outputs.isEmpty()) {
+                skipped++;
+                continue;
+            }
             String recipePath = "autocrafter/" + pattern.id().toString().replace("-", "");
             ResourceLocation recipeId = ResourceLocation.fromNamespaceAndPath("refinedstorage", recipePath);
             recipes.add(new MachineRecipeAdapterRegistry.Recipe(
@@ -86,6 +96,7 @@ public final class RefinedStorageAutocrafterReadIntegration {
         List<String> details = new ArrayList<>();
         details.add("配置样板：" + configured + " / " + Math.min(patterns.getContainerSize(), MAX_PATTERNS));
         details.add("已解析样板：" + recipes.size());
+        details.add("跳过无效/无物品输出样板：" + skipped);
         details.add("运行状态：RS 未向只读适配器公开单机实时进度，显示为未知。");
         details.add("仅读取样板内容；不会移动样板、提交合成或修改网络。");
         return new MachineRecipeAdapterRegistry.MachineSnapshot(
@@ -114,7 +125,25 @@ public final class RefinedStorageAutocrafterReadIntegration {
         }
     }
 
-    private static int boundedCount(long amount) {
-        return (int) Math.max(1L, Math.min(64L, amount));
+    /**
+     * RS stores amounts as long; Minecraft ItemStack counts are bounded to 1..64.
+     * A zero/negative amount is invalid and must be skipped, not silently turned into 1.
+     */
+    private static int boundedPositiveCount(long amount) {
+        if (amount <= 0L) return 0;
+        return (int) Math.min(64L, amount);
+    }
+
+    private static synchronized void runBoundarySelfTestOnce() {
+        if (boundarySelfTestLogged) return;
+        boundarySelfTestLogged = true;
+        boolean ok = boundedPositiveCount(Long.MIN_VALUE) == 0
+                && boundedPositiveCount(0L) == 0
+                && boundedPositiveCount(1L) == 1
+                && boundedPositiveCount(64L) == 64
+                && boundedPositiveCount(65L) == 64
+                && boundedPositiveCount(Long.MAX_VALUE) == 64;
+        System.out.println("[RCC] RS autocrafter amount boundary selftest: "
+                + (ok ? "OK" : "MISMATCH"));
     }
 }
