@@ -36,18 +36,21 @@ final class PatternlessSmithing {
         Plan plan = findPlan(network, level, target);
         if (plan == null) return AutocraftPreview.error("没有匹配的原版锻造台配方");
         long crafts = ceilDiv(Math.max(0, amount - current), plan.output.getCount());
+        Map<Item, Long> requiredPerCraft = new HashMap<>();
+        for (Item item : plan.inputs) requiredPerCraft.merge(item, 1L, PatternlessSmithing::safeAdd);
         List<AutocraftPreview.Entry> entries = new ArrayList<>();
-        for (int i = 0; i < plan.inputs.size(); i++) {
-            Item item = plan.inputs.get(i);
+        for (Map.Entry<Item, Long> requirement : requiredPerCraft.entrySet()) {
+            Item item = requirement.getKey();
+            long required = safeMultiply(crafts, requirement.getValue());
+            long available = plan.stock.getOrDefault(item, 0L);
             entries.add(new AutocraftPreview.Entry(
                     new ItemStack(item).getHoverName().getString(),
-                    plan.stock.getOrDefault(item, 0L),
-                    Math.max(0, crafts - plan.stock.getOrDefault(item, 0L)),
-                    crafts));
+                    available, Math.max(0, required - available), required));
         }
-        return AutocraftPreview.of(crafts <= plan.maxCrafts
+        long supportedCrafts = Math.min(MAX_CRAFTS, plan.maxCrafts);
+        return AutocraftPreview.of(crafts <= MAX_CRAFTS && crafts <= plan.maxCrafts
                 ? AutocraftPreview.Type.SUCCESS : AutocraftPreview.Type.MISSING,
-                entries, safeAdd(current, plan.maxCrafts * (long) plan.output.getCount()));
+                entries, safeAdd(current, safeMultiply(supportedCrafts, plan.output.getCount())));
     }
 
     static AutocraftResult submit(Network network, ServerLevel level, Item target,
@@ -143,9 +146,14 @@ final class PatternlessSmithing {
             return new Plan(items, output.copy(), current, max, Map.copyOf(stock));
         }
         for (ItemStack candidate : ingredients.get(slot).getItems()) {
-            if (!PatternlessItemSupport.isRepresentableByItemResource(candidate)
-                    || stock.getOrDefault(candidate.getItem(), 0L) <= 0) continue;
-            selected[slot] = new ItemStack(candidate.getItem());
+            if (!PatternlessItemSupport.isRepresentableByItemResource(candidate)) continue;
+            Item candidateItem = candidate.getItem();
+            long alreadySelected = 0;
+            for (int i = 0; i < slot; i++) {
+                if (selected[i].getItem() == candidateItem) alreadySelected++;
+            }
+            if (stock.getOrDefault(candidateItem, 0L) <= alreadySelected) continue;
+            selected[slot] = new ItemStack(candidateItem);
             Plan found = choose(network, level, target, recipe, ingredients, stock,
                     current, selected, slot + 1);
             if (found != null) return found;
@@ -179,5 +187,10 @@ final class PatternlessSmithing {
 
     private static long safeAdd(long a, long b) {
         return b > 0 && a > Long.MAX_VALUE - b ? Long.MAX_VALUE : a + b;
+    }
+
+    private static long safeMultiply(long a, long b) {
+        if (a <= 0 || b <= 0) return 0;
+        return a > Long.MAX_VALUE / b ? Long.MAX_VALUE : a * b;
     }
 }
