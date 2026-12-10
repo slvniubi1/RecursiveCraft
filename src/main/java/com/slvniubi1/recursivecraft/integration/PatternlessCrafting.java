@@ -20,6 +20,7 @@ import net.minecraft.world.item.crafting.ShapedRecipe;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -208,12 +209,16 @@ final class PatternlessCrafting {
             Arrays.fill(slots, ItemStack.EMPTY);
             Map<Item, Long> costs = new HashMap<>();
             Map<Item, Long> used = new HashMap<>();
+            List<Ingredient> assignmentIngredients;
             if (recipe instanceof ShapedRecipe) {
-                if (!assignIngredients(ingredients, 0, slots, stock, used, costs)) continue;
+                assignmentIngredients = ingredients;
             } else {
-                List<Ingredient> packed = ingredients.stream().filter(ingredient -> !ingredient.isEmpty()).toList();
-                if (!assignIngredients(packed, 0, slots, stock, used, costs)) continue;
+                assignmentIngredients = ingredients.stream()
+                        .filter(ingredient -> !ingredient.isEmpty()).toList();
             }
+            int[] assignmentOrder = ingredientOrder(assignmentIngredients, stock);
+            if (!assignIngredients(assignmentIngredients, assignmentOrder, 0,
+                    slots, stock, used, costs)) continue;
 
             CraftingInput input = CraftingInput.of(width, height, Arrays.asList(slots));
             if (!recipe.matches(input, level)) continue;
@@ -256,13 +261,36 @@ final class PatternlessCrafting {
      * ingredient (for example, a broad tag followed by an exact ingredient).
      * Backtracking preserves slot order for shaped recipes while trying alternatives.
      */
-    private static boolean assignIngredients(List<Ingredient> ingredients, int index,
+    /**
+     * Assign the most restrictive ingredients first. A tag with many possible
+     * items must not take stock that is the only match for a later exact ingredient.
+     * The original slot index is retained so shaped recipe geometry is unchanged.
+     */
+    private static int[] ingredientOrder(List<Ingredient> ingredients, Map<Item, Long> stock) {
+        return java.util.stream.IntStream.range(0, ingredients.size()).boxed()
+                .sorted(Comparator.comparingInt(index -> availableOptions(
+                        ingredients.get(index), stock)))
+                .mapToInt(Integer::intValue).toArray();
+    }
+
+    private static int availableOptions(Ingredient ingredient, Map<Item, Long> stock) {
+        if (ingredient.isEmpty()) return Integer.MAX_VALUE;
+        return (int) ingredient.getItems().stream()
+                .filter(PatternlessItemSupport::isRepresentableByItemResource)
+                .map(ItemStack::getItem).distinct()
+                .filter(item -> stock.getOrDefault(item, 0L) > 0)
+                .count();
+    }
+
+    private static boolean assignIngredients(List<Ingredient> ingredients, int[] order, int index,
                                               ItemStack[] slots, Map<Item, Long> stock,
                                               Map<Item, Long> used, Map<Item, Long> costs) {
-        if (index >= ingredients.size()) return true;
-        Ingredient ingredient = ingredients.get(index);
+        if (index >= order.length) return true;
+        int slot = order[index];
+        Ingredient ingredient = ingredients.get(slot);
         if (ingredient.isEmpty()) {
-            return assignIngredients(ingredients, index + 1, slots, stock, used, costs);
+            return assignIngredients(ingredients, order, index + 1,
+                    slots, stock, used, costs);
         }
 
         for (ItemStack option : ingredient.getItems()) {
@@ -272,14 +300,15 @@ final class PatternlessCrafting {
                     - used.getOrDefault(candidate, 0L);
             if (available <= 0) continue;
 
-            slots[index] = new ItemStack(candidate);
+            slots[slot] = new ItemStack(candidate);
             used.merge(candidate, 1L, PatternlessCrafting::saturatingAdd);
             costs.merge(candidate, 1L, PatternlessCrafting::saturatingAdd);
-            if (assignIngredients(ingredients, index + 1, slots, stock, used, costs)) {
+            if (assignIngredients(ingredients, order, index + 1,
+                    slots, stock, used, costs)) {
                 return true;
             }
 
-            slots[index] = ItemStack.EMPTY;
+            slots[slot] = ItemStack.EMPTY;
             decrement(used, candidate);
             decrement(costs, candidate);
         }
