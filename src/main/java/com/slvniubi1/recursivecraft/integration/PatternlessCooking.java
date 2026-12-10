@@ -76,18 +76,21 @@ final class PatternlessCooking {
         }
         long extracted = storage.extract(in, inputCount, Action.EXECUTE, actor);
         if (extracted != inputCount) {
-            if (extracted > 0) {
-                long restored = storage.insert(in, extracted, Action.EXECUTE, actor);
-                if (restored != extracted) {
-                    return AutocraftResult.error("材料提取不完整，且回滚未能全部完成；请检查网络库存");
-                }
+            boolean restored = extracted == 0
+                    || storage.insert(in, extracted, Action.EXECUTE, actor) == extracted;
+            if (!restored) {
+                return AutocraftResult.error("材料提取不完整，且回滚未能全部完成；请检查网络库存");
             }
             return AutocraftResult.of(AutocraftResult.Status.MISSING_RESOURCES, 0, 0);
         }
 
         long inserted = storage.insert(out, outputCount, Action.EXECUTE, actor);
         if (inserted != outputCount) {
-            if (inserted > 0) storage.extract(out, inserted, Action.EXECUTE, actor);
+            boolean outputRemoved = inserted == 0
+                    || storage.extract(out, inserted, Action.EXECUTE, actor) == inserted;
+            if (!outputRemoved) {
+                return AutocraftResult.error("产物写入失败且部分产物无法撤回；为避免重复物品，未恢复材料，请检查网络库存");
+            }
             long restored = storage.insert(in, extracted, Action.EXECUTE, actor);
             if (restored != extracted) {
                 return AutocraftResult.error("产物写入失败，材料回滚不完整；请检查网络库存");
