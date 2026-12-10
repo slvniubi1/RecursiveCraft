@@ -86,8 +86,10 @@ public final class RefinedStorageAutocrafterReadIntegration {
                 skipped++;
                 continue;
             }
-            String recipePath = "autocrafter/" + pattern.id().toString().replace("-", "");
-            ResourceLocation recipeId = ResourceLocation.fromNamespaceAndPath("refinedstorage", recipePath);
+            // Use the physical slot as a stable, path-safe identity. RS pattern IDs may
+            // contain characters that are not valid in a Minecraft ResourceLocation path.
+            ResourceLocation recipeId = ResourceLocation.fromNamespaceAndPath(
+                    "refinedstorage", "autocrafter/pattern_" + slot);
             recipes.add(new MachineRecipeAdapterRegistry.Recipe(
                     recipeId, ingredients, outputs, 0));
             if (recipes.size() >= MAX_PATTERNS) break;
@@ -102,6 +104,35 @@ public final class RefinedStorageAutocrafterReadIntegration {
         return new MachineRecipeAdapterRegistry.MachineSnapshot(
                 List.of(), List.of(), 0, 0, false, recipes, details,
                 MachineRecipeAdapterRegistry.ActivityState.UNKNOWN);
+    }
+
+    /**
+     * Headless integration check against the real autocrafter inventory populated
+     * by RsPatternProbe. This invokes the same read-only inspection path as the HUD.
+     */
+    public static String selfTestRead(ServerLevel level, BlockPos pos) {
+        BlockEntity blockEntity = level.getBlockEntity(pos);
+        if (!(blockEntity instanceof AutocrafterBlockEntity)) {
+            return "MISMATCH (autocrafter block entity missing)";
+        }
+        MachineRecipeAdapterRegistry.MachineSnapshot snapshot =
+                inspect(null, level, pos, blockEntity);
+        if (snapshot == null) return "MISMATCH (adapter returned null)";
+        boolean found = snapshot.availableRecipes().stream().anyMatch(recipe ->
+                recipe.results().stream().anyMatch(result ->
+                        result.is(net.minecraft.world.item.Items.OAK_PLANKS)
+                                && result.getCount() == 4)
+                && recipe.ingredients().stream().anyMatch(ingredient ->
+                        ingredient.count() == 1
+                                && ingredient.alternatives().stream().anyMatch(
+                                        stack -> stack.is(net.minecraft.world.item.Items.OAK_LOG))));
+        boolean unknown = snapshot.activityState()
+                == MachineRecipeAdapterRegistry.ActivityState.UNKNOWN;
+        boolean ok = found && unknown && snapshot.availableRecipes().size() == 1;
+        return (ok ? "OK" : "MISMATCH")
+                + " recipes=" + snapshot.availableRecipes().size()
+                + " foundOakLogToFourPlanks=" + found
+                + " activityUnknown=" + unknown;
     }
 
     /**
