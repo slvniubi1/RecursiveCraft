@@ -322,7 +322,10 @@ final class PatternlessCrafting {
             slots[option.slot()] = new ItemStack(candidate);
             used.merge(candidate, 1L, PatternlessCrafting::saturatingAdd);
             costs.merge(candidate, 1L, PatternlessCrafting::saturatingAdd);
-            if (assignIngredients(order, index + 1, slots, stock, used, costs, failedStates)) {
+            // Forward-check the remaining slots before creating another memoization
+            // snapshot or descending into the recursive search.
+            if (remainingIngredientsFeasible(order, index + 1, stock, used)
+                    && assignIngredients(order, index + 1, slots, stock, used, costs, failedStates)) {
                 return true;
             }
 
@@ -332,6 +335,44 @@ final class PatternlessCrafting {
         }
         failedStates.add(state);
         return false;
+    }
+
+    /**
+     * Prune branches that have already exhausted every choice for a remaining
+     * ingredient. If several remaining ingredients have become single-choice,
+     * also verify their combined demand against that item's remaining stock.
+     */
+    private static boolean remainingIngredientsFeasible(List<IngredientOption> order,
+                                                          int startIndex,
+                                                          Map<Item, Long> stock,
+                                                          Map<Item, Long> used) {
+        Map<Item, Long> forcedDemand = new HashMap<>();
+        for (int i = startIndex; i < order.size(); i++) {
+            IngredientOption option = order.get(i);
+            if (option.empty()) continue;
+
+            Item onlyAvailable = null;
+            int availableChoices = 0;
+            for (Item candidate : option.candidates()) {
+                if (stock.getOrDefault(candidate, 0L)
+                        - used.getOrDefault(candidate, 0L) <= 0) {
+                    continue;
+                }
+                onlyAvailable = candidate;
+                availableChoices++;
+                if (availableChoices > 1) break;
+            }
+            if (availableChoices == 0) return false;
+            if (availableChoices == 1) {
+                forcedDemand.merge(onlyAvailable, 1L, PatternlessCrafting::saturatingAdd);
+            }
+        }
+        for (Map.Entry<Item, Long> forced : forcedDemand.entrySet()) {
+            long remaining = stock.getOrDefault(forced.getKey(), 0L)
+                    - used.getOrDefault(forced.getKey(), 0L);
+            if (forced.getValue() > remaining) return false;
+        }
+        return true;
     }
 
     private static void decrement(Map<Item, Long> counts, Item item) {
