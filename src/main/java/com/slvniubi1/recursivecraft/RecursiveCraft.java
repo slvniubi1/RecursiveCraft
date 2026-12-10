@@ -128,7 +128,42 @@ public final class RecursiveCraft {
                 && result.outputs().size() == 64
                 && result.outputs().get(0).getCount() == 4
                 && result.successful();
-        System.out.println("[RCC] machine execution boundary selftest: " + (ok ? "OK" : "MISMATCH"));
+        var step = new com.slvniubi1.recursivecraft.plan.RecipeStep(
+                "recursivecraft:selftest_machine_recipe",
+                new ItemStack(net.minecraft.world.item.Items.GOLD_INGOT, 2),
+                java.util.List.of(net.minecraft.world.item.crafting.Ingredient.of(
+                        net.minecraft.world.item.Items.IRON_INGOT)),
+                "测试机器",
+                new com.slvniubi1.recursivecraft.plan.RecipeStep.MachineTarget(
+                        "selftest", ResourceLocation.parse("minecraft:overworld"),
+                        new net.minecraft.core.BlockPos(0, 64, 0),
+                        ResourceLocation.parse("minecraft:furnace")));
+        var planned = com.slvniubi1.recursivecraft.integration.machine.MachineExecutionAdapterRegistry
+                .createRequest(step, java.util.List.of(new ItemStack(net.minecraft.world.item.Items.IRON_INGOT)), 3);
+        boolean planRequestOk = planned.recipeId().equals(ResourceLocation.parse(
+                        "recursivecraft:selftest_machine_recipe"))
+                && planned.expectedInputs().size() == 1
+                && planned.expectedInputs().get(0).getCount() == 3
+                && planned.expectedOutputs().size() == 1
+                && planned.expectedOutputs().get(0).getCount() == 6;
+        boolean invalidInputRejected = false;
+        try {
+            com.slvniubi1.recursivecraft.integration.machine.MachineExecutionAdapterRegistry
+                    .createRequest(step, java.util.List.of(new ItemStack(net.minecraft.world.item.Items.DIAMOND)), 1);
+        } catch (IllegalArgumentException expected) {
+            invalidInputRejected = true;
+        }
+        boolean invalidCountRejected = false;
+        try {
+            com.slvniubi1.recursivecraft.integration.machine.MachineExecutionAdapterRegistry
+                    .createRequest(step, java.util.List.of(new ItemStack(net.minecraft.world.item.Items.IRON_INGOT)), 0);
+        } catch (IllegalArgumentException expected) {
+            invalidCountRejected = true;
+        }
+        ok &= planRequestOk && invalidInputRejected && invalidCountRejected;
+        System.out.println("[RCC] machine execution boundary selftest: "
+                + (ok ? "OK" : "MISMATCH") + " planRequest=" + planRequestOk
+                + " invalidInput=" + invalidInputRejected + " invalidCount=" + invalidCountRejected);
     }
 
     private static void machineStatusPayloadSelfTest(net.minecraft.server.MinecraftServer server) {
