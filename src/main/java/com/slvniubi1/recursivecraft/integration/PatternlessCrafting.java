@@ -389,17 +389,23 @@ final class PatternlessCrafting {
         int remainingCount = 0;
         long totalCandidateCapacity = 0;
         Set<Item> seenCandidates = new HashSet<>();
+        Map<Item, Integer> singleChoiceDemand = new HashMap<>();
+        boolean allSingleChoice = true;
         boolean hasOverlappingCandidates = false;
         for (int i = startIndex; i < order.size(); i++) {
             IngredientOption option = order.get(i);
             if (option.empty()) continue;
             remainingCount++;
             boolean hasAvailableCandidate = false;
+            int availableCandidateCount = 0;
+            Item onlyAvailableCandidate = null;
             for (Item candidate : option.candidates()) {
                 long available = stock.getOrDefault(candidate, 0L)
                         - used.getOrDefault(candidate, 0L);
                 if (available <= 0) continue;
                 hasAvailableCandidate = true;
+                availableCandidateCount++;
+                onlyAvailableCandidate = candidate;
                 if (seenCandidates.add(candidate)) {
                     // The remaining demand is at most nine slots, so cap the sum
                     // to avoid overflow while retaining an exact feasibility bound.
@@ -410,6 +416,21 @@ final class PatternlessCrafting {
                 }
             }
             if (!hasAvailableCandidate) return false;
+            if (availableCandidateCount == 1) {
+                singleChoiceDemand.merge(onlyAvailableCandidate, 1, Integer::sum);
+            } else {
+                allSingleChoice = false;
+            }
+        }
+        // Most ordinary recipes have fixed ingredients. Check their aggregate
+        // demand directly instead of allocating a bipartite matching graph.
+        if (allSingleChoice) {
+            for (Map.Entry<Item, Integer> entry : singleChoiceDemand.entrySet()) {
+                long available = stock.getOrDefault(entry.getKey(), 0L)
+                        - used.getOrDefault(entry.getKey(), 0L);
+                if (available < entry.getValue()) return false;
+            }
+            return true;
         }
         if (remainingCount <= 1 || !hasOverlappingCandidates) {
             return true;
@@ -518,6 +539,14 @@ final class PatternlessCrafting {
                         new IngredientOption(2, false,
                                 List.of(net.minecraft.world.item.Items.IRON_INGOT))),
                 0, Map.of(net.minecraft.world.item.Items.IRON_INGOT, 3L), Map.of());
+        boolean fixedIngredientCapacityFastPath = remainingIngredientsFeasible(
+                List.of(ironOnly, new IngredientOption(1, false,
+                        List.of(net.minecraft.world.item.Items.IRON_INGOT))),
+                0, Map.of(net.minecraft.world.item.Items.IRON_INGOT, 2L), Map.of());
+        boolean fixedIngredientCapacityRejected = !remainingIngredientsFeasible(
+                List.of(ironOnly, new IngredientOption(1, false,
+                        List.of(net.minecraft.world.item.Items.IRON_INGOT))),
+                0, Map.of(net.minecraft.world.item.Items.IRON_INGOT, 1L), Map.of());
         boolean overlappingChoices = remainingIngredientsFeasible(
                 List.of(sharedChoices, new IngredientOption(2, false,
                         List.of(net.minecraft.world.item.Items.IRON_INGOT,
@@ -572,7 +601,8 @@ final class PatternlessCrafting {
         boolean memoKeySnapshotImmutable = immutableMemoKey.equals(
                 new AssignmentState(2, new long[]{1L, 2L}));
 
-        return sharedCapacity && overlappingChoices && insufficientSharedCapacity
+        return sharedCapacity && fixedIngredientCapacityFastPath
+                && fixedIngredientCapacityRejected && overlappingChoices && insufficientSharedCapacity
                 && augmentingPath && missingChoice && disjointChoicesFastPath
                 && duplicateCandidateAccepted && emptySlotIgnored
                 && usedStockRespected && remainingStockAccepted
