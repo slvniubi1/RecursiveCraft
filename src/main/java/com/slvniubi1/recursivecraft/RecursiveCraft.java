@@ -29,6 +29,7 @@ public final class RecursiveCraft {
         NeoForge.EVENT_BUS.addListener(this::onPlayerLoggedOut);
         NeoForge.EVENT_BUS.addListener(this::onPlayerLoggedIn);
         NeoForge.EVENT_BUS.addListener(this::onBindWorkstationBySneakUse);
+        com.slvniubi1.recursivecraft.integration.machine.VanillaMachineReadIntegration.register();
         registerOptionalMachineIntegrations();
         if (Boolean.getBoolean("recursivecraft.selftest")) {
             NeoForge.EVENT_BUS.addListener(this::onServerStarted);
