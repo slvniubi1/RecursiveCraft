@@ -54,7 +54,7 @@ public final class VanillaMachineReadIntegration {
         MachineRecipeAdapterRegistry.register(id, (player, level, pos, blockEntity) -> {
             if (blockEntity != null) return inspectContainer(level, pos, blockEntity, recipeMode);
             List<MachineRecipeAdapterRegistry.Recipe> recipes = recipeMode == RECIPES_CRAFTING
-                    ? craftingRecipes(level) : List.of();
+                    ? recipes(level, RecipeType.CRAFTING) : List.of();
             List<String> details = recipeMode == RECIPES_CRAFTING
                     ? List.of("工作台没有方块实体；这里只展示原版工作台配方目录。",
                             "当前没有可读取的机器库存或运行进度。", "只读查询不会放置、消耗或移动物品。")
@@ -117,7 +117,7 @@ public final class VanillaMachineReadIntegration {
         return false;
     }
 
-    private static <T extends Recipe<?>> List<MachineRecipeAdapterRegistry.Recipe> recipes(
+    private static <I extends RecipeInput, T extends Recipe<I>> List<MachineRecipeAdapterRegistry.Recipe> recipes(
             ServerLevel level, RecipeType<T> type) {
         List<MachineRecipeAdapterRegistry.Recipe> result = new ArrayList<>();
         appendRecipes(level, type, result);
