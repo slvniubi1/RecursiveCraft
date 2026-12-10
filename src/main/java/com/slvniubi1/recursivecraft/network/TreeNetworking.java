@@ -94,9 +94,12 @@ public final class TreeNetworking {
             return;
         }
         var blockEntity = level.getBlockEntity(machine.pos());
-        if (blockEntity == null) {
+        var adapterRegistry = com.slvniubi1.recursivecraft.integration.machine.MachineRecipeAdapterRegistry.class;
+        if (blockEntity == null
+                && !com.slvniubi1.recursivecraft.integration.machine.MachineRecipeAdapterRegistry
+                        .supports(machine.blockId())) {
             PacketDistributor.sendToPlayer(player, new MachineStatusPayload(name, "机器不可用",
-                    List.of("机器方块实体不存在。")));
+                    List.of("该方块没有方块实体，也没有专用只读适配器。")));
             return;
         }
         try {
@@ -108,8 +111,17 @@ public final class TreeNetworking {
                 return;
             }
             java.util.ArrayList<String> lines = new java.util.ArrayList<>();
-            lines.add("状态：" + (snapshot.active() ? "运行中" : "空闲"));
-            lines.add("进度：" + snapshot.progress() + " / " + snapshot.totalProgress());
+            String activity = switch (snapshot.activityState()) {
+                case RUNNING -> "运行中";
+                case IDLE -> "空闲";
+                case UNKNOWN -> "未知（机器未公开运行状态）";
+            };
+            lines.add("状态：" + activity);
+            if (snapshot.totalProgress() > 0) {
+                lines.add("进度：" + snapshot.progress() + " / " + snapshot.totalProgress());
+            } else {
+                lines.add("进度：该机器未提供可读取的进度数据");
+            }
 
             // 核心库存和配方摘要优先显示；适配器详情只能占用剩余行数，
             // 避免铁魔法等长配方目录挤掉输出槽或可用配方数量。
