@@ -89,7 +89,8 @@ public final class RefinedStorageAutocrafterReadIntegration {
         details.add("运行状态：RS 未向只读适配器公开单机实时进度，显示为未知。");
         details.add("仅读取样板内容；不会移动样板、提交合成或修改网络。");
         return new MachineRecipeAdapterRegistry.MachineSnapshot(
-                List.of(), List.of(), 0, 0, false, recipes, details);
+                List.of(), List.of(), 0, 0, false, recipes, details,
+                MachineRecipeAdapterRegistry.ActivityState.UNKNOWN);
     }
 
     /**
