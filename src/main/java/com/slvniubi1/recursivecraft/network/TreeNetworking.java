@@ -156,7 +156,13 @@ public final class TreeNetworking {
     public static void sendMachineWorkstations(ServerPlayer player) {
         List<MachineWorkstationListPayload.Entry> entries = BoundMachineStore.get(player).stream()
                 .map(m -> new MachineWorkstationListPayload.Entry(m.name(), m.dimension().toString(),
-                        m.pos().getX(), m.pos().getY(), m.pos().getZ(), m.blockId().toString()))
+                        m.pos().getX(), m.pos().getY(), m.pos().getZ(), m.blockId().toString(),
+                        com.slvniubi1.recursivecraft.integration.machine.MachineRecipeAdapterRegistry
+                                .supports(m.blockId()),
+                        com.slvniubi1.recursivecraft.integration.machine.MachineAdapterRegistry
+                                .hasRemoteGui(m.blockId()),
+                        com.slvniubi1.recursivecraft.integration.machine.MachineExecutionAdapterRegistry
+                                .supports(m.blockId())))
                 .toList();
         BoundMachineStore.Machine selected = BoundMachineStore.selected(player);
         PacketDistributor.sendToPlayer(player, new MachineWorkstationListPayload(entries,
@@ -166,7 +172,7 @@ public final class TreeNetworking {
     public static void register(RegisterPayloadHandlersEvent event) {
         // 通道版本 20：RS 网络管理与模组机器管理拆分为独立请求和列表
         // （0.24 为 17；0.25 / 0.26 / 0.27 纯客户端改动沿用 17）
-        PayloadRegistrar registrar = event.registrar("20");
+        PayloadRegistrar registrar = event.registrar("21");
 
         registrar.playToServer(WorkstationActionPayload.TYPE, WorkstationActionPayload.CODEC,
                 (payload, context) -> context.enqueueWork(() -> {
