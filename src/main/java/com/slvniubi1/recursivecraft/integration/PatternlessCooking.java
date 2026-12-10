@@ -41,7 +41,7 @@ final class PatternlessCooking {
             return AutocraftPreview.of(AutocraftPreview.Type.SUCCESS, List.of(), current);
         }
         Plan plan = findPlan(network, level, target);
-        if (plan == null) return AutocraftPreview.error("没有样板，也没有匹配的原版工作台、熔炉类或切石机配方");
+        if (plan == null) return AutocraftPreview.error("没有样板，也没有匹配的原版工作台、熔炉类、营火或切石机配方");
         long crafts = ceilDiv(Math.max(0, amount - current), plan.output.getCount());
         List<AutocraftPreview.Entry> entries = List.of(new AutocraftPreview.Entry(
                 new ItemStack(plan.input).getHoverName().getString(),
@@ -57,7 +57,7 @@ final class PatternlessCooking {
             return AutocraftResult.of(AutocraftResult.Status.ALREADY_RUNNING, 0, 0);
         }
         Plan plan = findPlan(network, level, target);
-        if (plan == null) return AutocraftResult.error("没有匹配的原版熔炉类配方");
+        if (plan == null) return AutocraftResult.error("没有匹配的原版单输入配方");
         long crafts = ceilDiv(Math.max(0, amount - plan.current), plan.output.getCount());
         if (crafts <= 0) return AutocraftResult.of(AutocraftResult.Status.ALREADY_RUNNING, 0, 0);
         if (crafts > MAX_CRAFTS || crafts > plan.maxCrafts) {
@@ -116,6 +116,8 @@ final class PatternlessCooking {
         plan = find(level, target, stock, current, RecipeType.BLASTING);
         if (plan != null) return plan;
         plan = find(level, target, stock, current, RecipeType.SMOKING);
+        if (plan != null) return plan;
+        plan = find(level, target, stock, current, RecipeType.CAMPFIRE_COOKING);
         if (plan != null) return plan;
         return find(level, target, stock, current, RecipeType.STONECUTTING);
     }
