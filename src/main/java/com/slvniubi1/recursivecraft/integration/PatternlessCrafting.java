@@ -227,8 +227,17 @@ public final class PatternlessCrafting {
             }
             long[] usedCounts = new long[candidateIndexes.size()];
             Set<AssignmentState> failedStates = new HashSet<>();
-            if (!assignIngredients(assignmentOrder, 0, slots, stock, used, costs,
-                    candidateIndexes, usedCounts, failedStates)) continue;
+            boolean assigned = assignIngredients(assignmentOrder, 0, slots, stock, used, costs,
+                    candidateIndexes, usedCounts, failedStates);
+            if (!assigned) {
+                // The stock-constrained pass is best for execution planning. If it
+                // cannot assign every slot, retry without inventory limits so a
+                // valid recipe still produces a MISSING preview with exact inputs.
+                Arrays.fill(slots, ItemStack.EMPTY);
+                used.clear();
+                costs.clear();
+                if (!assignIngredientsForPreview(assignmentOrder, 0, slots, costs)) continue;
+            }
 
             CraftingInput input = CraftingInput.of(width, height, Arrays.asList(slots));
             if (!recipe.matches(input, level)) continue;
@@ -251,7 +260,8 @@ public final class PatternlessCrafting {
                 maxCrafts = Math.min(maxCrafts,
                         stock.getOrDefault(cost.getKey(), 0L) / cost.getValue());
             }
-            if (maxCrafts <= 0) continue;
+            // Keep zero-capacity plans: preview uses them to report missing
+            // base materials instead of misclassifying a known recipe as absent.
             Plan candidate = new Plan(holder, input, assembled.copy(), Map.copyOf(costs),
                     Map.copyOf(remainders), Map.copyOf(stock), current, maxCrafts);
             best = better(best, candidate);
@@ -314,10 +324,32 @@ public final class PatternlessCrafting {
     private static List<Item> preferredCandidates(List<Item> candidates, Map<Item, Long> stock) {
         return candidates.stream()
                 .distinct()
-                .filter(item -> stock.getOrDefault(item, 0L) > 0)
                 .sorted(Comparator.comparingLong((Item item) ->
                         stock.getOrDefault(item, 0L)).reversed())
                 .toList();
+    }
+
+    /**
+     * Assign recipe ingredients without inventory constraints. This is only a
+     * fallback for read-only preview; submit still requires a stock-valid plan.
+     */
+    private static boolean assignIngredientsForPreview(List<IngredientOption> order,
+                                                        int index,
+                                                        ItemStack[] slots,
+                                                        Map<Item, Long> costs) {
+        if (index >= order.size()) return true;
+        IngredientOption option = order.get(index);
+        if (option.empty()) {
+            return assignIngredientsForPreview(order, index + 1, slots, costs);
+        }
+        for (Item candidate : option.candidates()) {
+            slots[option.slot()] = new ItemStack(candidate);
+            costs.merge(candidate, 1L, PatternlessCrafting::saturatingAdd);
+            if (assignIngredientsForPreview(order, index + 1, slots, costs)) return true;
+            decrement(costs, candidate);
+            slots[option.slot()] = ItemStack.EMPTY;
+        }
+        return false;
     }
 
     /**
