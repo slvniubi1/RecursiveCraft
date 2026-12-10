@@ -267,6 +267,8 @@ public final class TreeNetworking {
                     if (payload.action() == MachineTaskActionPayload.Action.CANCEL) {
                         com.slvniubi1.recursivecraft.autocraft.MachineExecutionTaskManager
                                 .cancel(player, payload.taskId(), tick);
+                    } else if (payload.action() == MachineTaskActionPayload.Action.QUEUE_NEXT_STEP) {
+                        TreeService.queueNextMachineStep(player);
                     }
                     PacketDistributor.sendToPlayer(player, MachineTasksPayload.from(
                             com.slvniubi1.recursivecraft.autocraft.MachineExecutionTaskManager.list(player)));
