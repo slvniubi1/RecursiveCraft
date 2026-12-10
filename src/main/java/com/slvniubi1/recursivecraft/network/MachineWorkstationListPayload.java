@@ -12,7 +12,8 @@ import java.util.List;
 
 public record MachineWorkstationListPayload(List<Entry> entries, String selected)
         implements CustomPacketPayload {
-    public record Entry(String name, String dimension, int x, int y, int z, String blockId) {}
+    public record Entry(String name, String dimension, int x, int y, int z, String blockId,
+                        boolean recipeRead, boolean remoteGui, boolean execution) {}
     public static final Type<MachineWorkstationListPayload> TYPE =
             new Type<>(ResourceLocation.fromNamespaceAndPath(RecursiveCraft.MOD_ID, "machine_workstations"));
     public static final StreamCodec<RegistryFriendlyByteBuf, MachineWorkstationListPayload> CODEC =
@@ -26,6 +27,9 @@ public record MachineWorkstationListPayload(List<Entry> entries, String selected
             buf.writeUtf(entry.dimension(), 128);
             buf.writeVarInt(entry.x()); buf.writeVarInt(entry.y()); buf.writeVarInt(entry.z());
             buf.writeUtf(entry.blockId(), 128);
+            buf.writeBoolean(entry.recipeRead());
+            buf.writeBoolean(entry.remoteGui());
+            buf.writeBoolean(entry.execution());
         }
         buf.writeUtf(payload.selected() == null ? "" : payload.selected(), 24);
     }
@@ -36,7 +40,8 @@ public record MachineWorkstationListPayload(List<Entry> entries, String selected
         List<Entry> entries = new ArrayList<>(count);
         for (int i = 0; i < count; i++) {
             entries.add(new Entry(buf.readUtf(24), buf.readUtf(128),
-                    buf.readVarInt(), buf.readVarInt(), buf.readVarInt(), buf.readUtf(128)));
+                    buf.readVarInt(), buf.readVarInt(), buf.readVarInt(), buf.readUtf(128),
+                    buf.readBoolean(), buf.readBoolean(), buf.readBoolean()));
         }
         return new MachineWorkstationListPayload(List.copyOf(entries), buf.readUtf(24));
     }
