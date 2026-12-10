@@ -315,7 +315,7 @@ public final class RefinedStorageAutocrafting {
         }
         AutocraftResult cooking = PatternlessCooking.submit(network, level, item, amount, actor);
         if (cooking.status() != AutocraftResult.Status.ERROR
-                || !cooking.detail().contains("没有匹配的原版熔炉类配方")) {
+                || !cooking.detail().contains("没有匹配的原版单输入配方")) {
             return cooking;
         }
         return PatternlessSmithing.submit(network, level, item, amount, actor);
