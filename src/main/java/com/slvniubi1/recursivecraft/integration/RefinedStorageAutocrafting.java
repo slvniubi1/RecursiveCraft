@@ -255,7 +255,10 @@ public final class RefinedStorageAutocrafting {
         if (network == null) {
             return AutocraftResult.of(AutocraftResult.Status.NO_NETWORK, 0, 0);
         }
-        return submitOn(network, (ServerLevel) level, item, amount, actor);
+        if (!(level instanceof ServerLevel serverLevel)) {
+            return AutocraftResult.error("免样板合成只能在服务端世界执行");
+        }
+        return submitOn(network, serverLevel, item, amount, actor);
     }
 
     /** 在指定网络上提交；自检需要直接锁定某个网络对象时也走这里。 */
