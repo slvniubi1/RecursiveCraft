@@ -218,7 +218,7 @@ public final class PatternlessCrafting {
                 assignmentIngredients = ingredients.stream()
                         .filter(ingredient -> !ingredient.isEmpty()).toList();
             }
-            List<IngredientOption> assignmentOrder = ingredientOrder(assignmentIngredients, stock);
+            List<IngredientOption> assignmentOrder = ingredientOrder(assignmentIngredients, stock, false);
             Map<Item, Integer> candidateIndexes = new HashMap<>();
             for (IngredientOption option : assignmentOrder) {
                 for (Item candidate : option.candidates()) {
@@ -236,7 +236,9 @@ public final class PatternlessCrafting {
                 Arrays.fill(slots, ItemStack.EMPTY);
                 used.clear();
                 costs.clear();
-                if (!assignIngredientsForPreview(assignmentOrder, 0, slots, costs)) continue;
+                List<IngredientOption> previewOrder = ingredientOrder(
+                        assignmentIngredients, stock, true);
+                if (!assignIngredientsForPreview(previewOrder, 0, slots, costs)) continue;
             }
 
             CraftingInput input = CraftingInput.of(width, height, Arrays.asList(slots));
@@ -287,7 +289,8 @@ public final class PatternlessCrafting {
      * original positions and are processed last.
      */
     private static List<IngredientOption> ingredientOrder(List<Ingredient> ingredients,
-                                                           Map<Item, Long> stock) {
+                                                           Map<Item, Long> stock,
+                                                           boolean includeUnavailable) {
         List<IngredientOption> order = new ArrayList<>(ingredients.size());
         for (int slot = 0; slot < ingredients.size(); slot++) {
             Ingredient ingredient = ingredients.get(slot);
@@ -295,10 +298,13 @@ public final class PatternlessCrafting {
                 order.add(new IngredientOption(slot, true, List.of()));
                 continue;
             }
-            List<Item> candidates = preferredCandidates(Arrays.stream(ingredient.getItems())
+            List<Item> rawCandidates = Arrays.stream(ingredient.getItems())
                     .filter(PatternlessItemSupport::isRepresentableByItemResource)
                     .map(ItemStack::getItem)
-                    .toList(), stock);
+                    .toList();
+            List<Item> candidates = includeUnavailable
+                    ? previewCandidates(rawCandidates, stock)
+                    : preferredCandidates(rawCandidates, stock);
             order.add(new IngredientOption(slot, false, candidates));
         }
         // Prefer ingredients with fewer choices; when tied, expand the one whose
@@ -322,6 +328,16 @@ public final class PatternlessCrafting {
 
     /** Candidate preference keeps abundant alternatives available for flexible slots. */
     private static List<Item> preferredCandidates(List<Item> candidates, Map<Item, Long> stock) {
+        return candidates.stream()
+                .distinct()
+                .filter(item -> stock.getOrDefault(item, 0L) > 0)
+                .sorted(Comparator.comparingLong((Item item) ->
+                        stock.getOrDefault(item, 0L)).reversed())
+                .toList();
+    }
+
+    /** Keep every valid recipe alternative for a missing-material preview. */
+    private static List<Item> previewCandidates(List<Item> candidates, Map<Item, Long> stock) {
         return candidates.stream()
                 .distinct()
                 .sorted(Comparator.comparingLong((Item item) ->
