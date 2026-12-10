@@ -464,8 +464,10 @@ final class PatternlessCrafting {
                                 net.minecraft.world.item.Items.GOLD_INGOT))),
                 0, Map.of(net.minecraft.world.item.Items.IRON_INGOT, 1L), Map.of());
         boolean augmentingPath = remainingIngredientsFeasible(
-                List.of(flexible, ironOnly), 0,
-                Map.of(net.minecraft.world.item.Items.IRON_INGOT, 1L,
+                List.of(sharedChoices, new IngredientOption(2, false,
+                        List.of(net.minecraft.world.item.Items.IRON_INGOT,
+                                net.minecraft.world.item.Items.GOLD_INGOT))),
+                0, Map.of(net.minecraft.world.item.Items.IRON_INGOT, 1L,
                         net.minecraft.world.item.Items.GOLD_INGOT, 1L), Map.of());
         boolean missingChoice = !remainingIngredientsFeasible(
                 List.of(ironOnly, noChoices), 0,
