@@ -271,7 +271,7 @@ final class PatternlessCrafting {
                 order.add(new IngredientOption(slot, true, List.of()));
                 continue;
             }
-            List<Item> candidates = ingredient.getItems().stream()
+            List<Item> candidates = Arrays.stream(ingredient.getItems())
                     .filter(PatternlessItemSupport::isRepresentableByItemResource)
                     .map(ItemStack::getItem)
                     .distinct()
