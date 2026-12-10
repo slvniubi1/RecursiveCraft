@@ -83,6 +83,11 @@ public final class RecursiveCraft {
         snapshot.inputs().get(0).setCount(1);
         snapshot.outputs().get(0).setCount(1);
         recipe.results().get(0).setCount(1);
+        var unknownState = new com.slvniubi1.recursivecraft.integration.machine.MachineRecipeAdapterRegistry
+                .MachineSnapshot(java.util.List.of(), java.util.List.of(), 0, 0, false,
+                        java.util.List.of(), java.util.List.of(),
+                        com.slvniubi1.recursivecraft.integration.machine.MachineRecipeAdapterRegistry
+                                .ActivityState.UNKNOWN);
         boolean ok = snapshot.inputs().size() == 1
                 && snapshot.inputs().get(0).getCount() == 3
                 && snapshot.outputs().size() == 1
@@ -90,7 +95,10 @@ public final class RecursiveCraft {
                 && snapshot.availableRecipes().size() == 1
                 && snapshot.availableRecipes().get(0).results().get(0).getCount() == 2
                 && snapshot.availableRecipes().get(0).ingredients().get(0).count() == 64
-                && snapshot.details().equals(java.util.List.of("机器详情"));
+                && snapshot.details().equals(java.util.List.of("机器详情"))
+                && unknownState.activityState()
+                    == com.slvniubi1.recursivecraft.integration.machine.MachineRecipeAdapterRegistry
+                            .ActivityState.UNKNOWN;
         System.out.println("[RCC] machine recipe snapshot selftest: " + (ok ? "OK" : "MISMATCH"));
     }
 
@@ -309,11 +317,17 @@ public final class RecursiveCraft {
         machineRecipeSnapshotSelfTest();
         boolean machineReadAdaptersOk = java.util.List.of(
                 "minecraft:furnace", "minecraft:blast_furnace", "minecraft:smoker",
-                "minecraft:brewing_stand", "minecraft:stonecutter").stream()
+                "minecraft:brewing_stand", "minecraft:stonecutter", "minecraft:crafting_table",
+                "minecraft:anvil", "minecraft:chipped_anvil", "minecraft:damaged_anvil").stream()
                 .map(ResourceLocation::parse)
                 .allMatch(com.slvniubi1.recursivecraft.integration.machine.MachineRecipeAdapterRegistry::supports);
+        boolean rsReadAdapterOk = !net.neoforged.fml.ModList.get().isLoaded("refinedstorage")
+                || com.slvniubi1.recursivecraft.integration.machine.MachineRecipeAdapterRegistry
+                        .supports(ResourceLocation.parse("refinedstorage:autocrafter"));
         System.out.println("[RCC] vanilla machine read adapter selftest: "
                 + (machineReadAdaptersOk ? "OK" : "MISMATCH"));
+        System.out.println("[RCC] RS autocrafter read adapter selftest: "
+                + (rsReadAdapterOk ? "OK" : "MISMATCH"));
 
         machineExecutionBoundarySelfTest();
         String[] samples = {
