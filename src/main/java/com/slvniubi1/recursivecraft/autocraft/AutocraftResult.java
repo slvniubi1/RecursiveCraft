@@ -13,6 +13,8 @@ public record AutocraftResult(Status status, int patternsForTarget, int patterns
         SUBMITTED,
         /** 同种物品的同类任务正在跑，数量会合并 */
         ALREADY_RUNNING,
+        /** 网络库存已满足请求，无需创建任务 */
+        ALREADY_SATISFIED,
         /** 网络里没有足够的基础材料，也补不出缺口 */
         MISSING_RESOURCES,
         /** 网络里有样板，但没有这个物品的样板 */
@@ -27,6 +29,10 @@ public record AutocraftResult(Status status, int patternsForTarget, int patterns
 
     public static AutocraftResult of(Status status, int patternsForTarget, int patternsTotal) {
         return new AutocraftResult(status, patternsForTarget, patternsTotal, "");
+    }
+
+    public static AutocraftResult satisfied(long stored) {
+        return new AutocraftResult(Status.ALREADY_SATISFIED, 0, 0, Long.toString(Math.max(0L, stored)));
     }
 
     public static AutocraftResult error(String detail) {
