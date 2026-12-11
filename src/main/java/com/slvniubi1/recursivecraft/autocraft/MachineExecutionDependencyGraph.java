@@ -407,15 +407,15 @@ public final class MachineExecutionDependencyGraph {
         }
         boolean orphanDependencyRejected = loadSnapshot(orphanDependency).isEmpty();
         CompoundTag duplicateDependency = graph.saveSnapshot();
-        ListTag duplicateTasks = duplicateDependency.getList("tasks", Tag.TAG_COMPOUND);
-        for (int i = 0; i < duplicateTasks.size(); i++) {
-            CompoundTag entry = duplicateTasks.getCompound(i);
+        ListTag duplicateDependencyTasks = duplicateDependency.getList("tasks", Tag.TAG_COMPOUND);
+        for (int i = 0; i < duplicateDependencyTasks.size(); i++) {
+            CompoundTag entry = duplicateDependencyTasks.getCompound(i);
             if (entry.getString("id").equals(c.toString())) {
                 CompoundTag malformed = entry.copy();
                 ListTag requires = malformed.getList("requires", Tag.TAG_STRING);
                 requires.add(StringTag.valueOf(requires.getString(0)));
                 malformed.put("requires", requires);
-                duplicateTasks.set(i, malformed);
+                duplicateDependencyTasks.set(i, malformed);
                 break;
             }
         }
