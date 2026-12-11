@@ -207,6 +207,16 @@ public final class MachineExecutionDependencyGraph {
         boolean allPrerequisitesRequired = multi.prerequisitesOf(join).size() == 2
                 && !multi.isReady(join, multiStates, Set.of(left))
                 && multi.isReady(join, multiStates, Set.of(left, right));
+        Map<UUID, MachineExecutionTask.State> failedBranch = Map.of(
+                left, MachineExecutionTask.State.FAILED,
+                right, MachineExecutionTask.State.COMPLETED,
+                join, MachineExecutionTask.State.QUEUED);
+        Map<UUID, MachineExecutionTask.State> cancelledBranch = Map.of(
+                left, MachineExecutionTask.State.CANCELLED,
+                right, MachineExecutionTask.State.COMPLETED,
+                join, MachineExecutionTask.State.QUEUED);
+        boolean failedPrerequisiteBlocks = !multi.isReady(join, failedBranch, Set.of(left, right))
+                && !multi.isReady(join, cancelledBranch, Set.of(left, right));
         boolean descendantsComplete = graph.descendantsOf(a).equals(Set.of(b, c))
                 && graph.descendantsOf(c).isEmpty()
                 && graph.withoutTask(b).prerequisitesOf(c).isEmpty();
@@ -214,6 +224,6 @@ public final class MachineExecutionDependencyGraph {
                 && graph.taskIds().size() == 3;
         return gated && ordered && duplicateRejected && unknownRejected && cycleRejected
                 && graph.prerequisitesOf(c).equals(Set.of(b)) && allPrerequisitesRequired
-                && descendantsComplete && isolatedRemoval;
+                && failedPrerequisiteBlocks && descendantsComplete && isolatedRemoval;
     }
 }

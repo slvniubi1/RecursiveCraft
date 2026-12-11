@@ -5,6 +5,8 @@ import net.minecraft.resources.ResourceLocation;
 
 import java.util.Objects;
 import java.util.UUID;
+import java.util.Optional;
+import net.minecraft.nbt.CompoundTag;
 
 /**
  * Immutable lifecycle snapshot for one machine-execution task.
@@ -103,6 +105,52 @@ public record MachineExecutionTask(
                 totalCrafts, crafts, state, createdTick, gameTick, detail);
     }
 
+    /**
+     * Serialize this immutable task snapshot. This is a codec only; a SavedData
+     * owner must still persist the returned tag and restore associated ledgers.
+     */
+    public CompoundTag saveSnapshot() {
+        CompoundTag tag = new CompoundTag();
+        tag.putInt("schema", 1);
+        tag.putString("id", id.toString());
+        tag.putString("owner", owner.toString());
+        tag.putString("dimension", dimension.toString());
+        tag.putInt("x", position.getX());
+        tag.putInt("y", position.getY());
+        tag.putInt("z", position.getZ());
+        tag.putString("block", blockId.toString());
+        tag.putString("recipe", recipeId.toString());
+        tag.putLong("totalCrafts", totalCrafts);
+        tag.putLong("completedCrafts", completedCrafts);
+        tag.putString("state", state.name());
+        tag.putLong("createdTick", createdTick);
+        tag.putLong("updatedTick", updatedTick);
+        tag.putString("message", message);
+        return tag;
+    }
+
+    /** Reject unknown schemas, malformed identifiers, states and invalid counters. */
+    public static Optional<MachineExecutionTask> loadSnapshot(CompoundTag tag) {
+        if (tag == null || tag.getInt("schema") != 1) return Optional.empty();
+        try {
+            UUID id = UUID.fromString(tag.getString("id"));
+            UUID owner = UUID.fromString(tag.getString("owner"));
+            ResourceLocation dimension = ResourceLocation.tryParse(tag.getString("dimension"));
+            ResourceLocation block = ResourceLocation.tryParse(tag.getString("block"));
+            ResourceLocation recipe = ResourceLocation.tryParse(tag.getString("recipe"));
+            if (dimension == null || block == null || recipe == null) return Optional.empty();
+            State state = State.valueOf(tag.getString("state"));
+            MachineExecutionTask restored = new MachineExecutionTask(id, owner, dimension,
+                    new BlockPos(tag.getInt("x"), tag.getInt("y"), tag.getInt("z")),
+                    block, recipe, tag.getLong("totalCrafts"), tag.getLong("completedCrafts"),
+                    state, tag.getLong("createdTick"), tag.getLong("updatedTick"),
+                    tag.getString("message"));
+            return Optional.of(restored);
+        } catch (RuntimeException invalid) {
+            return Optional.empty();
+        }
+    }
+
     /** Pure lifecycle checks used by the no-world startup self-test. */
     public static boolean lifecycleSelfTest() {
         var queued = queued(UUID.randomUUID(),
@@ -129,8 +177,21 @@ public record MachineExecutionTask(
         boolean tickCannotMoveBackwards = false;
         try { queued.transition(State.PREPARING, 9, "backwards"); }
         catch (IllegalArgumentException expected) { tickCannotMoveBackwards = true; }
+        MachineExecutionTask snapshot = queued.transition(State.PREPARING, 11, "保存快照");
+        Optional<MachineExecutionTask> restored = loadSnapshot(snapshot.saveSnapshot());
+        boolean snapshotRoundTrip = restored.isPresent() && restored.get().equals(snapshot);
+        net.minecraft.nbt.CompoundTag invalidState = snapshot.saveSnapshot();
+        invalidState.putString("state", "UNKNOWN");
+        boolean invalidStateRejected = loadSnapshot(invalidState).isEmpty();
+        net.minecraft.nbt.CompoundTag invalidProgress = snapshot.saveSnapshot();
+        invalidProgress.putLong("completedCrafts", 4);
+        boolean invalidProgressRejected = loadSnapshot(invalidProgress).isEmpty();
+        net.minecraft.nbt.CompoundTag invalidSchema = snapshot.saveSnapshot();
+        invalidSchema.putInt("schema", 99);
+        boolean invalidSchemaRejected = loadSnapshot(invalidSchema).isEmpty();
         return forwardTransitions && completionFillsTotal && terminalCannotRestart
-                && progressCannotRegress && tickCannotMoveBackwards;
+                && progressCannotRegress && tickCannotMoveBackwards && snapshotRoundTrip
+                && invalidStateRejected && invalidProgressRejected && invalidSchemaRejected;
     }
 
     private static boolean canTransition(State current, State next) {

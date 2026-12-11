@@ -740,17 +740,32 @@ public final class MachineExecutionTaskManager {
      * Advance one machine task per server tick. Synchronous adapters retain their
      * atomic commit path; lifecycle adapters are started once and polled over later ticks.
      */
+    /** Pure dispatch gate shared by scheduling and its boundary tests. */
+    static boolean isDispatchEligible(boolean prerequisitesReady, int activeLeases,
+                                      UUID leaseOwner, UUID taskId) {
+        return prerequisitesReady && taskId != null && hasMachineCapacity(activeLeases)
+                && (leaseOwner == null || leaseOwner.equals(taskId));
+    }
+
     /** Pure scheduler-capacity check shared by dispatch and its boundary tests. */
     static boolean hasMachineCapacity(int activeLeases) {
         return activeLeases >= 0 && activeLeases < MAX_CONCURRENT_MACHINE_TASKS;
     }
 
     public static boolean schedulerCapacitySelfTest() {
+        UUID task = UUID.randomUUID();
+        UUID competitor = UUID.randomUUID();
         return hasMachineCapacity(0)
                 && hasMachineCapacity(MAX_CONCURRENT_MACHINE_TASKS - 1)
                 && !hasMachineCapacity(MAX_CONCURRENT_MACHINE_TASKS)
                 && !hasMachineCapacity(MAX_CONCURRENT_MACHINE_TASKS + 1)
-                && !hasMachineCapacity(-1);
+                && !hasMachineCapacity(-1)
+                && isDispatchEligible(true, 0, null, task)
+                && isDispatchEligible(true, 0, task, task)
+                && !isDispatchEligible(false, 0, null, task)
+                && !isDispatchEligible(true, MAX_CONCURRENT_MACHINE_TASKS, null, task)
+                && !isDispatchEligible(true, 0, competitor, task)
+                && !isDispatchEligible(true, 0, null, null);
     }
 
     public static int tick(MinecraftServer server) {
@@ -843,8 +858,9 @@ public final class MachineExecutionTaskManager {
                 .sorted(Comparator.comparingLong(MachineExecutionTask::createdTick)
                         .thenComparing(candidate -> candidate.id().toString()))
                 .toList()) {
-            if (!prerequisitesReady(task.id())) continue;
-            if (!hasMachineCapacity(MACHINE_LEASES.size())) continue;
+            UUID currentLeaseOwner = MACHINE_LEASES.get(machineKey(task));
+            if (!isDispatchEligible(prerequisitesReady(task.id()), MACHINE_LEASES.size(),
+                    currentLeaseOwner, task.id())) continue;
             PendingOperation operation = OPERATIONS.get(task.id());
             if (operation == null) {
                 fail(task.id(), now, "任务执行上下文已丢失，请重新计算合成树");
@@ -852,9 +868,6 @@ public final class MachineExecutionTaskManager {
             }
             // A running lifecycle task keeps its lease while its owner is offline or
             // the target chunk is unloaded. Do not let another task touch that machine.
-            UUID leaseOwner = MACHINE_LEASES.get(machineKey(task));
-            if (leaseOwner != null && !leaseOwner.equals(task.id())) continue;
-
             ServerPlayer player = server.getPlayerList().getPlayer(task.owner());
             if (player == null) {
                 // A queued task has not touched the machine yet, so ending it is safe.
