@@ -285,16 +285,17 @@ public final class MachineExecutionDependencyGraph {
             taskLimitAccepted = false;
         } catch (IllegalArgumentException expected) { }
         boolean dependencyLimitAccepted = true;
-        UUID boundRoot = UUID.randomUUID();
-        MachineExecutionDependencyGraph dependencyBound = empty().withTask(boundRoot);
+        UUID boundedDownstream = UUID.randomUUID();
+        MachineExecutionDependencyGraph dependencyBound = empty().withTask(boundedDownstream);
         for (int i = 0; i < MAX_DEPENDENCIES_PER_TASK; i++) {
-            UUID child = UUID.randomUUID();
-            dependencyBound = dependencyBound.withTask(child).withDependency(boundRoot, child);
+            UUID upstream = UUID.randomUUID();
+            dependencyBound = dependencyBound.withTask(upstream)
+                    .withDependency(upstream, boundedDownstream);
         }
-        UUID extraChild = UUID.randomUUID();
-        dependencyBound = dependencyBound.withTask(extraChild);
+        UUID extraUpstream = UUID.randomUUID();
+        dependencyBound = dependencyBound.withTask(extraUpstream);
         try {
-            dependencyBound.withDependency(boundRoot, extraChild);
+            dependencyBound.withDependency(extraUpstream, boundedDownstream);
             dependencyLimitAccepted = false;
         } catch (IllegalArgumentException expected) { }
         return gated && ordered && duplicateRejected && unknownRejected && cycleRejected
