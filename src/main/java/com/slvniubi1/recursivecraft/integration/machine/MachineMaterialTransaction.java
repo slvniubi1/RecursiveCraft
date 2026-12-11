@@ -954,6 +954,7 @@ public final class MachineMaterialTransaction {
                 && partialInsertionRolledBack && recoveryRequired && blockedBeforeExtraction
                     + ", batchSuccess=" + batchSuccessOk + ", mixedBatchSuccess=" + mixedBatchSuccessOk
                     + ", mixedBatchRollback=" + mixedBatchRollbackOk
+                    + ", mixedBatchRollback=" + mixedBatchRollbackOk
                 && duplicateDestinationRejected && oversizedBatchRejected && aggregateShortRejected && extractThrowSafe && insertThrowSafe
                 && partialRemoveRequiresRecovery && secondExtractThrowSafe
                 && wrongRemoveRequiresRecovery && wrongRestoreRequiresRecovery
