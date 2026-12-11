@@ -316,6 +316,11 @@ public final class CraftCommand {
                 + "；原料评估缓存：命中 " + d.inputCacheHits()
                 + " / 未命中 " + d.inputCacheMisses())
                 .withStyle(ChatFormatting.GRAY), false);
+        source.sendSuccess(() -> Component.literal("│ Ingredient 快照缓存：命中 "
+                + d.ingredientCacheHits() + " / 未命中 " + d.ingredientCacheMisses()
+                + "；原料选择缓存：命中 " + d.chosenInputCacheHits()
+                + " / 未命中 " + d.chosenInputCacheMisses())
+                .withStyle(ChatFormatting.GRAY), false);
         source.sendSuccess(() -> Component.literal("└─ 详细合成树请使用 /rccraft tree "
                 + target.getItem() + " " + count).withStyle(ChatFormatting.DARK_GRAY), false);
         return 1;
