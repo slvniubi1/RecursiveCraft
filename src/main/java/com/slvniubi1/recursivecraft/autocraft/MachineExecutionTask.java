@@ -135,14 +135,16 @@ public record MachineExecutionTask(
 
     /** Reject unknown schemas, malformed identifiers, states and invalid counters. */
     public static Optional<MachineExecutionTask> loadSnapshot(CompoundTag tag) {
-        if (tag == null || tag.getInt("schema") != 1
-                || !tag.contains("id") || !tag.contains("owner")
-                || !tag.contains("dimension") || !tag.contains("block")
-                || !tag.contains("recipe") || !tag.contains("state")
-                || !tag.contains("totalCrafts") || !tag.contains("completedCrafts")
-                || !tag.contains("createdTick") || !tag.contains("updatedTick")
-                || !tag.contains("x") || !tag.contains("y") || !tag.contains("z")
-                || !tag.contains("message", Tag.TAG_STRING)) {
+        if (tag == null || !tag.contains("schema", Tag.TAG_INT) || tag.getInt("schema") != 1
+                || !tag.contains("id", Tag.TAG_STRING) || !tag.contains("owner", Tag.TAG_STRING)
+                || !tag.contains("dimension", Tag.TAG_STRING) || !tag.contains("block", Tag.TAG_STRING)
+                || !tag.contains("recipe", Tag.TAG_STRING) || !tag.contains("state", Tag.TAG_STRING)
+                || !tag.contains("totalCrafts", Tag.TAG_LONG)
+                || !tag.contains("completedCrafts", Tag.TAG_LONG)
+                || !tag.contains("createdTick", Tag.TAG_LONG)
+                || !tag.contains("updatedTick", Tag.TAG_LONG)
+                || !tag.contains("x", Tag.TAG_INT) || !tag.contains("y", Tag.TAG_INT)
+                || !tag.contains("z", Tag.TAG_INT) || !tag.contains("message", Tag.TAG_STRING)) {
             return Optional.empty();
         }
         try {
@@ -217,11 +219,18 @@ public record MachineExecutionTask(
         net.minecraft.nbt.CompoundTag malformedMessage = snapshot.saveSnapshot();
         malformedMessage.putInt("message", 7);
         boolean malformedMessageRejected = loadSnapshot(malformedMessage).isEmpty();
+        net.minecraft.nbt.CompoundTag malformedCoordinate = snapshot.saveSnapshot();
+        malformedCoordinate.putString("x", "not-an-int");
+        boolean malformedCoordinateRejected = loadSnapshot(malformedCoordinate).isEmpty();
+        net.minecraft.nbt.CompoundTag malformedTimestamp = snapshot.saveSnapshot();
+        malformedTimestamp.putInt("createdTick", 12);
+        boolean malformedTimestampRejected = loadSnapshot(malformedTimestamp).isEmpty();
         return forwardTransitions && completionFillsTotal && terminalCannotRestart
                 && progressCannotRegress && tickCannotMoveBackwards && snapshotRoundTrip
                 && invalidStateRejected && invalidProgressRejected && invalidSchemaRejected
                 && missingRequiredFieldRejected && malformedIdentifierRejected
-                && missingPositionRejected && oversizedMessageRejected && malformedMessageRejected;
+                && missingPositionRejected && oversizedMessageRejected && malformedMessageRejected
+                && malformedCoordinateRejected && malformedTimestampRejected;
     }
 
     private static boolean canTransition(State current, State next) {
