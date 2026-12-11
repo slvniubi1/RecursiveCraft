@@ -435,8 +435,7 @@ public final class MachineExecutionTaskManager {
     public static Optional<MachineExecutionTask> transition(
             UUID taskId, MachineExecutionTask.State next, long gameTick, String message) {
         if (taskId == null || next == null) return Optional.empty();
-        if (next == MachineExecutionTask.State.FAILED
-                || next == MachineExecutionTask.State.CANCELLED) {
+        if (next == MachineExecutionTask.State.FAILED) {
             fail(taskId, gameTick, message);
             return Optional.ofNullable(TASKS.get(taskId));
         }
@@ -447,6 +446,9 @@ public final class MachineExecutionTaskManager {
                 MachineExecutionTask updated = task.transition(next,
                         Math.max(gameTick, task.updatedTick()), message);
                 TASKS.put(taskId, updated);
+                if (next == MachineExecutionTask.State.CANCELLED) {
+                    fail(taskId, gameTick, "上游任务已取消，依赖链已安全终止");
+                }
                 return Optional.of(updated);
             } catch (IllegalArgumentException | IllegalStateException invalid) {
                 return Optional.empty();
