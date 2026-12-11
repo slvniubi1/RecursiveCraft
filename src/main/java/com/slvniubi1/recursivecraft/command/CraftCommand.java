@@ -288,14 +288,17 @@ public final class CraftCommand {
         }
         Planned planned = planned(source, target, count, true, false);
         CraftPlanner.Plan plan = planned.plan();
-        if (plan.error != null) {
-            source.sendFailure(Component.literal(plan.error));
-            return 0;
-        }
         CraftPlanner.PlannerDiagnostics d = planned.diagnostics();
         source.sendSuccess(() -> Component.literal("┌─ 规划性能诊断 · "
                 + target.getHoverName().getString() + " × " + count)
                 .withStyle(ChatFormatting.AQUA), false);
+        if (plan.error != null) {
+            source.sendSuccess(() -> Component.literal("│ 规划结果：" + plan.error)
+                    .withStyle(ChatFormatting.RED), false);
+        } else {
+            source.sendSuccess(() -> Component.literal("│ 规划结果：成功")
+                    .withStyle(ChatFormatting.GREEN), false);
+        }
         source.sendSuccess(() -> Component.literal("│ 配方索引：" + d.indexedRecipes()
                 + " 条（机器配方 " + d.machineRecipes() + "），索引耗时 "
                 + String.format(java.util.Locale.ROOT, "%.3f", d.indexNanos() / 1_000_000.0)
