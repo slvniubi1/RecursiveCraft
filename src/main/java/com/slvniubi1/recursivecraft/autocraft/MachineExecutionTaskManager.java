@@ -434,9 +434,14 @@ public final class MachineExecutionTaskManager {
                 }
             });
             expired.forEach(id -> {
+                // Expiring a prerequisite must never turn its dependants into roots.
+                // Terminate queued descendants while the original edges still exist.
+                fail(id, currentTick, "上游任务记录已过期，依赖产物不再可安全领取");
                 cleanupOperation(id);
                 TASKS.remove(id);
                 COMPLETED_OUTPUTS.remove(id);
+                UUID claimToken = OUTPUT_CLAIMS.remove(id);
+                if (claimToken != null) CLAIM_TOKENS.remove(claimToken);
                 DEPENDENCIES = DEPENDENCIES.withoutTask(id);
             });
             return expired.size();
@@ -645,9 +650,50 @@ public final class MachineExecutionTaskManager {
         }
     }
 
+    /**
+     * Fail a task and every queued descendant before dependency edges can be pruned.
+     * Descendants are still QUEUED by construction: a task cannot start while any
+     * prerequisite is incomplete or lacks verified retained outputs.
+     */
     private static void fail(UUID taskId, long now, String message) {
-        transition(taskId, MachineExecutionTask.State.FAILED, now, message);
-        cleanupOperation(taskId);
+        synchronized (TASKS) {
+            MachineExecutionTask task = TASKS.get(taskId);
+            if (task == null) return;
+            if (!task.terminal()) {
+                try {
+                    TASKS.put(taskId, task.transition(MachineExecutionTask.State.FAILED,
+                            Math.max(now, task.updatedTick()), message));
+                } catch (IllegalArgumentException | IllegalStateException ignored) {
+                    return;
+                }
+            }
+            cleanupOperation(taskId);
+            COMPLETED_OUTPUTS.remove(taskId);
+            OUTPUT_CLAIMS.remove(taskId);
+            CLAIM_TOKENS.entrySet().removeIf(entry -> entry.getValue().taskId().equals(taskId));
+
+            List<UUID> descendants = DEPENDENCIES.descendantsOf(taskId).stream()
+                    .sorted(Comparator.comparing(UUID::toString)).toList();
+            for (UUID descendantId : descendants) {
+                MachineExecutionTask descendant = TASKS.get(descendantId);
+                if (descendant == null || descendant.terminal()) continue;
+                // Dependency descendants must not have started: prerequisitesReady()
+                // gates the QUEUED -> PREPARING transition on every verified output.
+                if (descendant.state() != MachineExecutionTask.State.QUEUED) {
+                    // Fail closed. Do not erase graph edges or pretend an active machine
+                    // session was rolled back; its own lifecycle must resolve first.
+                    continue;
+                }
+                TASKS.put(descendantId, descendant.transition(MachineExecutionTask.State.FAILED,
+                        Math.max(now, descendant.updatedTick()),
+                        "上游机器任务失败或产物不可用，依赖链已安全终止"));
+                cleanupOperation(descendantId);
+                COMPLETED_OUTPUTS.remove(descendantId);
+                OUTPUT_CLAIMS.remove(descendantId);
+                CLAIM_TOKENS.entrySet().removeIf(entry ->
+                        entry.getValue().taskId().equals(descendantId));
+            }
+        }
     }
 
     private static String machineKey(MachineExecutionTask task) {
