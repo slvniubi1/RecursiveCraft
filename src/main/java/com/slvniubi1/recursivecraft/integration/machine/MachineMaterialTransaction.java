@@ -616,9 +616,10 @@ public final class MachineMaterialTransaction {
         Result wrongRemove = transferAll(wrongRemoveSource,
                 List.of(wrongRemoveFirst, wrongRemoveSecond), List.of(iron, iron));
         boolean wrongRemoveRequiresRecovery = wrongRemove.status() == Status.RECOVERY_REQUIRED
-                && wrongRemoveSource.count == 15 && wrongRemove.recoveryItems().size() == 1
+                && wrongRemoveSource.count == 12 && wrongRemoveFirst.count == 0
+                && wrongRemoveSecond.count == 0 && wrongRemove.recoveryItems().size() == 1
                 && wrongRemove.recoveryItems().getFirst().getItem() == net.minecraft.world.item.Items.GOLD_INGOT
-                && wrongRemove.recoveryItems().getFirst().getCount() == 1;
+                && wrongRemove.recoveryItems().getFirst().getCount() == 4;
 
         TestSource restoreThrowSource = new TestSource(iron, 16);
         TestDestination restoreThrowFirst = new TestDestination();
