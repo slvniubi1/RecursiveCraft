@@ -189,6 +189,12 @@ public final class VanillaFurnaceLifecycleAdapter
                 return failed("加工已完成，但附近 RS 网络不可用或存在歧义；产物保留在熔炉");
             }
 
+            // Simulate the complete RS insertion before touching the machine output.
+            // If storage is full, the verified result stays safely in slot 2.
+            if (!outputNetwork.canInsertFully(actual)) {
+                return failed("RS 网络当前无法完整接收产物；产物保留在熔炉输出槽");
+            }
+
             // Remove only the verified output delta; any pre-existing output
             // stack remains untouched in slot 2.
             ItemStack removed = furnace.removeItem(2, produced);
