@@ -139,11 +139,12 @@ public final class CraftPlanner {
     }
 
     /** 单次规划器的轻量诊断数据；仅用于定位热点，不参与配方选择。 */
-    public record PlannerDiagnostics(long indexNanos, int indexedRecipes,
+    public record PlannerDiagnostics(long indexNanos, long planningNanos, int indexedRecipes,
                                       int machineRecipes, int expansions,
                                       int candidateEvaluations, int renderedLines) {}
 
     private long indexNanos;
+    private long planningNanos;
     private int indexedRecipeCount;
     private int machineRecipeCount;
     private int expansionCount;
@@ -238,7 +239,7 @@ public final class CraftPlanner {
 
     /** 返回本实例的索引与最近一次规划统计；不会改变规划状态。 */
     public PlannerDiagnostics diagnostics() {
-        return new PlannerDiagnostics(indexNanos, indexedRecipeCount, machineRecipeCount,
+        return new PlannerDiagnostics(indexNanos, planningNanos, indexedRecipeCount, machineRecipeCount,
                 expansionCount, candidateEvaluationCount, plan.lines.size());
     }
 
@@ -327,6 +328,15 @@ public final class CraftPlanner {
      * 是合并后的真实值。</p>
      */
     public Plan run(List<ItemStack> targets) {
+        long started = System.nanoTime();
+        try {
+            return runInternal(targets);
+        } finally {
+            planningNanos = Math.max(0L, System.nanoTime() - started);
+        }
+    }
+
+    private Plan runInternal(List<ItemStack> targets) {
         if (targets == null || targets.isEmpty()) return reset().plan;
         for (ItemStack target : targets) {
             if (target == null || target.isEmpty()) continue;
