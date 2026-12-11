@@ -433,6 +433,7 @@ public final class MachineMaterialTransaction {
         private boolean blocked;
         private boolean partialInsert;
         private boolean throwOnInsert;
+        private boolean partialRemove;
 
         @Override
         public boolean canAccept(ItemStack stack) {
@@ -456,6 +457,7 @@ public final class MachineMaterialTransaction {
         @Override
         public ItemStack remove(ItemStack expected) {
             int removed = Math.min(count, expected.getCount());
+            if (partialRemove && removed > 1) removed--;
             count -= removed;
             ItemStack result = expected.copy();
             result.setCount(removed);
@@ -559,9 +561,20 @@ public final class MachineMaterialTransaction {
                 && insertThrowSource.count == 8 && insertThrowFirst.count == 4
                 && insertThrowSecond.count == 0;
 
+        TestSource partialRemoveSource = new TestSource(iron, 16);
+        TestDestination partialRemoveFirst = new TestDestination();
+        TestDestination partialRemoveSecond = new TestDestination();
+        partialRemoveSecond.partialInsert = true;
+        partialRemoveSecond.partialRemove = true;
+        Result partialRemove = transferAll(partialRemoveSource,
+                List.of(partialRemoveFirst, partialRemoveSecond), List.of(iron, iron));
+        boolean partialRemoveRequiresRecovery = partialRemove.status() == Status.RECOVERY_REQUIRED
+                && partialRemoveSecond.count == 2;
+
         return comparisons && successOk && partialExtractionRolledBack
                 && partialInsertionRolledBack && recoveryRequired && blockedBeforeExtraction
                 && batchSuccessOk && batchRollbackOk && batchPreflightOk
-                && aggregateShortRejected && extractThrowSafe && insertThrowSafe;
+                && aggregateShortRejected && extractThrowSafe && insertThrowSafe
+                && partialRemoveRequiresRecovery;
     }
 }
