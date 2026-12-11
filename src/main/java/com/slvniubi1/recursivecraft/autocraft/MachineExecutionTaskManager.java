@@ -511,6 +511,21 @@ public final class MachineExecutionTaskManager {
                 && rejectsDifferentComponents && rejectsMissingComponents;
     }
 
+    /** Verify completed-output snapshots cannot be changed through caller-owned stacks. */
+    public static boolean outputCopyIsolationSelfTest() {
+        ItemStack source = new ItemStack(net.minecraft.world.item.Items.IRON_INGOT, 3);
+        List<ItemStack> stored = copyStacks(List.of(source));
+        source.setCount(1);
+        boolean sourceIsolated = stored.size() == 1 && stored.get(0).getCount() == 3;
+
+        List<ItemStack> exposed = copyStacks(stored);
+        exposed.get(0).shrink(2);
+        boolean returnedIsolated = stored.get(0).getCount() == 3;
+
+        List<ItemStack> emptyFiltered = copyStacks(List.of(ItemStack.EMPTY));
+        return sourceIsolated && returnedIsolated && emptyFiltered.isEmpty();
+    }
+
     /** Server shutdown hook; active tasks are discarded rather than falsely resumed. */
     public static void clear() {
         TASKS.clear();
