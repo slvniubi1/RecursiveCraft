@@ -1039,7 +1039,8 @@ public final class MachineMaterialTransaction {
                 && recoveryRequired && blockedBeforeExtraction && batchSuccessOk
                 && mixedBatchSuccessOk && mixedBatchRollbackOk && batchRollbackOk
                 && batchPreflightOk && duplicateDestinationRejected && duplicatePhysicalSlotRejected
-                && asymmetricAliasRejected && oversizedBatchRejected && aggregateShortRejected && extractThrowSafe && insertThrowSafe
+                && asymmetricAliasRejected && oversizedBatchRejected && aggregateShortRejected
+                && componentBatchPreserved && extractThrowSafe && insertThrowSafe
                 && partialRemoveRequiresRecovery && secondExtractThrowSafe
                 && wrongRemoveRequiresRecovery && wrongRestoreRequiresRecovery
                 && excessiveRestoreRequiresRecovery && restoreThrowRequiresRecovery
@@ -1061,6 +1062,7 @@ public final class MachineMaterialTransaction {
                     + ", duplicatePhysicalSlot=" + duplicatePhysicalSlotRejected
                     + ", asymmetricAlias=" + asymmetricAliasRejected
                     + ", oversizedBatch=" + oversizedBatchRejected + ", aggregateShort=" + aggregateShortRejected
+                    + ", componentBatchPreserved=" + componentBatchPreserved
                     + ", extractThrow=" + extractThrowSafe + ", insertThrow=" + insertThrowSafe
                     + ", partialRemove=" + partialRemoveRequiresRecovery
                     + ", secondExtractThrow=" + secondExtractThrowSafe
