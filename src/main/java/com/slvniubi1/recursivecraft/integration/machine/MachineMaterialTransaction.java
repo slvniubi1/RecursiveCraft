@@ -252,7 +252,8 @@ public final class MachineMaterialTransaction {
                     if (!removed.isEmpty()) loose.add(removed);
                     loose.add(remainder);
                     return rollbackBatch(source, destinations, extracted, insertedIndexes,
-                            "第 " + (i + 1) + " 个输入位置部分写入且无法完整撤销；请人工检查该输入位置", loose);
+                            "第 " + (i + 1) + " 个输入位置部分写入且无法完整撤销；请人工检查该输入位置",
+                            loose, true);
                 }
                 // The accepted portion was removed from the destination and
                 // must be returned together with the unaccepted remainder.
@@ -263,13 +264,19 @@ public final class MachineMaterialTransaction {
                 // the original extracted stack in rollbackBatch: that would
                 // duplicate the reported remainder.
                 loose.add(remainder);
+                // A malformed remainder does not prove how much the target
+                // accepted; do not report a clean rollback even if storage
+                // accepts the returned stack.
             }
             // This stack is represented by the confirmed loose/remainder
             // items above. Exclude it from rollbackBatch's untouched-stack
             // pass so it cannot be restored a second time.
             extracted.set(i, ItemStack.EMPTY);
+            boolean uncertainRemainder = accepted <= 0
+                    || !sameItemAndComponents(remainder, wanted.get(i));
             return rollbackBatch(source, destinations, extracted, insertedIndexes,
-                    "第 " + (i + 1) + " 个输入位置未能完整接收原料", loose);
+                    "第 " + (i + 1) + " 个输入位置未能完整接收原料",
+                    loose, uncertainRemainder);
         }
         return result(Status.SUCCESS, List.of(), "全部原料堆栈已完整转入机器");
     }
