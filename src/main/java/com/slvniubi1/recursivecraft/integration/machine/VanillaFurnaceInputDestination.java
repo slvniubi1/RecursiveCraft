@@ -57,6 +57,12 @@ public final class VanillaFurnaceInputDestination implements MachineMaterialTran
      * another process changed the slot, refuse to remove anything.
      */
     @Override
+    public boolean sameTarget(MachineMaterialTransaction.Destination other) {
+        return other instanceof VanillaFurnaceInputDestination destination
+                && destination.furnace == furnace;
+    }
+
+    @Override
     public ItemStack remove(ItemStack expected) {
         if (!valid(expected)) return ItemStack.EMPTY;
         ItemStack current = furnace.getItem(0);

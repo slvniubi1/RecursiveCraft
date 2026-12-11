@@ -50,6 +50,12 @@ public final class ContainerMachineInputDestination implements MachineMaterialTr
     }
 
     @Override
+    public boolean sameTarget(MachineMaterialTransaction.Destination other) {
+        return other instanceof ContainerMachineInputDestination destination
+                && destination.container == container && destination.slot == slot;
+    }
+
+    @Override
     public ItemStack remove(ItemStack expected) {
         if (expected == null || expected.isEmpty() || slot >= container.getContainerSize()) {
             return ItemStack.EMPTY;

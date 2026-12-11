@@ -128,12 +128,17 @@ public final class MachineExecutionAdapterRegistry {
                                     List<MachineMaterialTransaction.Destination> destinations) {
         public MaterialInputPlan {
             destinations = destinations == null ? List.of() : List.copyOf(destinations);
-            java.util.Set<MachineMaterialTransaction.Destination> identities =
-                    java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
+            java.util.List<MachineMaterialTransaction.Destination> seen = new java.util.ArrayList<>();
             for (MachineMaterialTransaction.Destination destination : destinations) {
-                if (destination == null || !identities.add(destination)) {
+                if (destination == null) {
                     throw new IllegalArgumentException("输入槽目标为空或重复");
                 }
+                for (MachineMaterialTransaction.Destination previous : seen) {
+                    if (destination.sameTarget(previous) || previous.sameTarget(destination)) {
+                        throw new IllegalArgumentException("输入槽目标为空或重复");
+                    }
+                }
+                seen.add(destination);
             }
         }
 

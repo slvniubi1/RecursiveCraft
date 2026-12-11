@@ -60,6 +60,15 @@ public final class MachineMaterialTransaction {
         boolean canAccept(ItemStack stack);
         ItemStack insert(ItemStack stack);
         ItemStack remove(ItemStack expected);
+
+        /**
+         * Whether this destination addresses the same physical machine slot as
+         * another destination. Identity is the default for custom adapters;
+         * Container-backed adapters override this to catch duplicate wrappers.
+         */
+        default boolean sameTarget(Destination other) {
+            return this == other;
+        }
     }
 
     public record Result(Status status, List<ItemStack> recoveryItems, String message) {
@@ -203,9 +212,19 @@ public final class MachineMaterialTransaction {
             // Each request represents a separately reserved machine input.
             // Reusing one destination object would let independent preflight
             // checks overbook the same slot before any real insertion occurs.
-            if (!uniqueDestinations.add(destination)) {
+            boolean duplicateTarget = !uniqueDestinations.add(destination);
+            if (!duplicateTarget) {
+                for (Destination previous : uniqueDestinations) {
+                    if (previous != destination
+                            && (destination.sameTarget(previous) || previous.sameTarget(destination))) {
+                        duplicateTarget = true;
+                        break;
+                    }
+                }
+            }
+            if (duplicateTarget) {
                 return result(Status.INVALID_REQUEST, List.of(),
-                        "多个原料请求不能指向同一个机器输入位置");
+                        "多个原料请求不能指向同一个机器物理输入槽");
             }
             wanted.add(stack.copy());
         }
@@ -846,6 +865,19 @@ public final class MachineMaterialTransaction {
                 && duplicateDestinationSource.count == 16
                 && duplicateDestination.count == 0;
 
+        // Different wrapper objects may still address the same physical Container slot.
+        net.minecraft.world.SimpleContainer duplicateSlotContainer =
+                new net.minecraft.world.SimpleContainer(3);
+        Destination duplicateSlotA = new ContainerMachineInputDestination(duplicateSlotContainer, 0);
+        Destination duplicateSlotB = new ContainerMachineInputDestination(duplicateSlotContainer, 0);
+        TestSource duplicatePhysicalSlotSource = new TestSource(iron, 16);
+        Result duplicatePhysicalSlot = transferAll(duplicatePhysicalSlotSource,
+                List.of(duplicateSlotA, duplicateSlotB), List.of(iron, iron));
+        boolean duplicatePhysicalSlotRejected =
+                duplicatePhysicalSlot.status() == Status.INVALID_REQUEST
+                && duplicatePhysicalSlotSource.count == 16
+                && duplicateSlotContainer.getItem(0).isEmpty();
+
         TestSource aggregateShortSource = new TestSource(iron, 8);
         Result aggregateShort = transferAll(aggregateShortSource,
                 List.of(new TestDestination(), new TestDestination()), List.of(iron, iron));
@@ -953,8 +985,8 @@ public final class MachineMaterialTransaction {
                 && partialExtractionRolledBack && partialInsertionRolledBack
                 && recoveryRequired && blockedBeforeExtraction && batchSuccessOk
                 && mixedBatchSuccessOk && mixedBatchRollbackOk && batchRollbackOk
-                && batchPreflightOk && duplicateDestinationRejected && oversizedBatchRejected
-                && aggregateShortRejected && extractThrowSafe && insertThrowSafe
+                && batchPreflightOk && duplicateDestinationRejected && duplicatePhysicalSlotRejected
+                && oversizedBatchRejected && aggregateShortRejected && extractThrowSafe && insertThrowSafe
                 && partialRemoveRequiresRecovery && secondExtractThrowSafe
                 && wrongRemoveRequiresRecovery && wrongRestoreRequiresRecovery
                 && excessiveRestoreRequiresRecovery && restoreThrowRequiresRecovery
@@ -973,6 +1005,7 @@ public final class MachineMaterialTransaction {
                     + ", mixedBatchRollback=" + mixedBatchRollbackOk
                     + ", batchRollback=" + batchRollbackOk
                     + ", batchPreflight=" + batchPreflightOk + ", duplicateDestination=" + duplicateDestinationRejected
+                    + ", duplicatePhysicalSlot=" + duplicatePhysicalSlotRejected
                     + ", oversizedBatch=" + oversizedBatchRejected + ", aggregateShort=" + aggregateShortRejected
                     + ", extractThrow=" + extractThrowSafe + ", insertThrow=" + insertThrowSafe
                     + ", partialRemove=" + partialRemoveRequiresRecovery
