@@ -959,9 +959,6 @@ public final class MachineMaterialTransaction {
                 && wrongRemoveRequiresRecovery && wrongRestoreRequiresRecovery
                 && excessiveRestoreRequiresRecovery && restoreThrowRequiresRecovery
                 && removeThrowRequiresRecovery && partialMutationRemoveRequiresRecovery;
-                && wrongRemoveRequiresRecovery && wrongRestoreRequiresRecovery
-                && excessiveRestoreRequiresRecovery && restoreThrowRequiresRecovery
-                && removeThrowRequiresRecovery && partialMutationRemoveRequiresRecovery;
         if (!allChecks) {
             System.out.println("[RCC] machine material transaction checks: "
                     + "comparisons=" + comparisons + ", success=" + successOk
