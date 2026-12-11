@@ -121,7 +121,10 @@ public final class VanillaMachineReadIntegration {
             ServerLevel level, RecipeType<T> type) {
         List<MachineRecipeAdapterRegistry.Recipe> result = new ArrayList<>();
         appendRecipes(level, type, result);
-        return result.stream().limit(64).toList();
+        if (result.size() > 256) {
+            throw new IllegalArgumentException("原版机器配方目录超过 256 项；为避免静默截断，已拒绝生成不完整快照");
+        }
+        return List.copyOf(result);
     }
 
     private static <I extends RecipeInput, T extends Recipe<I>> void appendRecipes(
@@ -141,7 +144,9 @@ public final class VanillaMachineReadIntegration {
             if (output.isEmpty()) continue;
             destination.add(new MachineRecipeAdapterRegistry.Recipe(
                     holder.id(), ingredients, List.of(output.copy()), 0));
-            if (destination.size() >= 64) return;
+            // Keep one sentinel entry beyond the public cap so the caller can
+            // reject an oversized catalog instead of silently presenting 64/256 rows.
+            if (destination.size() > 256) return;
         }
     }
 }
