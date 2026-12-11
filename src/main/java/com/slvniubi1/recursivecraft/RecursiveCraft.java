@@ -246,10 +246,14 @@ public final class RecursiveCraft {
         } catch (IllegalArgumentException expected) {
             invalidCountRejected = true;
         }
-        ok &= planRequestOk && lineRequestOk && invalidInputRejected && invalidCountRejected;
+        boolean outputMatchingOk = com.slvniubi1.recursivecraft.autocraft
+                .MachineExecutionTaskManager.outputMatchingSelfTest();
+        ok &= planRequestOk && lineRequestOk && invalidInputRejected && invalidCountRejected
+                && outputMatchingOk;
         System.out.println("[RCC] machine execution boundary selftest: "
                 + (ok ? "OK" : "MISMATCH") + " planRequest=" + planRequestOk + " lineRequest=" + lineRequestOk
                 + " invalidInput=" + invalidInputRejected + " invalidCount=" + invalidCountRejected
+                + " outputMatching=" + outputMatchingOk
                 + " oversizedRequest=" + oversizedRequestRejected + " oversizedResult=" + oversizedResultRejected
                 + " nullEntry=" + nullEntryRejected);
     }
