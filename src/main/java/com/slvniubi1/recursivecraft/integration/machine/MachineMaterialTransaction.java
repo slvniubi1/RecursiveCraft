@@ -759,7 +759,8 @@ public final class MachineMaterialTransaction {
         Result restoreThrow = transferAll(restoreThrowSource,
                 List.of(restoreThrowFirst, restoreThrowSecond), List.of(iron, iron));
         boolean restoreThrowRequiresRecovery = restoreThrow.status() == Status.RECOVERY_REQUIRED
-                && !restoreThrow.recoveryItems().isEmpty();
+                && restoreThrow.recoveryItems().isEmpty()
+                && !restoreThrow.safeToContinue();
 
         TestSource removeThrowSource = new TestSource(iron, 16);
         TestDestination removeThrowFirst = new TestDestination();
