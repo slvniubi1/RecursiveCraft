@@ -214,6 +214,7 @@ public final class VanillaFurnaceLifecycleAdapter
             return failed("原版机器实际产物数量超出本任务预期");
         }
 
+        long verifiedCrafts = Math.min(prepared.crafts(), produced / prepared.outputPerCraft());
         if (currentInput.isEmpty() && produced == expected) {
             ItemStack actual = prepared.output();
             actual.setCount(produced);
@@ -221,13 +222,13 @@ public final class VanillaFurnaceLifecycleAdapter
             RefinedStorageMachineMaterialSource outputNetwork =
                     RefinedStorageMachineMaterialSource.nearby(level, pos);
             if (outputNetwork == null) {
-                return failed("加工已完成，但附近 RS 网络不可用或存在歧义；产物保留在熔炉");
+                return failed("加工已完成，但附近 RS 网络不可用或存在歧义；产物保留在熔炉", verifiedCrafts);
             }
 
             // Simulate the complete RS insertion before touching the machine output.
             // If storage is full, the verified result stays safely in slot 2.
             if (!outputNetwork.canInsertFully(actual)) {
-                return failed("RS 网络当前无法完整接收产物；产物保留在熔炉输出槽");
+                return failed("RS 网络当前无法完整接收产物；产物保留在熔炉输出槽", verifiedCrafts);
             }
 
             // Remove only the verified output delta; any pre-existing output
@@ -236,7 +237,7 @@ public final class VanillaFurnaceLifecycleAdapter
             furnace.setChanged();
             if (!sameExact(removed, actual)) {
                 restoreOutput(furnace, removed);
-                return failed("产物槽变化导致无法精确提取本任务产物；已尝试放回");
+                return failed("产物槽变化导致无法精确提取本任务产物；已尝试放回", verifiedCrafts);
             }
 
             ItemStack remainder = outputNetwork.insert(removed);
@@ -244,7 +245,8 @@ public final class VanillaFurnaceLifecycleAdapter
                 boolean restored = restoreOutput(furnace, remainder);
                 return failed(restored
                         ? "RS 网络仅接收了部分产物；未接收部分已放回熔炉，请检查库存空间后重试"
-                        : "RS 网络仅接收了部分产物，且未接收部分无法安全放回；需要人工恢复");
+                        : "RS 网络仅接收了部分产物，且未接收部分无法安全放回；需要人工恢复",
+                        verifiedCrafts);
             }
             return new MachineExecutionAdapterRegistry.TickResult(
                     MachineExecutionAdapterRegistry.TickResult.Phase.COMPLETED,
@@ -257,7 +259,6 @@ public final class VanillaFurnaceLifecycleAdapter
         if (level.getGameTime() - prepared.startedAt() > MAX_PROCESSING_TICKS) {
             return failed("等待原版机器加工超时；保留机器现状，不自动取走物品");
         }
-        long verifiedCrafts = Math.min(prepared.crafts(), produced / prepared.outputPerCraft());
         return new MachineExecutionAdapterRegistry.TickResult(
                 MachineExecutionAdapterRegistry.TickResult.Phase.RUNNING,
                 verifiedCrafts, List.of(), currentInput.isEmpty()
@@ -328,7 +329,12 @@ public final class VanillaFurnaceLifecycleAdapter
     }
 
     private static MachineExecutionAdapterRegistry.TickResult failed(String message) {
+        return failed(message, 0);
+    }
+
+    private static MachineExecutionAdapterRegistry.TickResult failed(String message, long verifiedCrafts) {
         return new MachineExecutionAdapterRegistry.TickResult(
-                MachineExecutionAdapterRegistry.TickResult.Phase.FAILED, 0, List.of(), message);
+                MachineExecutionAdapterRegistry.TickResult.Phase.FAILED,
+                Math.max(0, verifiedCrafts), List.of(), message);
     }
 }
