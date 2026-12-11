@@ -68,6 +68,19 @@ public final class MachineExecutionDependencyGraph {
         return candidate;
     }
 
+    /** Return every transitive prerequisite in breadth-first order, excluding the task itself. */
+    public Set<UUID> prerequisiteClosureOf(UUID taskId) {
+        if (taskId == null || !prerequisites.containsKey(taskId)) return Set.of();
+        Set<UUID> visited = new LinkedHashSet<>();
+        ArrayDeque<UUID> pending = new ArrayDeque<>(prerequisitesOf(taskId));
+        while (!pending.isEmpty() && visited.size() < MAX_TASKS) {
+            UUID current = pending.removeFirst();
+            if (!visited.add(current)) continue;
+            pending.addAll(prerequisitesOf(current));
+        }
+        return Set.copyOf(visited);
+    }
+
     /** Return every direct downstream task in stable insertion-independent order. */
     public Set<UUID> dependantsOf(UUID taskId) {
         if (taskId == null) return Set.of();
@@ -220,10 +233,14 @@ public final class MachineExecutionDependencyGraph {
         boolean descendantsComplete = graph.descendantsOf(a).equals(Set.of(b, c))
                 && graph.descendantsOf(c).isEmpty()
                 && graph.withoutTask(b).prerequisitesOf(c).isEmpty();
+        boolean transitivePrerequisites = graph.prerequisiteClosureOf(c).equals(Set.of(a, b))
+                && graph.prerequisiteClosureOf(a).isEmpty()
+                && multi.prerequisiteClosureOf(join).equals(Set.of(left, right));
         boolean isolatedRemoval = graph.withoutTask(b).taskIds().equals(Set.of(a, c))
                 && graph.taskIds().size() == 3;
         return gated && ordered && duplicateRejected && unknownRejected && cycleRejected
                 && graph.prerequisitesOf(c).equals(Set.of(b)) && allPrerequisitesRequired
-                && failedPrerequisiteBlocks && descendantsComplete && isolatedRemoval;
+                && failedPrerequisiteBlocks && descendantsComplete && isolatedRemoval
+                && transitivePrerequisites;
     }
 }

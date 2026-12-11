@@ -898,6 +898,19 @@ public final class MachineMaterialTransaction {
         boolean aggregateShortRejected = aggregateShort.status() == Status.SOURCE_UNAVAILABLE
                 && aggregateShortSource.count == 8;
 
+        ItemStack namedIron = iron.copy();
+        namedIron.set(net.minecraft.core.component.DataComponents.CUSTOM_NAME,
+                net.minecraft.network.chat.Component.literal("Batch component test"));
+        TestSource componentBatchSource = new TestSource(namedIron, 16);
+        TestDestination componentBatchFirst = new TestDestination();
+        TestDestination componentBatchSecond = new TestDestination();
+        Result componentBatch = transferAll(componentBatchSource,
+                List.of(componentBatchFirst, componentBatchSecond), List.of(namedIron, namedIron));
+        boolean componentBatchPreserved = componentBatch.status() == Status.SUCCESS
+                && componentBatchSource.count == 0
+                && sameExactStack(componentBatchFirst.stack(), namedIron)
+                && sameExactStack(componentBatchSecond.stack(), namedIron);
+
         TestSource extractThrowSource = new TestSource(iron, 16);
         extractThrowSource.throwOnExtract = true;
         Result extractThrow = transferAll(extractThrowSource,
@@ -1037,7 +1050,8 @@ public final class MachineMaterialTransaction {
         /* return comparisons && successOk && partialExtractionRolledBack
                 && partialInsertionRolledBack && recoveryRequired && blockedBeforeExtraction
                 && batchSuccessOk && batchRollbackOk && batchPreflightOk
-                && aggregateShortRejected && extractThrowSafe && insertThrowSafe
+                && aggregateShortRejected && componentBatchPreserved
+                && extractThrowSafe && insertThrowSafe
                 && partialRemoveRequiresRecovery && secondExtractThrowSafe
                 && wrongRemoveRequiresRecovery && restoreThrowRequiresRecovery
                 && removeThrowRequiresRecovery; */

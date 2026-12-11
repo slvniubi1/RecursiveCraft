@@ -150,6 +150,17 @@ public final class MachineExecutionAdapterRegistry {
             return expectedCount > 0 && destinations.size() == expectedCount;
         }
 
+        /** Validate that every requested ingredient has exactly one real input slot. */
+        public boolean matchesInputs(List<ItemStack> expectedInputs) {
+            if (expectedInputs == null || expectedInputs.isEmpty()
+                    || destinations.size() != expectedInputs.size()) return false;
+            for (ItemStack stack : expectedInputs) {
+                if (stack == null || stack.isEmpty()
+                        || stack.getCount() > stack.getMaxStackSize()) return false;
+            }
+            return true;
+        }
+
         /**
          * Build one destination per real Container slot. The slot indices must
          * be distinct; callers must pass the machine's actual ingredient slots,
@@ -261,6 +272,12 @@ public final class MachineExecutionAdapterRegistry {
         boolean inputCountValidation = plan.matchesInputCount(1)
                 && !plan.matchesInputCount(0) && !plan.matchesInputCount(2)
                 && !MaterialInputPlan.containerSlots(source, container, 0, 1).matchesInputCount(1);
+        boolean exactInputValidation = plan.matchesInputs(List.of(new ItemStack(
+                        net.minecraft.world.item.Items.IRON_INGOT)))
+                && !plan.matchesInputs(List.of())
+                && !plan.matchesInputs(List.of(ItemStack.EMPTY))
+                && !MaterialInputPlan.containerSlots(source, container, 0, 1)
+                        .matchesInputs(List.of(new ItemStack(net.minecraft.world.item.Items.IRON_INGOT)));
         boolean duplicateRejected = false;
         boolean physicalAliasRejected = false;
         boolean distinctSlotsAccepted = false;
@@ -284,7 +301,7 @@ public final class MachineExecutionAdapterRegistry {
         } catch (IllegalArgumentException ignored) { }
         try { MaterialInputPlan.containerSlots(source, container, 3); }
         catch (IllegalArgumentException expected) { outOfRangeRejected = true; }
-        return mapped && inputCountValidation && duplicateRejected && physicalAliasRejected
+        return mapped && inputCountValidation && exactInputValidation && duplicateRejected && physicalAliasRejected
                 && distinctSlotsAccepted && outOfRangeRejected && nullSourceRejected
                 && nullDestinationSourceRejected;
     }

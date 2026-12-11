@@ -3,6 +3,9 @@ package com.slvniubi1.recursivecraft.autocraft;
 import com.slvniubi1.recursivecraft.plan.RecipeStep;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.MinecraftServer;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.ListTag;
+import net.minecraft.nbt.Tag;
 import net.minecraft.world.item.ItemStack;
 import com.slvniubi1.recursivecraft.integration.machine.MachineExecutionAdapterRegistry;
 import com.slvniubi1.recursivecraft.integration.machine.MachineMaterialTransaction;
@@ -32,6 +35,8 @@ public final class MachineExecutionTaskManager {
     private static final long TERMINAL_RETENTION_TICKS = 6_000L;
     /** Output reservations are short-lived transaction guards, not durable task state. */
     private static final long OUTPUT_CLAIM_TIMEOUT_TICKS = 200L;
+    private static final String PERSISTED_TASKS_KEY = "recursivecraft_machine_tasks";
+    private static volatile MinecraftServer activeServer;
 
     private static final ConcurrentMap<UUID, MachineExecutionTask> TASKS =
             new ConcurrentHashMap<>();
@@ -51,6 +56,65 @@ public final class MachineExecutionTaskManager {
             MachineExecutionDependencyGraph.empty();
 
     private MachineExecutionTaskManager() {}
+
+    /**
+     * Save task history to the owning player's persistent data. Live adapter objects,
+     * output inventories, claims and dependency edges are intentionally not serialized.
+     */
+    public static void savePlayerTasks(ServerPlayer player) {
+        if (player == null || player.getServer() == null || !player.getServer().isSameThread()) return;
+        ListTag snapshots = new ListTag();
+        TASKS.values().stream()
+                .filter(task -> task.owner().equals(player.getUUID()))
+                .sorted(Comparator.comparingLong(MachineExecutionTask::createdTick)
+                        .thenComparing(task -> task.id().toString()))
+                .skip(Math.max(0, TASKS.values().stream()
+                        .filter(task -> task.owner().equals(player.getUUID())).count() - MAX_TASKS))
+                .forEach(task -> {
+                    CompoundTag entry = new CompoundTag();
+                    entry.put("snapshot", task.saveSnapshot());
+                    snapshots.add(entry);
+                });
+        player.getPersistentData().put(PERSISTED_TASKS_KEY, snapshots);
+    }
+
+    /**
+     * Restore durable task history after login. Any task that was nonterminal, or
+     * completed with outputs that were not durably escrowed, is failed closed: the
+     * machine session and item escrow cannot be reconstructed from a task snapshot.
+     */
+    public static void restorePlayerTasks(ServerPlayer player) {
+        if (player == null || player.getServer() == null || !player.getServer().isSameThread()) return;
+        ListTag snapshots = player.getPersistentData().getList(PERSISTED_TASKS_KEY, Tag.TAG_COMPOUND);
+        long now = Math.max(0, player.serverLevel().getGameTime());
+        int restored = 0;
+        for (int i = 0; i < snapshots.size() && restored < MAX_TASKS_PER_OWNER * 8; i++) {
+            CompoundTag entry = snapshots.getCompound(i);
+            if (!entry.contains("snapshot", Tag.TAG_COMPOUND)) continue;
+            Optional<MachineExecutionTask> decoded =
+                    MachineExecutionTask.loadSnapshot(entry.getCompound("snapshot"));
+            if (decoded.isEmpty()) continue;
+            MachineExecutionTask task = decoded.get();
+            if (!task.owner().equals(player.getUUID())) continue;
+            if (!task.terminal() || task.state() == MachineExecutionTask.State.COMPLETED) {
+                task = new MachineExecutionTask(task.id(), task.owner(), task.dimension(),
+                        task.position(), task.blockId(), task.recipeId(), task.totalCrafts(),
+                        task.completedCrafts(), MachineExecutionTask.State.FAILED,
+                        task.createdTick(), Math.max(task.updatedTick(), now),
+                        "服务器重启后未恢复机器会话或产物托管；已安全终止，请重新规划");
+            }
+            TASKS.putIfAbsent(task.id(), task);
+            restored++;
+        }
+        savePlayerTasks(player);
+    }
+
+    private static void persistOwner(UUID owner) {
+        MinecraftServer server = activeServer;
+        if (server == null || !server.isSameThread() || owner == null) return;
+        ServerPlayer player = server.getPlayerList().getPlayer(owner);
+        if (player != null) savePlayerTasks(player);
+    }
 
     /** Register a task only after the target has passed current server validation. */
     public static Optional<MachineExecutionTask> enqueue(ServerPlayer player, RecipeStep step) {
@@ -112,6 +176,7 @@ public final class MachineExecutionTaskManager {
                 return Optional.empty();
             }
             TASKS.put(task.id(), task);
+            savePlayerTasks(player);
             RecipeStep safeStep = new RecipeStep(step.id(), step.result().copy(),
                     List.copyOf(step.inputs()), step.station(), step.machineTarget());
             OPERATIONS.put(task.id(), new PendingOperation(safeStep, request));
@@ -577,6 +642,7 @@ public final class MachineExecutionTaskManager {
             if (task.state() == MachineExecutionTask.State.QUEUED) {
                 TASKS.put(taskId, task.transition(MachineExecutionTask.State.CANCELLED,
                         tick, "玩家取消"));
+                savePlayerTasks(player);
                 cleanupOperation(taskId);
                 fail(taskId, tick, "上游任务已取消，依赖链已安全终止");
                 return true;
@@ -598,6 +664,7 @@ public final class MachineExecutionTaskManager {
                 if (current == null || current.state() != MachineExecutionTask.State.RUNNING) return false;
                 TASKS.put(taskId, current.transition(MachineExecutionTask.State.CANCELLED,
                         tick, "玩家取消，机器已安全停止"));
+                savePlayerTasks(player);
                 cleanupOperation(taskId);
                 COMPLETED_OUTPUTS.remove(taskId);
                 fail(taskId, tick, "上游机器任务已安全取消，依赖链已终止");
@@ -622,6 +689,7 @@ public final class MachineExecutionTaskManager {
                 MachineExecutionTask updated = task.transition(next,
                         Math.max(gameTick, task.updatedTick()), message);
                 TASKS.put(taskId, updated);
+                persistOwner(updated.owner());
                 if (next == MachineExecutionTask.State.CANCELLED) {
                     fail(taskId, gameTick, "上游任务已取消，依赖链已安全终止");
                 }
@@ -642,6 +710,7 @@ public final class MachineExecutionTaskManager {
                 MachineExecutionTask updated = task.withProgress(completedCrafts,
                         Math.max(gameTick, task.updatedTick()), message);
                 TASKS.put(taskId, updated);
+                persistOwner(updated.owner());
                 return Optional.of(updated);
             } catch (IllegalArgumentException | IllegalStateException invalid) {
                 return Optional.empty();
@@ -740,6 +809,39 @@ public final class MachineExecutionTaskManager {
      * Advance one machine task per server tick. Synchronous adapters retain their
      * atomic commit path; lifecycle adapters are started once and polled over later ticks.
      */
+    /** FIFO dispatch with a stable UUID tie-breaker; prevents map iteration order from starving tasks. */
+    private static Comparator<MachineExecutionTask> queuedDispatchOrder() {
+        return Comparator.comparingLong(MachineExecutionTask::createdTick)
+                .thenComparing(task -> task.id().toString());
+    }
+
+    public static boolean schedulerFairnessSelfTest() {
+        UUID later = UUID.fromString("00000000-0000-0000-0000-000000000003");
+        UUID firstTie = UUID.fromString("00000000-0000-0000-0000-000000000001");
+        UUID secondTie = UUID.fromString("00000000-0000-0000-0000-000000000002");
+        var a = new MachineExecutionTask(later, UUID.randomUUID(),
+                net.minecraft.resources.ResourceLocation.parse("minecraft:overworld"),
+                new net.minecraft.core.BlockPos(0, 64, 0),
+                net.minecraft.resources.ResourceLocation.parse("minecraft:furnace"),
+                net.minecraft.resources.ResourceLocation.parse("minecraft:smelting/iron"),
+                1, 0, MachineExecutionTask.State.QUEUED, 20, 20, "");
+        var b = new MachineExecutionTask(firstTie, UUID.randomUUID(),
+                net.minecraft.resources.ResourceLocation.parse("minecraft:overworld"),
+                new net.minecraft.core.BlockPos(1, 64, 0),
+                net.minecraft.resources.ResourceLocation.parse("minecraft:furnace"),
+                net.minecraft.resources.ResourceLocation.parse("minecraft:smelting/gold"),
+                1, 0, MachineExecutionTask.State.QUEUED, 10, 10, "");
+        var c = new MachineExecutionTask(secondTie, UUID.randomUUID(),
+                net.minecraft.resources.ResourceLocation.parse("minecraft:overworld"),
+                new net.minecraft.core.BlockPos(2, 64, 0),
+                net.minecraft.resources.ResourceLocation.parse("minecraft:furnace"),
+                net.minecraft.resources.ResourceLocation.parse("minecraft:smelting/copper"),
+                1, 0, MachineExecutionTask.State.QUEUED, 10, 10, "");
+        List<MachineExecutionTask> ordered = new ArrayList<>(List.of(a, c, b));
+        ordered.sort(queuedDispatchOrder());
+        return ordered.equals(List.of(b, c, a));
+    }
+
     /** Pure dispatch gate shared by scheduling and its boundary tests. */
     static boolean isDispatchEligible(boolean prerequisitesReady, int activeLeases,
                                       UUID leaseOwner, UUID taskId) {
@@ -765,11 +867,13 @@ public final class MachineExecutionTaskManager {
                 && !isDispatchEligible(false, 0, null, task)
                 && !isDispatchEligible(true, MAX_CONCURRENT_MACHINE_TASKS, null, task)
                 && !isDispatchEligible(true, 0, competitor, task)
-                && !isDispatchEligible(true, 0, null, null);
+                && !isDispatchEligible(true, 0, null, null)
+                && schedulerFairnessSelfTest();
     }
 
     public static int tick(MinecraftServer server) {
         if (server == null || !server.isSameThread()) return 0;
+        activeServer = server;
         long now = server.overworld().getGameTime();
         prune(now);
         pruneOutputClaims(now);
@@ -778,8 +882,7 @@ public final class MachineExecutionTaskManager {
         for (MachineExecutionTask task : TASKS.values().stream()
                 .filter(candidate -> candidate.state() == MachineExecutionTask.State.RUNNING
                         && ACTIVE_OPERATIONS.containsKey(candidate.id()))
-                .sorted(Comparator.comparingLong(MachineExecutionTask::createdTick)
-                        .thenComparing(candidate -> candidate.id().toString()))
+                .sorted(queuedDispatchOrder())
                 .toList()) {
             ServerPlayer player = server.getPlayerList().getPlayer(task.owner());
             if (player == null) continue;
@@ -952,7 +1055,7 @@ public final class MachineExecutionTaskManager {
                     task.position(), commitValidation.blockEntity(), pending.request(),
                     prepared.operation());
             if (materialPlan == null || materialPlan.source() == null
-                    || !materialPlan.matchesInputCount(pending.request().expectedInputs().size())) {
+                    || !materialPlan.matchesInputs(pending.request().expectedInputs())) {
                 fail(task.id(), now, "机器适配器未提供完整的真实输入槽与库存来源映射");
                 return;
             }
@@ -1007,8 +1110,10 @@ public final class MachineExecutionTaskManager {
             if (task == null) return;
             if (!task.terminal()) {
                 try {
-                    TASKS.put(taskId, task.transition(MachineExecutionTask.State.FAILED,
-                            Math.max(now, task.updatedTick()), message));
+                    MachineExecutionTask failed = task.transition(MachineExecutionTask.State.FAILED,
+                            Math.max(now, task.updatedTick()), message);
+                    TASKS.put(taskId, failed);
+                    persistOwner(failed.owner());
                 } catch (IllegalArgumentException | IllegalStateException ignored) {
                     return;
                 }
@@ -1030,9 +1135,11 @@ public final class MachineExecutionTaskManager {
                     // session was rolled back; its own lifecycle must resolve first.
                     continue;
                 }
-                TASKS.put(descendantId, descendant.transition(MachineExecutionTask.State.FAILED,
-                        Math.max(now, descendant.updatedTick()),
-                        "上游机器任务失败或产物不可用，依赖链已安全终止"));
+                MachineExecutionTask failedDescendant = descendant.transition(
+                        MachineExecutionTask.State.FAILED, Math.max(now, descendant.updatedTick()),
+                        "上游机器任务失败或产物不可用，依赖链已安全终止");
+                TASKS.put(descendantId, failedDescendant);
+                persistOwner(failedDescendant.owner());
                 cleanupOperation(descendantId);
                 COMPLETED_OUTPUTS.remove(descendantId);
                 OUTPUT_CLAIMS.remove(descendantId);
