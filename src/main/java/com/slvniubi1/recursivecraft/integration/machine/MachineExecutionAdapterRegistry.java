@@ -130,10 +130,24 @@ public final class MachineExecutionAdapterRegistry {
                         BlockEntity blockEntity, Request request,
                         PreparedOperation prepared);
 
-        default void cancel(ServerPlayer player, ServerLevel level, BlockPos pos,
-                            BlockEntity blockEntity, Request request,
-                            PreparedOperation prepared) {
-            // Cancellation is opt-in. A default no-op never removes items from a machine.
+        /**
+         * Whether this adapter can safely cancel an operation after start().
+         * Adapters must return false unless they can guarantee that cancellation
+         * will not duplicate, delete, or silently discard machine contents.
+         */
+        default boolean canCancel() {
+            return false;
+        }
+
+        /**
+         * Attempt an adapter-owned cancellation. Return true only after the
+         * cancellation has been committed and the machine is in a known safe state.
+         * The default implementation deliberately refuses cancellation.
+         */
+        default boolean cancel(ServerPlayer player, ServerLevel level, BlockPos pos,
+                               BlockEntity blockEntity, Request request,
+                               PreparedOperation prepared) {
+            return false;
         }
     }
 
