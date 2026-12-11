@@ -87,6 +87,17 @@ public final class RefinedStorageMachineMaterialSource
     }
 
     /**
+     * Check whether the complete output stack can be accepted without changing RS.
+     * Used before removing verified output from a native machine.
+     */
+    public boolean canInsertFully(ItemStack stack) {
+        if (!valid(stack)) return false;
+        ItemResource resource = ItemResource.ofItemStack(stack);
+        long accepted = storage.insert(resource, stack.getCount(), Action.SIMULATE, Actor.EMPTY);
+        return accepted >= stack.getCount();
+    }
+
+    /**
      * Insert an output stack into RS and return the exact uninserted remainder.
      * The caller must retain or restore any non-empty remainder.
      */
