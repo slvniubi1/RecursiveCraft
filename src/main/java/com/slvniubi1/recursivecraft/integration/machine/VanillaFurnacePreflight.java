@@ -1,6 +1,5 @@
 package com.slvniubi1.recursivecraft.integration.machine;
 
-import net.minecraft.world.Container;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.block.entity.AbstractFurnaceBlockEntity;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
@@ -81,10 +80,12 @@ public final class VanillaFurnacePreflight {
         }
 
         ItemStack currentInput = furnace.getItem(0);
-        if (!currentInput.isEmpty()
-                && (!sameItemAndComponents(currentInput, plannedInput)
-                    || currentInput.getCount() + plannedInput.getCount() > currentInput.getMaxStackSize())) {
-            return result(Status.INPUT_SLOT_BLOCKED, "输入槽已有不兼容物品或剩余空间不足");
+        // Do not merge with an existing stack: the native furnace could process
+        // pre-existing player items as part of this task, making output ownership
+        // impossible to prove. A later material-source transaction must stage into
+        // an empty input slot and retain an exact rollback snapshot.
+        if (!isInputSlotAvailable(currentInput)) {
+            return result(Status.INPUT_SLOT_BLOCKED, "输入槽必须为空，避免把已有物品混入本次机器任务");
         }
         if (!furnace.canPlaceItem(0, plannedInput)) {
             return result(Status.INPUT_SLOT_BLOCKED, "熔炉拒绝将计划原料放入输入槽");
@@ -115,6 +116,10 @@ public final class VanillaFurnacePreflight {
                 && ItemStack.isSameItemSameComponents(first, second);
     }
 
+    static boolean isInputSlotAvailable(ItemStack existing) {
+        return existing != null && existing.isEmpty();
+    }
+
     static boolean canFitOutput(ItemStack existing, ItemStack expected) {
         if (expected == null || expected.isEmpty()) return false;
         if (existing == null || existing.isEmpty()) {
@@ -134,7 +139,10 @@ public final class VanillaFurnacePreflight {
         ItemStack iron = new ItemStack(net.minecraft.world.item.Items.IRON_INGOT, 32);
         ItemStack ironMore = new ItemStack(net.minecraft.world.item.Items.IRON_INGOT, 16);
         ItemStack gold = new ItemStack(net.minecraft.world.item.Items.GOLD_INGOT, 1);
-        return canFitOutput(ItemStack.EMPTY, iron)
+        return isInputSlotAvailable(ItemStack.EMPTY)
+                && !isInputSlotAvailable(iron)
+                && !isInputSlotAvailable(gold)
+                && canFitOutput(ItemStack.EMPTY, iron)
                 && canFitOutput(iron, ironMore)
                 && !canFitOutput(iron, gold)
                 && !canFitOutput(new ItemStack(net.minecraft.world.item.Items.IRON_INGOT, 60),
