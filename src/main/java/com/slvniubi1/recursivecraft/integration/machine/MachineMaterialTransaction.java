@@ -208,7 +208,15 @@ public final class MachineMaterialTransaction {
 
         List<ItemStack> extracted = new ArrayList<>(wanted.size());
         for (int i = 0; i < wanted.size(); i++) {
-            ItemStack actual = safeCopy(source.extract(wanted.get(i).copy()));
+            ItemStack actual;
+            try {
+                actual = safeCopy(source.extract(wanted.get(i).copy()));
+            } catch (Throwable error) {
+                // The source may have removed some or all of this stack before
+                // throwing. Never restore the requested amount speculatively.
+                return rollbackBatch(source, destinations, extracted, List.of(),
+                        "第 " + (i + 1) + " 组原料提取时发生异常，当前库存状态未知", List.of(), true);
+            }
             if (!sameExactStack(actual, wanted.get(i))) {
                 if (!actual.isEmpty()) extracted.add(actual);
                 return rollbackBatch(source, destinations, extracted, List.of(),
@@ -223,7 +231,11 @@ public final class MachineMaterialTransaction {
             try {
                 remainder = safeCopy(destinations.get(i).insert(extracted.get(i).copy()));
             } catch (Throwable error) {
-                remainder = extracted.get(i).copy();
+                // insert may have accepted an unknown portion before throwing.
+                // Exclude this stack from automatic restoration to prevent duplication.
+                extracted.set(i, ItemStack.EMPTY);
+                return rollbackBatch(source, destinations, extracted, insertedIndexes,
+                        "第 " + (i + 1) + " 个输入位置投料时发生异常，目标槽状态未知", List.of(), true);
             }
             if (remainder.isEmpty()) {
                 insertedIndexes.add(i);
@@ -265,18 +277,25 @@ public final class MachineMaterialTransaction {
     private static Result rollbackBatch(Source source, List<? extends Destination> destinations,
                                         List<ItemStack> extracted, List<Integer> insertedIndexes,
                                         String reason) {
-        return rollbackBatch(source, destinations, extracted, insertedIndexes, reason, List.of());
+        return rollbackBatch(source, destinations, extracted, insertedIndexes, reason, List.of(), false);
     }
 
     private static Result rollbackBatch(Source source, List<? extends Destination> destinations,
                                         List<ItemStack> extracted, List<Integer> insertedIndexes,
                                         String reason, List<ItemStack> additionalItems) {
+        return rollbackBatch(source, destinations, extracted, insertedIndexes, reason, additionalItems, false);
+    }
+
+    private static Result rollbackBatch(Source source, List<? extends Destination> destinations,
+                                        List<ItemStack> extracted, List<Integer> insertedIndexes,
+                                        String reason, List<ItemStack> additionalItems,
+                                        boolean initiallyUncertain) {
         List<ItemStack> toRestore = new ArrayList<>();
         for (ItemStack stack : additionalItems) {
             if (stack != null && !stack.isEmpty()) toRestore.add(stack.copy());
         }
         java.util.Set<Integer> inserted = new java.util.HashSet<>(insertedIndexes);
-        boolean destinationStateUncertain = false;
+        boolean destinationStateUncertain = initiallyUncertain;
         for (int i = extracted.size() - 1; i >= 0; i--) {
             if (!inserted.contains(i)) continue;
             ItemStack expected = extracted.get(i);
@@ -366,6 +385,7 @@ public final class MachineMaterialTransaction {
         private int count;
         private boolean partialExtract;
         private boolean refuseRestore;
+        private boolean throwOnExtract;
 
         private TestSource(ItemStack template, int count) {
             this.template = template.copy();
@@ -381,6 +401,10 @@ public final class MachineMaterialTransaction {
 
         @Override
         public ItemStack extract(ItemStack requested) {
+            if (throwOnExtract) {
+                if (count > 0) count--;
+                throw new IllegalStateException("simulated extraction failure");
+            }
             int amount = Math.min(count, requested.getCount());
             if (partialExtract && amount > 1) amount--;
             count -= amount;
@@ -401,6 +425,7 @@ public final class MachineMaterialTransaction {
         private int count;
         private boolean blocked;
         private boolean partialInsert;
+        private boolean throwOnInsert;
 
         @Override
         public boolean canAccept(ItemStack stack) {
@@ -409,6 +434,11 @@ public final class MachineMaterialTransaction {
 
         @Override
         public ItemStack insert(ItemStack stack) {
+            if (throwOnInsert) {
+                int acceptedBeforeFailure = Math.max(1, stack.getCount() / 2);
+                count += acceptedBeforeFailure;
+                throw new IllegalStateException("simulated insertion failure");
+            }
             int accepted = partialInsert ? Math.max(0, stack.getCount() / 2) : stack.getCount();
             count += accepted;
             ItemStack remainder = stack.copy();
@@ -499,8 +529,32 @@ public final class MachineMaterialTransaction {
         boolean batchPreflightOk = batchPreflight.status() == Status.DESTINATION_BLOCKED
                 && batchPreflightSource.count == 16 && batchPreflightFirst.count == 0;
 
+        TestSource aggregateShortSource = new TestSource(iron, 8);
+        Result aggregateShort = transferAll(aggregateShortSource,
+                List.of(new TestDestination(), new TestDestination()), List.of(iron, iron));
+        boolean aggregateShortRejected = aggregateShort.status() == Status.SOURCE_UNAVAILABLE
+                && aggregateShortSource.count == 8;
+
+        TestSource extractThrowSource = new TestSource(iron, 16);
+        extractThrowSource.throwOnExtract = true;
+        Result extractThrow = transferAll(extractThrowSource,
+                List.of(new TestDestination(), new TestDestination()), List.of(iron, iron));
+        boolean extractThrowSafe = extractThrow.status() == Status.RECOVERY_REQUIRED
+                && extractThrowSource.count == 15;
+
+        TestSource insertThrowSource = new TestSource(iron, 16);
+        TestDestination insertThrowFirst = new TestDestination();
+        TestDestination insertThrowSecond = new TestDestination();
+        insertThrowFirst.throwOnInsert = true;
+        Result insertThrow = transferAll(insertThrowSource,
+                List.of(insertThrowFirst, insertThrowSecond), List.of(iron, iron));
+        boolean insertThrowSafe = insertThrow.status() == Status.RECOVERY_REQUIRED
+                && insertThrowSource.count == 8 && insertThrowFirst.count == 4
+                && insertThrowSecond.count == 0;
+
         return comparisons && successOk && partialExtractionRolledBack
                 && partialInsertionRolledBack && recoveryRequired && blockedBeforeExtraction
-                && batchSuccessOk && batchRollbackOk && batchPreflightOk;
+                && batchSuccessOk && batchRollbackOk && batchPreflightOk
+                && aggregateShortRejected && extractThrowSafe && insertThrowSafe;
     }
 }
