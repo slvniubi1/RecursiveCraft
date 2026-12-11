@@ -357,9 +357,19 @@ public final class MachineExecutionAdapterRegistry {
     }
 
     private static List<ItemStack> copy(List<ItemStack> stacks) {
-        // Keep adapter boundaries bounded and ensure callers never receive null/empty stacks.
-        return stacks == null ? List.of()
-                : stacks.stream().filter(stack -> stack != null && !stack.isEmpty())
-                        .limit(64).map(ItemStack::copy).toList();
+        // Never truncate adapter data: silently dropping an output could make an
+        // incomplete or over-producing operation appear to match the plan.
+        if (stacks == null) return List.of();
+        if (stacks.size() > 64) {
+            throw new IllegalArgumentException("机器执行数据超过 64 个物品堆栈");
+        }
+        List<ItemStack> copied = new java.util.ArrayList<>(stacks.size());
+        for (ItemStack stack : stacks) {
+            if (stack == null) {
+                throw new IllegalArgumentException("机器执行数据包含 null 物品堆栈");
+            }
+            if (!stack.isEmpty()) copied.add(stack.copy());
+        }
+        return List.copyOf(copied);
     }
 }
