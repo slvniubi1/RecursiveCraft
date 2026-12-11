@@ -201,9 +201,13 @@ public final class MachineTasksScreen extends RcScreen {
         }
 
         if (tasks.isEmpty()) {
-            g.drawString(font, "当前没有机器任务", left + PAD + 6, listTop + 8, 0xFFB8C7D2, true);
-            g.drawString(font, "从配方规划结果中选择机器工序并提交后，任务会显示在这里。",
-                    left + PAD + 6, listTop + 22, 0xFF7F8D99, false);
+            g.fill(left + PAD, listTop, left + panelW - PAD, listTop + 48, 0xFF1B2832);
+            g.fill(left + PAD, listTop, left + PAD + 3, listTop + 48, 0xFF62D5B2);
+            g.drawString(font, "任务队列为空", left + PAD + 12, listTop + 8, 0xFFE6F0F5, true);
+            g.drawString(font, "先在配方规划中选择机器工序，再提交执行。",
+                    left + PAD + 12, listTop + 23, 0xFF9EADB8, false);
+            g.drawString(font, "提交后可在此查看进度、状态与失败原因。",
+                    left + PAD + 12, listTop + 35, 0xFF7F8D99, false);
         }
 
         int count = Math.min(VISIBLE, Math.max(0, tasks.size() - scroll));

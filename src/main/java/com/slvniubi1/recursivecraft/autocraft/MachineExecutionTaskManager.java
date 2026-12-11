@@ -58,6 +58,48 @@ public final class MachineExecutionTaskManager {
     private MachineExecutionTaskManager() {}
 
     /**
+     * Export the immutable dependency graph for a future world-level SavedData owner.
+     * This snapshot contains graph structure only; it does not imply that live machine
+     * sessions, escrow contents, output claims or inventory mutations are durable.
+     */
+    public static CompoundTag saveDependencyGraphSnapshot() {
+        return DEPENDENCIES.saveSnapshot();
+    }
+
+    /**
+     * Restore a graph only when every referenced task is already present in memory.
+     * Rejecting orphan vertices prevents a partially restored graph from unblocking work.
+     */
+    public static boolean restoreDependencyGraphSnapshot(CompoundTag snapshot) {
+        Optional<MachineExecutionDependencyGraph> decoded =
+                MachineExecutionDependencyGraph.loadSnapshot(snapshot);
+        if (decoded.isEmpty()) return false;
+        synchronized (TASKS) {
+            if (!TASKS.keySet().containsAll(decoded.get().taskIds())) return false;
+            DEPENDENCIES = decoded.get();
+            return true;
+        }
+    }
+
+    /** Pure codec checks; deliberately does not mutate the live task manager. */
+    public static boolean dependencyGraphPersistenceBoundarySelfTest() {
+        UUID upstream = UUID.randomUUID();
+        UUID downstream = UUID.randomUUID();
+        MachineExecutionDependencyGraph graph = MachineExecutionDependencyGraph.empty()
+                .withTask(upstream).withTask(downstream)
+                .withDependency(upstream, downstream);
+        CompoundTag saved = graph.saveSnapshot();
+        Optional<MachineExecutionDependencyGraph> restored =
+                MachineExecutionDependencyGraph.loadSnapshot(saved);
+        boolean roundTrip = restored.isPresent()
+                && restored.get().prerequisitesOf(downstream).contains(upstream);
+        CompoundTag malformed = saved.copy();
+        malformed.putString("schema", "1");
+        boolean malformedRejected = MachineExecutionDependencyGraph.loadSnapshot(malformed).isEmpty();
+        return roundTrip && malformedRejected;
+    }
+
+    /**
      * Save task history to the owning player's persistent data. Live adapter objects,
      * output inventories, claims and dependency edges are intentionally not serialized.
      */

@@ -78,8 +78,10 @@ public final class MachineExecutionDependencyGraph {
     public static Optional<MachineExecutionDependencyGraph> loadSnapshot(CompoundTag root) {
         if (root == null || !root.contains("schema", Tag.TAG_INT) || root.getInt("schema") != 1
                 || !root.contains("tasks", Tag.TAG_LIST)) return Optional.empty();
-        ListTag tasks = root.getList("tasks", Tag.TAG_COMPOUND);
-        if (tasks.size() > MAX_TASKS) return Optional.empty();
+        Tag rawTasks = root.get("tasks");
+        if (!(rawTasks instanceof ListTag tasks)
+                || (tasks.size() > 0 && tasks.getElementType() != Tag.TAG_COMPOUND)
+                || tasks.size() > MAX_TASKS) return Optional.empty();
         MachineExecutionDependencyGraph graph = empty();
         try {
             for (int i = 0; i < tasks.size(); i++) {
@@ -373,9 +375,14 @@ public final class MachineExecutionDependencyGraph {
         ListTag duplicateTasks = duplicateGraph.getList("tasks", Tag.TAG_COMPOUND);
         duplicateTasks.add(duplicateTasks.getCompound(0).copy());
         boolean duplicateTaskRejected = loadSnapshot(duplicateGraph).isEmpty();
+        CompoundTag wrongTaskListType = graph.saveSnapshot();
+        ListTag invalidTasks = new ListTag();
+        invalidTasks.add(StringTag.valueOf("not-a-task-compound"));
+        wrongTaskListType.put("tasks", invalidTasks);
+        boolean wrongTaskListTypeRejected = loadSnapshot(wrongTaskListType).isEmpty();
         return gated && ordered && duplicateRejected && unknownRejected && cycleRejected
                 && nullEdgeRejected && selfEdgeRejected && graphRoundTrip
-                && malformedGraphRejected && duplicateTaskRejected
+                && malformedGraphRejected && duplicateTaskRejected && wrongTaskListTypeRejected
                 && graph.prerequisitesOf(c).equals(Set.of(b)) && allPrerequisitesRequired
                 && failedPrerequisiteBlocks && descendantsComplete && isolatedRemoval
                 && transitivePrerequisites && stableIteration && stableFanIn && stableDescendants
