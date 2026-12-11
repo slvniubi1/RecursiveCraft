@@ -50,6 +50,9 @@ public final class RecursiveCraft {
                         "com.slvniubi1.recursivecraft.integration.machine.RefinedStorageAutocrafterReadIntegration");
                 integration.getMethod("register").invoke(null);
                 System.out.println("[RCC] Refined Storage autocrafter read adapter registered");
+                Class<?> furnaceExecution = Class.forName(
+                        "com.slvniubi1.recursivecraft.integration.machine.VanillaMachineExecutionIntegration");
+                furnaceExecution.getMethod("register").invoke(null);
             } catch (Throwable error) {
                 System.err.println("[RCC] Refined Storage autocrafter read adapter unavailable: " + error);
             }
