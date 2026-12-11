@@ -309,9 +309,17 @@ public final class MachineExecutionAdapterRegistry {
         catch (IllegalArgumentException expected) { outOfRangeRejected = true; }
         boolean nullRegistryLookupsSafe = !supports(null) && !supportsLifecycle(null)
                 && lifecycleAdapter(null) == null;
+        boolean oversizedSlotMappingRejected = false;
+        net.minecraft.world.SimpleContainer oversizedContainer = new net.minecraft.world.SimpleContainer(65);
+        int[] allSlots = java.util.stream.IntStream.range(0, 65).toArray();
+        try {
+            MaterialInputPlan.containerSlots(source, oversizedContainer, allSlots);
+        } catch (IllegalArgumentException expected) {
+            oversizedSlotMappingRejected = true;
+        }
         return mapped && inputCountValidation && exactInputValidation && duplicateRejected && physicalAliasRejected
                 && distinctSlotsAccepted && outOfRangeRejected && nullSourceRejected
-                && nullDestinationSourceRejected && nullRegistryLookupsSafe;
+                && nullDestinationSourceRejected && nullRegistryLookupsSafe && oversizedSlotMappingRejected;
     }
 
     private MachineExecutionAdapterRegistry() {}
