@@ -5,6 +5,7 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.world.item.ItemStack;
 import com.slvniubi1.recursivecraft.integration.machine.MachineExecutionAdapterRegistry;
+import com.slvniubi1.recursivecraft.integration.machine.MachineMaterialTransaction;
 
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -211,6 +212,8 @@ public final class MachineExecutionTaskManager {
 
     private static final ConcurrentMap<UUID, UUID> OUTPUT_CLAIMS = new ConcurrentHashMap<>();
     private static final ConcurrentMap<UUID, OutputClaim> CLAIM_TOKENS = new ConcurrentHashMap<>();
+    /** Claims with uncertain destination state stay locked until explicit recovery. */
+    private static final java.util.Set<UUID> RECOVERY_HELD_CLAIMS = ConcurrentHashMap.newKeySet();
 
     /**
      * Reserve a completed task's verified outputs without consuming them.
@@ -235,21 +238,118 @@ public final class MachineExecutionTaskManager {
         }
     }
 
-    /** Consume the reservation and its stored outputs after downstream commit succeeds. */
+    /** Consume a reservation after downstream投料成功, retaining any unconsumed outputs. */
     public static boolean commitOutputClaim(ServerPlayer player, UUID token) {
-        if (player == null || token == null || player.getServer() == null
-                || !player.getServer().isSameThread()) return false;
+        return commitOutputClaim(player, token, List.of());
+    }
+
+    /** Commit only the consumed portion; leftover verified outputs remain claimable. */
+    public static boolean commitOutputClaim(ServerPlayer player, UUID token,
+                                             List<ItemStack> remainingOutputs) {
+        if (player == null || token == null || remainingOutputs == null
+                || player.getServer() == null || !player.getServer().isSameThread()) return false;
         synchronized (TASKS) {
             OutputClaim claim = CLAIM_TOKENS.get(token);
             if (claim == null || !token.equals(OUTPUT_CLAIMS.get(claim.taskId()))) return false;
             MachineExecutionTask task = TASKS.get(claim.taskId());
             if (task == null || !task.owner().equals(player.getUUID())
                     || task.state() != MachineExecutionTask.State.COMPLETED) return false;
+            List<ItemStack> leftovers = copyStacks(remainingOutputs);
             CLAIM_TOKENS.remove(token);
             OUTPUT_CLAIMS.remove(claim.taskId(), token);
-            COMPLETED_OUTPUTS.remove(claim.taskId());
+            RECOVERY_HELD_CLAIMS.remove(token);
+            if (leftovers.isEmpty()) COMPLETED_OUTPUTS.remove(claim.taskId());
+            else COMPLETED_OUTPUTS.put(claim.taskId(), leftovers);
             return true;
         }
+    }
+
+    /**
+     * Move actual upstream output stacks into downstream machine input destinations.
+     * The upstream claim is consumed only after MachineMaterialTransaction reports
+     * SUCCESS. A clean rollback releases the claim; uncertain recovery keeps it locked
+     * so a later retry cannot duplicate items.
+     */
+    public static Optional<MachineMaterialTransaction.Result> transferClaimedOutputs(
+            ServerPlayer player, UUID upstreamTaskId,
+            List<? extends MachineMaterialTransaction.Destination> destinations,
+            List<ItemStack> requestedStacks) {
+        if (player == null || upstreamTaskId == null || destinations == null
+                || requestedStacks == null || player.getServer() == null
+                || !player.getServer().isSameThread()) return Optional.empty();
+        Optional<OutputClaim> reserved = reserveCompletedOutputs(player, upstreamTaskId);
+        if (reserved.isEmpty()) return Optional.empty();
+        OutputClaim claim = reserved.get();
+        List<ItemStack> available = new ArrayList<>(claim.outputs());
+        MachineMaterialTransaction.Source source = new MachineMaterialTransaction.Source() {
+            @Override public ItemStack simulateExtract(ItemStack requested) {
+                return countFrom(available, requested, false);
+            }
+            @Override public ItemStack extract(ItemStack requested) {
+                return countFrom(available, requested, true);
+            }
+            @Override public ItemStack restore(ItemStack stack) {
+                if (stack == null || stack.isEmpty()) return ItemStack.EMPTY;
+                int remaining = stack.getCount();
+                for (ItemStack stored : available) {
+                    if (ItemStack.isSameItemSameComponents(stored, stack)
+                            && stored.getCount() < stored.getMaxStackSize()) {
+                        int moved = Math.min(remaining, stored.getMaxStackSize() - stored.getCount());
+                        stored.grow(moved);
+                        remaining -= moved;
+                        if (remaining == 0) return ItemStack.EMPTY;
+                    }
+                }
+                while (remaining > 0) {
+                    int moved = Math.min(remaining, stack.getMaxStackSize());
+                    ItemStack part = stack.copy();
+                    part.setCount(moved);
+                    available.add(part);
+                    remaining -= moved;
+                }
+                return ItemStack.EMPTY;
+            }
+        };
+        MachineMaterialTransaction.Result result;
+        try {
+            result = MachineMaterialTransaction.transferAll(source, destinations, requestedStacks);
+        } catch (RuntimeException failure) {
+            rollbackOutputClaim(player, claim.token());
+            return Optional.empty();
+        }
+        if (result.status() == MachineMaterialTransaction.Status.SUCCESS) {
+            if (!commitOutputClaim(player, claim.token(), available)) {
+                RECOVERY_HELD_CLAIMS.add(claim.token());
+            }
+        } else if (result.status() == MachineMaterialTransaction.Status.RECOVERY_REQUIRED) {
+            RECOVERY_HELD_CLAIMS.add(claim.token());
+        } else {
+            rollbackOutputClaim(player, claim.token());
+        }
+        return Optional.of(result);
+    }
+
+    private static ItemStack countFrom(List<ItemStack> available, ItemStack requested, boolean extract) {
+        if (requested == null || requested.isEmpty()) return ItemStack.EMPTY;
+        int needed = requested.getCount();
+        int found = 0;
+        for (ItemStack stack : available) {
+            if (!ItemStack.isSameItemSameComponents(stack, requested)) continue;
+            found += stack.getCount();
+            if (found >= needed) break;
+        }
+        if (found < needed) return ItemStack.EMPTY;
+        if (!extract) return requested.copy();
+        int remaining = needed;
+        for (int i = 0; i < available.size() && remaining > 0; i++) {
+            ItemStack stack = available.get(i);
+            if (!ItemStack.isSameItemSameComponents(stack, requested)) continue;
+            int moved = Math.min(remaining, stack.getCount());
+            stack.shrink(moved);
+            remaining -= moved;
+        }
+        available.removeIf(ItemStack::isEmpty);
+        return requested.copy();
     }
 
     /** Release a reservation after downstream preparation/commit fails; outputs remain available. */
@@ -370,7 +470,8 @@ public final class MachineExecutionTaskManager {
         if (currentTick < 0) return 0;
         synchronized (TASKS) {
             List<UUID> expired = CLAIM_TOKENS.values().stream()
-                    .filter(claim -> currentTick >= claim.reservedTick()
+                    .filter(claim -> !RECOVERY_HELD_CLAIMS.contains(claim.token())
+                            && currentTick >= claim.reservedTick()
                             && currentTick - claim.reservedTick() > OUTPUT_CLAIM_TIMEOUT_TICKS)
                     .map(OutputClaim::token).toList();
             int released = 0;
@@ -872,6 +973,7 @@ public final class MachineExecutionTaskManager {
         COMPLETED_OUTPUTS.clear();
         OUTPUT_CLAIMS.clear();
         CLAIM_TOKENS.clear();
+        RECOVERY_HELD_CLAIMS.clear();
         DEPENDENCIES = MachineExecutionDependencyGraph.empty();
     }
 }
