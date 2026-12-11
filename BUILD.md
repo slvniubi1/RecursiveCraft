@@ -1,5 +1,7 @@
 # 本地开发说明
 
+开发路线（五条功能主线与独立构建工具维护计划）见 [DEVELOPMENT_ROADMAP.md](DEVELOPMENT_ROADMAP.md)。
+
 这是 RecursiveCraft **0.34.0** 的完整工程包（Refined Storage 1.21.1 NeoForge 附属，源码 + 构建脚本 + 依赖 + 成品 jar）。
 模组功能与命令用法见 [README.md](README.md)，这里只讲怎么在自己电脑上跑起来。
 
@@ -8,7 +10,7 @@
 | 项 | 要求 |
 |---|---|
 | JDK | **21**（必须，NeoForge 21.1 要求） |
-| Gradle | 不需要单独装，仓库自带 wrapper（9.3.0） |
+| Gradle | 不需要单独装，仓库自带 wrapper（当前为 9.3.0；升级计划见开发路线） |
 | 网络 | **仅首次构建**需要：下载 Gradle 发行包、NeoForge 21.1.229、Minecraft 1.21.1 资源，合计约 500 MB |
 | 磁盘 | 建议预留 3 GB（Gradle 缓存 + 反编译产物 + 运行目录） |
 

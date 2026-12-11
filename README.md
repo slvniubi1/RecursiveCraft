@@ -3,6 +3,8 @@
 **Refined Storage 的附属模组**，给 RS 网络加上递归合成规划能力。Minecraft 1.21.1 / NeoForge，
 必须配合 Refined Storage 2.0+ 使用。
 
+开发路线与构建工具维护计划见 [DEVELOPMENT_ROADMAP.md](DEVELOPMENT_ROADMAP.md)。
+
 > 它与 Modrinth 上的 RS Integration **没有任何代码关系**：本项目是独立编写的 RS 附属，
 > 不是它的分支或改名版。RS Integration 采用 All-Rights-Reserved 专有许可，明确禁止修改与再分发；
 > 本项目从零实现，只用了 Minecraft 原生 `RecipeManager` 与 RS 的公开 API。
