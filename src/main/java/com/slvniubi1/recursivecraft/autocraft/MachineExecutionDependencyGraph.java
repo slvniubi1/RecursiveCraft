@@ -197,7 +197,17 @@ public final class MachineExecutionDependencyGraph {
         try { graph.withDependency(a, b); } catch (IllegalArgumentException expected) { duplicateRejected = true; }
         try { graph.withDependency(UUID.randomUUID(), c); } catch (IllegalArgumentException expected) { unknownRejected = true; }
         try { graph.withDependency(c, a); } catch (IllegalArgumentException expected) { cycleRejected = true; }
+        UUID left = UUID.randomUUID(), right = UUID.randomUUID(), join = UUID.randomUUID();
+        MachineExecutionDependencyGraph multi = empty().withTask(left).withTask(right).withTask(join)
+                .withDependency(left, join).withDependency(right, join);
+        Map<UUID, MachineExecutionTask.State> multiStates = Map.of(
+                left, MachineExecutionTask.State.COMPLETED,
+                right, MachineExecutionTask.State.COMPLETED,
+                join, MachineExecutionTask.State.QUEUED);
+        boolean allPrerequisitesRequired = multi.prerequisitesOf(join).size() == 2
+                && !multi.isReady(join, multiStates, Set.of(left))
+                && multi.isReady(join, multiStates, Set.of(left, right));
         return gated && ordered && duplicateRejected && unknownRejected && cycleRejected
-                && graph.prerequisitesOf(c).equals(Set.of(b));
+                && graph.prerequisitesOf(c).equals(Set.of(b)) && allPrerequisitesRequired;
     }
 }
