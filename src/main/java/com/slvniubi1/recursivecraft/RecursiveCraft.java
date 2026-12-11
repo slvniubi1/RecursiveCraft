@@ -155,7 +155,7 @@ public final class RecursiveCraft {
 
 
     /** 验证机器执行数据的边界拒绝、空栈过滤和防御性复制。 */
-    private static void machineExecutionBoundarySelfTest() {
+    private static void machineExecutionBoundarySelfTest(net.minecraft.server.MinecraftServer server) {
         var original = new ItemStack(net.minecraft.world.item.Items.IRON_INGOT, 4);
         var validStacks = java.util.List.of(original, ItemStack.EMPTY);
         var request = new com.slvniubi1.recursivecraft.integration.machine.MachineExecutionAdapterRegistry
@@ -542,7 +542,7 @@ public final class RecursiveCraft {
                 .MachineExecutionDependencyGraph.selfTest();
         System.out.println("[RCC] dependency graph snapshot selftest: "
                 + (dependencyGraphSnapshotOk ? "OK" : "MISMATCH"));
-        machineExecutionBoundarySelfTest();
+        machineExecutionBoundarySelfTest(event.getServer());
         boolean outputClaimCleanupOk = com.slvniubi1.recursivecraft.autocraft
                 .MachineExecutionTaskManager.outputClaimCleanupSelfTest();
         System.out.println("[RCC] machine output claim cleanup selftest: "
