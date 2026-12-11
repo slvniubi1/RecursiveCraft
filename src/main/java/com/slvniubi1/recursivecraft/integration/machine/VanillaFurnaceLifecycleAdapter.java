@@ -33,18 +33,21 @@ public final class VanillaFurnaceLifecycleAdapter
         private final ItemStack input;
         private final ItemStack output;
         private final ItemStack initialOutput;
+        private final long crafts;
         private long startedAt = -1L;
 
-        private Prepared(ItemStack input, ItemStack output, ItemStack initialOutput) {
+        private Prepared(ItemStack input, ItemStack output, ItemStack initialOutput, long crafts) {
             this.input = input.copy();
             this.output = output.copy();
             this.initialOutput = initialOutput.copy();
+            this.crafts = crafts;
             // Start the timeout only after the real input transfer succeeds.
         }
 
         private ItemStack input() { return input.copy(); }
         private ItemStack output() { return output.copy(); }
         private ItemStack initialOutput() { return initialOutput.copy(); }
+        private long crafts() { return crafts; }
         private long startedAt() { return startedAt; }
         private void markStarted(long gameTime) { startedAt = gameTime; }
     }
@@ -60,10 +63,9 @@ public final class VanillaFurnaceLifecycleAdapter
         }
         List<ItemStack> inputs = request.expectedInputs();
         List<ItemStack> outputs = request.expectedOutputs();
-        if (inputs.size() != 1 || outputs.size() != 1
-                || inputs.get(0).getCount() != 1) {
+        if (inputs.size() != 1 || outputs.size() != 1) {
             return rejected(MachineExecutionAdapterRegistry.Status.RECIPE_UNAVAILABLE,
-                    "当前原版机器执行阶段仅支持单次、单原料、单产物配方");
+                    "当前原版机器执行阶段仅支持单输入堆栈、单产物堆栈配方");
         }
 
         ResourceLocation blockId = BuiltInRegistries.BLOCK.getKey(furnace.getBlockState().getBlock());
@@ -82,11 +84,24 @@ public final class VanillaFurnaceLifecycleAdapter
                 .filter(candidate -> candidate.id().equals(request.recipeId()))
                 .findFirst().orElse(null);
         if (recipe == null || recipe.ingredients().size() != 1
-                || recipe.results().size() != 1
-                || recipe.ingredients().get(0).count() != inputs.get(0).getCount()
-                || recipe.results().get(0).getCount() != outputs.get(0).getCount()) {
+                || recipe.results().size() != 1) {
             return rejected(MachineExecutionAdapterRegistry.Status.RECIPE_UNAVAILABLE,
-                    "当前任务数量与原版机器配方的单次产出不一致");
+                    "当前原版机器配方必须恰好包含一个输入和一个产物");
+        }
+        int inputPerCraft = recipe.ingredients().get(0).count();
+        int outputPerCraft = recipe.results().get(0).getCount();
+        int totalInput = inputs.get(0).getCount();
+        int totalOutput = outputs.get(0).getCount();
+        if (inputPerCraft < 1 || totalInput < inputPerCraft
+                || totalInput % inputPerCraft != 0) {
+            return rejected(MachineExecutionAdapterRegistry.Status.RECIPE_UNAVAILABLE,
+                    "原料总量必须是原版配方单次用量的整数倍");
+        }
+        long crafts = totalInput / inputPerCraft;
+        if ((long) outputPerCraft * crafts != totalOutput
+                || totalOutput > outputs.get(0).getMaxStackSize()) {
+            return rejected(MachineExecutionAdapterRegistry.Status.RECIPE_UNAVAILABLE,
+                    "计划产物数量与多次原版配方产出不一致或超出单槽容量");
         }
 
         RefinedStorageMachineMaterialSource source =
@@ -102,7 +117,7 @@ public final class VanillaFurnaceLifecycleAdapter
 
         return new MachineExecutionAdapterRegistry.Preparation(
                 MachineExecutionAdapterRegistry.Status.SUCCESS,
-                new Prepared(inputs.get(0), outputs.get(0), furnace.getItem(2)),
+                new Prepared(inputs.get(0), outputs.get(0), furnace.getItem(2), crafts),
                 "原料、配方、燃料、产物空间及唯一 RS 网络预检通过");
     }
 
@@ -216,7 +231,7 @@ public final class VanillaFurnaceLifecycleAdapter
             }
             return new MachineExecutionAdapterRegistry.TickResult(
                     MachineExecutionAdapterRegistry.TickResult.Phase.COMPLETED,
-                    1, List.of(actual), "原版加工完成，真实产物已核验并存入 RS 网络");
+                    prepared.crafts(), List.of(actual), "原版连续加工完成，共核验 " + prepared.crafts() + " 批产物并存入 RS 网络");
         }
 
         if (prepared.startedAt() < 0L) {
