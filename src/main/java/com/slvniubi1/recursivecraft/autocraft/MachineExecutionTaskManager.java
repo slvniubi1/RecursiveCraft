@@ -289,8 +289,14 @@ public final class MachineExecutionTaskManager {
                 return 1;
             }
             if (tick.phase() == MachineExecutionAdapterRegistry.TickResult.Phase.RUNNING) {
-                progress(task.id(), Math.min(task.totalCrafts(), tick.completedCrafts()), now,
-                        tick.message().isBlank() ? "机器正在原生加工" : tick.message());
+                // A lifecycle adapter must report monotonic, verified progress.
+                // Silently ignoring a rejected update can leave a task running after
+                // its observed output count has regressed (for example, an output
+                // slot was modified while the machine was processing).
+                if (progress(task.id(), Math.min(task.totalCrafts(), tick.completedCrafts()), now,
+                        tick.message().isBlank() ? "机器正在原生加工" : tick.message()).isEmpty()) {
+                    fail(task.id(), now, "机器回报的已核验进度发生回退或超出任务范围，已停止自动执行");
+                }
                 return 1;
             }
             boolean verified = matchesExpectedOutputs(
