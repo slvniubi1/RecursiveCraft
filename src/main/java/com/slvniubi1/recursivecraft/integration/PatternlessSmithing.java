@@ -55,13 +55,14 @@ final class PatternlessSmithing {
 
     static AutocraftResult submit(Network network, ServerLevel level, Item target,
                                   long amount, Actor actor) {
-        if (stored(network, target) >= Math.max(1, amount)) {
-            return AutocraftResult.of(AutocraftResult.Status.ALREADY_RUNNING, 0, 0);
+        long current = stored(network, target);
+        if (current >= Math.max(1, amount)) {
+            return AutocraftResult.satisfied(current);
         }
         Plan plan = findPlan(network, level, target);
         if (plan == null) return AutocraftResult.error("没有匹配的原版锻造台配方");
         long crafts = ceilDiv(Math.max(0, amount - plan.current), plan.output.getCount());
-        if (crafts <= 0) return AutocraftResult.of(AutocraftResult.Status.ALREADY_RUNNING, 0, 0);
+        if (crafts <= 0) return AutocraftResult.satisfied(plan.current);
         if (crafts > MAX_CRAFTS || crafts > plan.maxCrafts) {
             return AutocraftResult.of(AutocraftResult.Status.MISSING_RESOURCES, 0, 0);
         }
