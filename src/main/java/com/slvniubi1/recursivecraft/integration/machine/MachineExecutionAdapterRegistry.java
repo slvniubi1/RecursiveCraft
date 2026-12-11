@@ -234,6 +234,26 @@ public final class MachineExecutionAdapterRegistry {
     private static final Map<ResourceLocation, LifecycleAdapter> LIFECYCLE_ADAPTERS =
             new ConcurrentHashMap<>();
 
+    /** Pure checks for explicit, unique Container input-slot mapping. */
+    public static boolean materialInputPlanSelfTest() {
+        net.minecraft.world.SimpleContainer container = new net.minecraft.world.SimpleContainer(3);
+        MachineMaterialTransaction.Source source = new MachineMaterialTransaction.Source() {
+            @Override public ItemStack simulateExtract(ItemStack requested) { return requested.copy(); }
+            @Override public ItemStack extract(ItemStack requested) { return requested.copy(); }
+            @Override public ItemStack restore(ItemStack stack) { return ItemStack.EMPTY; }
+        };
+        MaterialInputPlan plan = MaterialInputPlan.containerSlots(source, container, 0);
+        boolean mapped = plan.source() == source && plan.destinations().size() == 1
+                && plan.destinations().get(0) instanceof ContainerMachineInputDestination;
+        boolean duplicateRejected = false;
+        boolean outOfRangeRejected = false;
+        try { MaterialInputPlan.containerSlots(source, container, 0, 0); }
+        catch (IllegalArgumentException expected) { duplicateRejected = true; }
+        try { MaterialInputPlan.containerSlots(source, container, 3); }
+        catch (IllegalArgumentException expected) { outOfRangeRejected = true; }
+        return mapped && duplicateRejected && outOfRangeRejected;
+    }
+
     private MachineExecutionAdapterRegistry() {}
 
     public static void register(ResourceLocation blockId, Adapter adapter) {

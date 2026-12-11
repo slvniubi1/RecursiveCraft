@@ -457,7 +457,8 @@ public final class MachineExecutionTaskManager {
                         remaining -= moved;
                     } else if (fallbackSource != null) {
                         ItemStack unaccepted = fallbackSource.restore(restored);
-                        int restoredCount = moved - (unaccepted == null ? 0 : unaccepted.getCount());
+                        if (unaccepted == null) continue;
+                        int restoredCount = moved - unaccepted.getCount();
                         if (restoredCount > 0) {
                             allocated.shrink(restoredCount);
                             remaining -= restoredCount;
