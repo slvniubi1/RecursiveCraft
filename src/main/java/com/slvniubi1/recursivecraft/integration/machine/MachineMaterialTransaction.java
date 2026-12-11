@@ -441,7 +441,7 @@ public final class MachineMaterialTransaction {
         @Override
         public ItemStack restore(ItemStack stack) {
             if (throwOnRestore) throw new IllegalStateException("simulated restore failure");
-            if (refuseRestore) return stack.copy();
+            if (refuseRestore || !sameItemAndComponents(stack, template)) return stack.copy();
             count += stack.getCount();
             return ItemStack.EMPTY;
         }
@@ -616,7 +616,9 @@ public final class MachineMaterialTransaction {
         Result wrongRemove = transferAll(wrongRemoveSource,
                 List.of(wrongRemoveFirst, wrongRemoveSecond), List.of(iron, iron));
         boolean wrongRemoveRequiresRecovery = wrongRemove.status() == Status.RECOVERY_REQUIRED
-                && wrongRemoveSource.count == 15;
+                && wrongRemoveSource.count == 15 && wrongRemove.recoveryItems().size() == 1
+                && wrongRemove.recoveryItems().getFirst().getItem() == net.minecraft.world.item.Items.GOLD_INGOT
+                && wrongRemove.recoveryItems().getFirst().getCount() == 1;
 
         TestSource restoreThrowSource = new TestSource(iron, 16);
         TestDestination restoreThrowFirst = new TestDestination();
