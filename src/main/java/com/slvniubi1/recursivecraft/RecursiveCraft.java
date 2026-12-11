@@ -105,31 +105,56 @@ public final class RecursiveCraft {
     }
 
 
-    /** 验证机器执行请求/结果的物品列表过滤、上限和防御性复制。 */
+    /** 验证机器执行数据的边界拒绝、空栈过滤和防御性复制。 */
     private static void machineExecutionBoundarySelfTest() {
         var original = new ItemStack(net.minecraft.world.item.Items.IRON_INGOT, 4);
-        var stacks = new java.util.ArrayList<ItemStack>();
-        stacks.add(original);
-        stacks.add(null);
-        stacks.add(ItemStack.EMPTY);
-        for (int i = 0; i < 70; i++) {
-            stacks.add(new ItemStack(net.minecraft.world.item.Items.GOLD_INGOT));
-        }
+        var validStacks = java.util.List.of(original, ItemStack.EMPTY);
         var request = new com.slvniubi1.recursivecraft.integration.machine.MachineExecutionAdapterRegistry
-                .Request(ResourceLocation.parse("recursivecraft:selftest_execution"), stacks, stacks);
+                .Request(ResourceLocation.parse("recursivecraft:selftest_execution"),
+                        validStacks, validStacks);
         var result = new com.slvniubi1.recursivecraft.integration.machine.MachineExecutionAdapterRegistry
                 .ExecutionResult(
                         com.slvniubi1.recursivecraft.integration.machine.MachineExecutionAdapterRegistry.Status.SUCCESS,
-                        stacks, "测试结果");
+                        validStacks, "测试结果");
         original.setCount(1);
         request.expectedInputs().get(0).setCount(1);
         result.outputs().get(0).setCount(1);
-        boolean ok = request.expectedInputs().size() == 64
+        boolean ok = request.expectedInputs().size() == 1
                 && request.expectedInputs().get(0).getCount() == 4
-                && request.expectedOutputs().size() == 64
-                && result.outputs().size() == 64
+                && request.expectedOutputs().size() == 1
+                && result.outputs().size() == 1
                 && result.outputs().get(0).getCount() == 4
                 && result.successful();
+
+        var oversized = new java.util.ArrayList<ItemStack>();
+        for (int i = 0; i < 65; i++) {
+            oversized.add(new ItemStack(net.minecraft.world.item.Items.GOLD_INGOT));
+        }
+        boolean oversizedRequestRejected = false;
+        boolean oversizedResultRejected = false;
+        try {
+            new com.slvniubi1.recursivecraft.integration.machine.MachineExecutionAdapterRegistry
+                    .Request(ResourceLocation.parse("recursivecraft:selftest_execution"), oversized, oversized);
+        } catch (IllegalArgumentException expected) {
+            oversizedRequestRejected = true;
+        }
+        try {
+            new com.slvniubi1.recursivecraft.integration.machine.MachineExecutionAdapterRegistry
+                    .ExecutionResult(
+                            com.slvniubi1.recursivecraft.integration.machine.MachineExecutionAdapterRegistry.Status.SUCCESS,
+                            oversized, "超限测试");
+        } catch (IllegalArgumentException expected) {
+            oversizedResultRejected = true;
+        }
+        boolean nullEntryRejected = false;
+        try {
+            new com.slvniubi1.recursivecraft.integration.machine.MachineExecutionAdapterRegistry
+                    .Request(ResourceLocation.parse("recursivecraft:selftest_execution"),
+                            java.util.Arrays.asList(original, null), java.util.List.of());
+        } catch (IllegalArgumentException expected) {
+            nullEntryRejected = true;
+        }
+        ok &= oversizedRequestRejected && oversizedResultRejected && nullEntryRejected;
         var step = new com.slvniubi1.recursivecraft.plan.RecipeStep(
                 "recursivecraft:selftest_machine_recipe",
                 new ItemStack(net.minecraft.world.item.Items.GOLD_INGOT, 2),
@@ -176,7 +201,9 @@ public final class RecursiveCraft {
         ok &= planRequestOk && lineRequestOk && invalidInputRejected && invalidCountRejected;
         System.out.println("[RCC] machine execution boundary selftest: "
                 + (ok ? "OK" : "MISMATCH") + " planRequest=" + planRequestOk + " lineRequest=" + lineRequestOk
-                + " invalidInput=" + invalidInputRejected + " invalidCount=" + invalidCountRejected);
+                + " invalidInput=" + invalidInputRejected + " invalidCount=" + invalidCountRejected
+                + " oversizedRequest=" + oversizedRequestRejected + " oversizedResult=" + oversizedResultRejected
+                + " nullEntry=" + nullEntryRejected);
     }
 
     private static void machineStatusPayloadSelfTest(net.minecraft.server.MinecraftServer server) {
