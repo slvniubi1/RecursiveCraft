@@ -145,6 +145,11 @@ public final class MachineExecutionAdapterRegistry {
             }
         }
 
+        /** The planned recipe inputs must map one-to-one to physical input destinations. */
+        public boolean matchesInputCount(int expectedCount) {
+            return expectedCount > 0 && destinations.size() == expectedCount;
+        }
+
         /**
          * Build one destination per real Container slot. The slot indices must
          * be distinct; callers must pass the machine's actual ingredient slots,
@@ -253,6 +258,9 @@ public final class MachineExecutionAdapterRegistry {
         MaterialInputPlan plan = MaterialInputPlan.containerSlots(source, container, 0);
         boolean mapped = plan.source() == source && plan.destinations().size() == 1
                 && plan.destinations().get(0) instanceof ContainerMachineInputDestination;
+        boolean inputCountValidation = plan.matchesInputCount(1)
+                && !plan.matchesInputCount(0) && !plan.matchesInputCount(2)
+                && !MaterialInputPlan.containerSlots(source, container, 0, 1).matchesInputCount(1);
         boolean duplicateRejected = false;
         boolean physicalAliasRejected = false;
         boolean distinctSlotsAccepted = false;
@@ -276,8 +284,9 @@ public final class MachineExecutionAdapterRegistry {
         } catch (IllegalArgumentException ignored) { }
         try { MaterialInputPlan.containerSlots(source, container, 3); }
         catch (IllegalArgumentException expected) { outOfRangeRejected = true; }
-        return mapped && duplicateRejected && physicalAliasRejected && distinctSlotsAccepted
-                && outOfRangeRejected && nullSourceRejected && nullDestinationSourceRejected;
+        return mapped && inputCountValidation && duplicateRejected && physicalAliasRejected
+                && distinctSlotsAccepted && outOfRangeRejected && nullSourceRejected
+                && nullDestinationSourceRejected;
     }
 
     private MachineExecutionAdapterRegistry() {}
