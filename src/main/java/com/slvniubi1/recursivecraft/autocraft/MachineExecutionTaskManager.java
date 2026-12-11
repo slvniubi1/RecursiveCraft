@@ -740,6 +740,19 @@ public final class MachineExecutionTaskManager {
      * Advance one machine task per server tick. Synchronous adapters retain their
      * atomic commit path; lifecycle adapters are started once and polled over later ticks.
      */
+    /** Pure scheduler-capacity check shared by dispatch and its boundary tests. */
+    static boolean hasMachineCapacity(int activeLeases) {
+        return activeLeases >= 0 && activeLeases < MAX_CONCURRENT_MACHINE_TASKS;
+    }
+
+    public static boolean schedulerCapacitySelfTest() {
+        return hasMachineCapacity(0)
+                && hasMachineCapacity(MAX_CONCURRENT_MACHINE_TASKS - 1)
+                && !hasMachineCapacity(MAX_CONCURRENT_MACHINE_TASKS)
+                && !hasMachineCapacity(MAX_CONCURRENT_MACHINE_TASKS + 1)
+                && !hasMachineCapacity(-1);
+    }
+
     public static int tick(MinecraftServer server) {
         if (server == null || !server.isSameThread()) return 0;
         long now = server.overworld().getGameTime();
@@ -831,7 +844,7 @@ public final class MachineExecutionTaskManager {
                         .thenComparing(candidate -> candidate.id().toString()))
                 .toList()) {
             if (!prerequisitesReady(task.id())) continue;
-            if (MACHINE_LEASES.size() >= MAX_CONCURRENT_MACHINE_TASKS) continue;
+            if (!hasMachineCapacity(MACHINE_LEASES.size())) continue;
             PendingOperation operation = OPERATIONS.get(task.id());
             if (operation == null) {
                 fail(task.id(), now, "任务执行上下文已丢失，请重新计算合成树");

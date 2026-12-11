@@ -127,6 +127,9 @@ public final class MachineExecutionAdapterRegistry {
     public record MaterialInputPlan(MachineMaterialTransaction.Source source,
                                     List<MachineMaterialTransaction.Destination> destinations) {
         public MaterialInputPlan {
+            if (source == null) {
+                throw new IllegalArgumentException("机器输入映射必须提供真实库存来源");
+            }
             destinations = destinations == null ? List.of() : List.copyOf(destinations);
             java.util.List<MachineMaterialTransaction.Destination> seen = new java.util.ArrayList<>();
             for (MachineMaterialTransaction.Destination destination : destinations) {
@@ -252,11 +255,18 @@ public final class MachineExecutionAdapterRegistry {
                 && plan.destinations().get(0) instanceof ContainerMachineInputDestination;
         boolean duplicateRejected = false;
         boolean outOfRangeRejected = false;
+        boolean nullSourceRejected = false;
+        boolean nullDestinationSourceRejected = false;
+        try { new MaterialInputPlan(null, List.of(new ContainerMachineInputDestination(container, 0))); }
+        catch (IllegalArgumentException expected) { nullSourceRejected = true; }
+        try { new MaterialInputPlan(null, List.of()); }
+        catch (IllegalArgumentException expected) { nullDestinationSourceRejected = true; }
         try { MaterialInputPlan.containerSlots(source, container, 0, 0); }
         catch (IllegalArgumentException expected) { duplicateRejected = true; }
         try { MaterialInputPlan.containerSlots(source, container, 3); }
         catch (IllegalArgumentException expected) { outOfRangeRejected = true; }
-        return mapped && duplicateRejected && outOfRangeRejected;
+        return mapped && duplicateRejected && outOfRangeRejected
+                && nullSourceRejected && nullDestinationSourceRejected;
     }
 
     private MachineExecutionAdapterRegistry() {}

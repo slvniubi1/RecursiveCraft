@@ -103,6 +103,36 @@ public record MachineExecutionTask(
                 totalCrafts, crafts, state, createdTick, gameTick, detail);
     }
 
+    /** Pure lifecycle checks used by the no-world startup self-test. */
+    public static boolean lifecycleSelfTest() {
+        var queued = queued(UUID.randomUUID(),
+                ResourceLocation.parse("minecraft:overworld"), BlockPos.ZERO,
+                ResourceLocation.parse("minecraft:furnace"),
+                ResourceLocation.parse("minecraft:iron_ingot"), 3, 10);
+        boolean forwardTransitions = queued.transition(State.PREPARING, 11, "prepare")
+                .transition(State.RUNNING, 12, "run").withProgress(2, 13, "two")
+                .completedCrafts() == 2;
+        boolean completionFillsTotal = queued.transition(State.PREPARING, 11, "prepare")
+                .transition(State.RUNNING, 12, "run")
+                .transition(State.COMPLETED, 13, "done").completedCrafts() == 3;
+        boolean terminalCannotRestart = false;
+        try {
+            queued.transition(State.CANCELLED, 11, "cancel")
+                    .transition(State.RUNNING, 12, "restart");
+        } catch (IllegalStateException expected) { terminalCannotRestart = true; }
+        boolean progressCannotRegress = false;
+        try {
+            queued.transition(State.PREPARING, 11, "prepare")
+                    .transition(State.RUNNING, 12, "run")
+                    .withProgress(2, 13, "two").withProgress(1, 14, "one");
+        } catch (IllegalArgumentException expected) { progressCannotRegress = true; }
+        boolean tickCannotMoveBackwards = false;
+        try { queued.transition(State.PREPARING, 9, "backwards"); }
+        catch (IllegalArgumentException expected) { tickCannotMoveBackwards = true; }
+        return forwardTransitions && completionFillsTotal && terminalCannotRestart
+                && progressCannotRegress && tickCannotMoveBackwards;
+    }
+
     private static boolean canTransition(State current, State next) {
         if (current == next || current.terminal()) return false;
         return switch (current) {

@@ -207,7 +207,13 @@ public final class MachineExecutionDependencyGraph {
         boolean allPrerequisitesRequired = multi.prerequisitesOf(join).size() == 2
                 && !multi.isReady(join, multiStates, Set.of(left))
                 && multi.isReady(join, multiStates, Set.of(left, right));
+        boolean descendantsComplete = graph.descendantsOf(a).equals(Set.of(b, c))
+                && graph.descendantsOf(c).isEmpty()
+                && graph.withoutTask(b).prerequisitesOf(c).isEmpty();
+        boolean isolatedRemoval = graph.withoutTask(b).taskIds().equals(Set.of(a, c))
+                && graph.taskIds().size() == 3;
         return gated && ordered && duplicateRejected && unknownRejected && cycleRejected
-                && graph.prerequisitesOf(c).equals(Set.of(b)) && allPrerequisitesRequired;
+                && graph.prerequisitesOf(c).equals(Set.of(b)) && allPrerequisitesRequired
+                && descendantsComplete && isolatedRemoval;
     }
 }
