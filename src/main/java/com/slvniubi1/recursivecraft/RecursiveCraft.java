@@ -461,6 +461,10 @@ public final class RecursiveCraft {
                 .VanillaFurnacePreflight.selfTest();
         System.out.println("[RCC] vanilla furnace preflight selftest: "
                 + (furnacePreflightOk ? "OK" : "MISMATCH"));
+        boolean materialTransactionOk = com.slvniubi1.recursivecraft.integration.machine
+                .MachineMaterialTransaction.selfTest();
+        System.out.println("[RCC] machine material transaction selftest: "
+                + (materialTransactionOk ? "OK" : "MISMATCH"));
         boolean machineReadAdaptersOk = java.util.List.of(
                 "minecraft:furnace", "minecraft:blast_furnace", "minecraft:smoker",
                 "minecraft:brewing_stand", "minecraft:stonecutter", "minecraft:crafting_table",
