@@ -300,6 +300,10 @@ public final class CraftCommand {
                 + " 条（机器配方 " + d.machineRecipes() + "），索引耗时 "
                 + String.format(java.util.Locale.ROOT, "%.3f", d.indexNanos() / 1_000_000.0)
                 + " ms").withStyle(ChatFormatting.GRAY), false);
+        source.sendSuccess(() -> Component.literal("│ 规划耗时："
+                + String.format(java.util.Locale.ROOT, "%.3f", d.planningNanos() / 1_000_000.0)
+                + " ms（含递归展开与渲染）")
+                .withStyle(ChatFormatting.GRAY), false);
         source.sendSuccess(() -> Component.literal("│ 展开节点：" + d.expansions()
                 + "，候选评估：" + d.candidateEvaluations()
                 + "，输出行数：" + d.renderedLines())
