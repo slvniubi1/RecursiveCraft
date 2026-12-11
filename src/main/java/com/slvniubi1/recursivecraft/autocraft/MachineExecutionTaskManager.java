@@ -489,8 +489,26 @@ public final class MachineExecutionTaskManager {
         boolean rejectsMissing = !matchesExpectedOutputs(List.of(expected), List.of());
         boolean rejectsUnexpected = !matchesExpectedOutputs(List.of(expected),
                 List.of(expected.copy(), new ItemStack(net.minecraft.world.item.Items.STICK)));
+
+        // Same item and count are insufficient: data components are part of the
+        // machine output contract (custom names, enchantments, damage, etc.).
+        ItemStack namedExpected = new ItemStack(net.minecraft.world.item.Items.IRON_INGOT, 2);
+        namedExpected.set(net.minecraft.core.component.DataComponents.CUSTOM_NAME,
+                net.minecraft.network.chat.Component.literal("Verified ingot"));
+        ItemStack sameName = namedExpected.copy();
+        ItemStack differentName = namedExpected.copy();
+        differentName.set(net.minecraft.core.component.DataComponents.CUSTOM_NAME,
+                net.minecraft.network.chat.Component.literal("Unexpected ingot"));
+        boolean acceptsMatchingComponents = matchesExpectedOutputs(
+                List.of(namedExpected), List.of(sameName));
+        boolean rejectsDifferentComponents = !matchesExpectedOutputs(
+                List.of(namedExpected), List.of(differentName));
+        boolean rejectsMissingComponents = !matchesExpectedOutputs(
+                List.of(namedExpected),
+                List.of(new ItemStack(net.minecraft.world.item.Items.IRON_INGOT, 2)));
         return splitAndMerged && rejectsShort && rejectsExcess && rejectsWrongItem
-                && rejectsMissing && rejectsUnexpected;
+                && rejectsMissing && rejectsUnexpected && acceptsMatchingComponents
+                && rejectsDifferentComponents && rejectsMissingComponents;
     }
 
     /** Server shutdown hook; active tasks are discarded rather than falsely resumed. */
