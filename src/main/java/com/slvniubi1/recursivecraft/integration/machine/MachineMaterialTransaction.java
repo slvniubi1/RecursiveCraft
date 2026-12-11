@@ -541,7 +541,7 @@ public final class MachineMaterialTransaction {
         }
     }
 
-    private static final class TestDestination implements Destination {
+    private static class TestDestination implements Destination {
         private int count;
         private boolean blocked;
         private boolean partialInsert;

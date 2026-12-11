@@ -145,11 +145,6 @@ public final class MachineExecutionAdapterRegistry {
             }
         }
 
-        /** Confirm one physical target exists for each planned ingredient. */
-        public boolean matchesInputCount(int plannedInputCount) {
-            return plannedInputCount > 0 && destinations.size() == plannedInputCount;
-        }
-
         /**
          * Build one destination per real Container slot. The slot indices must
          * be distinct; callers must pass the machine's actual ingredient slots,
@@ -257,9 +252,7 @@ public final class MachineExecutionAdapterRegistry {
         };
         MaterialInputPlan plan = MaterialInputPlan.containerSlots(source, container, 0);
         boolean mapped = plan.source() == source && plan.destinations().size() == 1
-                && plan.destinations().get(0) instanceof ContainerMachineInputDestination
-                && plan.matchesInputCount(1) && !plan.matchesInputCount(2)
-                && !plan.matchesInputCount(0);
+                && plan.destinations().get(0) instanceof ContainerMachineInputDestination;
         boolean duplicateRejected = false;
         boolean physicalAliasRejected = false;
         boolean distinctSlotsAccepted = false;

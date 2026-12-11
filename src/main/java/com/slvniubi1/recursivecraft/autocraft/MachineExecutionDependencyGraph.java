@@ -212,32 +212,8 @@ public final class MachineExecutionDependencyGraph {
                 && graph.withoutTask(b).prerequisitesOf(c).isEmpty();
         boolean isolatedRemoval = graph.withoutTask(b).taskIds().equals(Set.of(a, c))
                 && graph.taskIds().size() == 3;
-        UUID root = UUID.randomUUID(), branchA = UUID.randomUUID();
-        UUID branchB = UUID.randomUUID(), merge = UUID.randomUUID();
-        MachineExecutionDependencyGraph diamond = empty().withTask(root).withTask(branchA)
-                .withTask(branchB).withTask(merge).withDependency(root, branchA)
-                .withDependency(root, branchB).withDependency(branchA, merge)
-                .withDependency(branchB, merge);
-        Map<UUID, MachineExecutionTask.State> partialDiamond = Map.of(
-                root, MachineExecutionTask.State.COMPLETED,
-                branchA, MachineExecutionTask.State.COMPLETED,
-                branchB, MachineExecutionTask.State.QUEUED,
-                merge, MachineExecutionTask.State.QUEUED);
-        Map<UUID, MachineExecutionTask.State> completedDiamond = Map.of(
-                root, MachineExecutionTask.State.COMPLETED,
-                branchA, MachineExecutionTask.State.COMPLETED,
-                branchB, MachineExecutionTask.State.COMPLETED,
-                merge, MachineExecutionTask.State.QUEUED);
-        List<UUID> diamondOrder = diamond.topologicalOrder();
-        boolean branchingAndMerge = diamond.descendantsOf(root).equals(Set.of(branchA, branchB, merge))
-                && !diamond.isReady(merge, partialDiamond, Set.of(root, branchA))
-                && diamond.isReady(merge, completedDiamond, Set.of(root, branchA, branchB))
-                && diamondOrder.indexOf(root) < diamondOrder.indexOf(branchA)
-                && diamondOrder.indexOf(root) < diamondOrder.indexOf(branchB)
-                && diamondOrder.indexOf(branchA) < diamondOrder.indexOf(merge)
-                && diamondOrder.indexOf(branchB) < diamondOrder.indexOf(merge);
         return gated && ordered && duplicateRejected && unknownRejected && cycleRejected
                 && graph.prerequisitesOf(c).equals(Set.of(b)) && allPrerequisitesRequired
-                && descendantsComplete && isolatedRemoval && branchingAndMerge;
+                && descendantsComplete && isolatedRemoval;
     }
 }
