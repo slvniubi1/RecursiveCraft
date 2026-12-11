@@ -745,6 +745,66 @@ public final class MachineMaterialTransaction {
                 && mixedBatchIronSource.count == 0 && mixedBatchGoldSource.count == 0
                 && sameExactStack(mixedFirstSlot[0], iron) && sameExactStack(mixedSecondSlot[0], gold);
 
+        // A later mixed-item slot may reject part of its stack. The transaction
+        // must undo that partial write first, then undo earlier slots in reverse
+        // order, restoring each item type to its own backing inventory.
+        TestSource mixedRollbackIronSource = new TestSource(iron, 8);
+        TestSource mixedRollbackGoldSource = new TestSource(gold, 8);
+        Source mixedRollbackSource = new Source() {
+            @Override public ItemStack simulateExtract(ItemStack requested) {
+                TestSource selected = sameItemAndComponents(requested, iron)
+                        ? mixedRollbackIronSource : mixedRollbackGoldSource;
+                return selected.simulateExtract(requested);
+            }
+            @Override public ItemStack extract(ItemStack requested) {
+                TestSource selected = sameItemAndComponents(requested, iron)
+                        ? mixedRollbackIronSource : mixedRollbackGoldSource;
+                return selected.extract(requested);
+            }
+            @Override public ItemStack restore(ItemStack stack) {
+                TestSource selected = sameItemAndComponents(stack, iron)
+                        ? mixedRollbackIronSource : mixedRollbackGoldSource;
+                return selected.restore(stack);
+            }
+        };
+        ItemStack[] mixedRollbackIronSlot = {ItemStack.EMPTY};
+        ItemStack[] mixedRollbackGoldSlot = {ItemStack.EMPTY};
+        Destination mixedRollbackIronDestination = new Destination() {
+            @Override public boolean canAccept(ItemStack stack) { return mixedRollbackIronSlot[0].isEmpty(); }
+            @Override public ItemStack insert(ItemStack stack) {
+                mixedRollbackIronSlot[0] = stack.copy();
+                return ItemStack.EMPTY;
+            }
+            @Override public ItemStack remove(ItemStack expected) {
+                if (!sameExactStack(mixedRollbackIronSlot[0], expected)) return ItemStack.EMPTY;
+                ItemStack removed = mixedRollbackIronSlot[0];
+                mixedRollbackIronSlot[0] = ItemStack.EMPTY;
+                return removed;
+            }
+        };
+        Destination mixedRollbackGoldDestination = new Destination() {
+            @Override public boolean canAccept(ItemStack stack) { return mixedRollbackGoldSlot[0].isEmpty(); }
+            @Override public ItemStack insert(ItemStack stack) {
+                mixedRollbackGoldSlot[0] = stack.copy();
+                mixedRollbackGoldSlot[0].setCount(stack.getCount() / 2);
+                ItemStack remainder = stack.copy();
+                remainder.shrink(mixedRollbackGoldSlot[0].getCount());
+                return remainder;
+            }
+            @Override public ItemStack remove(ItemStack expected) {
+                if (!sameExactStack(mixedRollbackGoldSlot[0], expected)) return ItemStack.EMPTY;
+                ItemStack removed = mixedRollbackGoldSlot[0];
+                mixedRollbackGoldSlot[0] = ItemStack.EMPTY;
+                return removed;
+            }
+        };
+        Result mixedBatchRollback = transferAll(mixedRollbackSource,
+                List.of(mixedRollbackIronDestination, mixedRollbackGoldDestination), List.of(iron, gold));
+        boolean mixedBatchRollbackOk = mixedBatchRollback.status() == Status.ROLLED_BACK
+                && mixedRollbackIronSource.count == 8 && mixedRollbackGoldSource.count == 8
+                && mixedRollbackIronSlot[0].isEmpty() && mixedRollbackGoldSlot[0].isEmpty()
+                && mixedBatchRollback.recoveryItems().isEmpty();
+
         TestSource batchRollbackSource = new TestSource(iron, 16);
         List<String> batchRollbackOrder = new ArrayList<>();
         TestDestination batchRollbackFirst = new TestDestination(batchRollbackOrder, "first");
@@ -892,7 +952,7 @@ public final class MachineMaterialTransaction {
                 && singleExtractThrowSafe && singleInsertThrowSafe && singleRemoveThrowSafe
                 && partialExtractionRolledBack
                 && partialInsertionRolledBack && recoveryRequired && blockedBeforeExtraction
-                && batchSuccessOk && mixedBatchSuccessOk && batchRollbackOk && batchPreflightOk
+                && batchSuccessOk && mixedBatchSuccessOk && mixedBatchRollbackOk && batchRollbackOk && batchPreflightOk
                 && duplicateDestinationRejected && oversizedBatchRejected && aggregateShortRejected && extractThrowSafe && insertThrowSafe
                 && partialRemoveRequiresRecovery && secondExtractThrowSafe
                 && wrongRemoveRequiresRecovery && wrongRestoreRequiresRecovery
@@ -908,7 +968,7 @@ public final class MachineMaterialTransaction {
                     + ", partialExtraction=" + partialExtractionRolledBack
                     + ", partialInsertion=" + partialInsertionRolledBack
                     + ", recovery=" + recoveryRequired + ", blocked=" + blockedBeforeExtraction
-                    + ", batchSuccess=" + batchSuccessOk + ", mixedBatchSuccess=" + mixedBatchSuccessOk
+                    + ", batchSuccess=" + batchSuccessOk + ", mixedBatchSuccess=" + mixedBatchSuccessOk\n                    + ", mixedBatchRollback=" + mixedBatchRollbackOk
                     + ", batchRollback=" + batchRollbackOk
                     + ", batchPreflight=" + batchPreflightOk + ", duplicateDestination=" + duplicateDestinationRejected
                     + ", oversizedBatch=" + oversizedBatchRejected + ", aggregateShort=" + aggregateShortRejected
