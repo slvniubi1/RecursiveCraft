@@ -43,6 +43,9 @@ public final class MachineExecutionTaskManager {
     private static final ConcurrentMap<String, UUID> MACHINE_LEASES = new ConcurrentHashMap<>();
     /** Verified outputs retained for the next dependency stage; never inferred from the plan. */
     private static final ConcurrentMap<UUID, List<ItemStack>> COMPLETED_OUTPUTS = new ConcurrentHashMap<>();
+    /** Immutable graph snapshot; replaced atomically on the server thread. */
+    private static volatile MachineExecutionDependencyGraph DEPENDENCIES =
+            MachineExecutionDependencyGraph.empty();
 
     private MachineExecutionTaskManager() {}
 
@@ -100,6 +103,11 @@ public final class MachineExecutionTaskManager {
 
             MachineExecutionTask task = MachineExecutionTask.queued(player.getUUID(),
                     target.dimension(), target.pos(), target.blockId(), recipeId, crafts, tick);
+            try {
+                DEPENDENCIES = DEPENDENCIES.withTask(task.id());
+            } catch (IllegalArgumentException capacity) {
+                return Optional.empty();
+            }
             TASKS.put(task.id(), task);
             RecipeStep safeStep = new RecipeStep(step.id(), step.result().copy(),
                     List.copyOf(step.inputs()), step.station(), step.machineTarget());
@@ -115,6 +123,41 @@ public final class MachineExecutionTaskManager {
                 .sorted(Comparator.comparingLong(MachineExecutionTask::createdTick)
                         .thenComparing(task -> task.id().toString()))
                 .toList();
+    }
+
+    /**
+     * Link an existing upstream task to a queued downstream task.
+     * Both tasks must belong to the requesting player; cycles and duplicates are rejected.
+     */
+    public static boolean addDependency(ServerPlayer player, UUID upstreamId, UUID downstreamId) {
+        if (player == null || upstreamId == null || downstreamId == null
+                || player.getServer() == null || !player.getServer().isSameThread()) return false;
+        synchronized (TASKS) {
+            MachineExecutionTask upstream = TASKS.get(upstreamId);
+            MachineExecutionTask downstream = TASKS.get(downstreamId);
+            if (upstream == null || downstream == null
+                    || !upstream.owner().equals(player.getUUID())
+                    || !downstream.owner().equals(player.getUUID())
+                    || downstream.state() != MachineExecutionTask.State.QUEUED) return false;
+            try {
+                DEPENDENCIES = DEPENDENCIES.withDependency(upstreamId, downstreamId);
+                return true;
+            } catch (IllegalArgumentException invalid) {
+                return false;
+            }
+        }
+    }
+
+    /** A queued task may start only after every prerequisite has verified retained outputs. */
+    private static boolean prerequisitesReady(UUID taskId) {
+        MachineExecutionDependencyGraph graph = DEPENDENCIES;
+        for (UUID prerequisite : graph.prerequisitesOf(taskId)) {
+            MachineExecutionTask upstream = TASKS.get(prerequisite);
+            if (upstream == null || upstream.state() != MachineExecutionTask.State.COMPLETED
+                    || !COMPLETED_OUTPUTS.containsKey(prerequisite)
+                    || COMPLETED_OUTPUTS.get(prerequisite).isEmpty()) return false;
+        }
+        return true;
     }
 
     public static Optional<MachineExecutionTask> get(ServerPlayer player, UUID taskId) {
@@ -394,6 +437,7 @@ public final class MachineExecutionTaskManager {
                 cleanupOperation(id);
                 TASKS.remove(id);
                 COMPLETED_OUTPUTS.remove(id);
+                DEPENDENCIES = DEPENDENCIES.withoutTask(id);
             });
             return expired.size();
         }
@@ -493,6 +537,7 @@ public final class MachineExecutionTaskManager {
                 .sorted(Comparator.comparingLong(MachineExecutionTask::createdTick)
                         .thenComparing(candidate -> candidate.id().toString()))
                 .toList()) {
+            if (!prerequisitesReady(task.id())) continue;
             PendingOperation operation = OPERATIONS.get(task.id());
             if (operation == null) {
                 fail(task.id(), now, "任务执行上下文已丢失，请重新计算合成树");
@@ -781,5 +826,6 @@ public final class MachineExecutionTaskManager {
         COMPLETED_OUTPUTS.clear();
         OUTPUT_CLAIMS.clear();
         CLAIM_TOKENS.clear();
+        DEPENDENCIES = MachineExecutionDependencyGraph.empty();
     }
 }
