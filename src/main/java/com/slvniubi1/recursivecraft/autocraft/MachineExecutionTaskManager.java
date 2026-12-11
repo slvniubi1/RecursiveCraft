@@ -425,8 +425,12 @@ public final class MachineExecutionTaskManager {
                 return;
             }
             ACTIVE_OPERATIONS.put(task.id(), new ActiveOperation(adapter, prepared.operation()));
-            transition(task.id(), MachineExecutionTask.State.RUNNING, now,
-                    started.message().isBlank() ? "已投料，等待机器原生加工" : started.message());
+            if (transition(task.id(), MachineExecutionTask.State.RUNNING, now,
+                    started.message().isBlank() ? "已投料，等待机器原生加工" : started.message()).isEmpty()) {
+                // The machine may already contain real inputs. Retain the session
+                // and lease rather than dropping ownership after a successful start.
+                fail(task.id(), now, "机器已启动，但任务状态无法切换为运行中；已停止后续自动调度");
+            }
         } catch (RuntimeException exception) {
             fail(task.id(), now, "机器启动异常：" + exception.getClass().getSimpleName());
         }
