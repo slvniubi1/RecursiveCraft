@@ -9,6 +9,8 @@ import com.slvniubi1.recursivecraft.integration.machine.MachineExecutionAdapterR
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Map;
+import java.util.HashMap;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
@@ -148,9 +150,19 @@ public final class MachineExecutionTaskManager {
             MachineExecutionTask task = TASKS.get(taskId);
             if (task == null || !task.owner().equals(player.getUUID())
                     || task.state() != MachineExecutionTask.State.COMPLETED) return List.of();
-            List<ItemStack> stored = COMPLETED_OUTPUTS.remove(taskId);
-            return copyStacks(stored);
+            return claimCompletedOutputs(player.getUUID(), task, COMPLETED_OUTPUTS);
         }
+    }
+
+    /** Remove a completed task's outputs only after the caller has passed ownership checks. */
+    private static List<ItemStack> claimCompletedOutputs(UUID requester,
+                                                         MachineExecutionTask task,
+                                                         Map<UUID, List<ItemStack>> outputs) {
+        if (requester == null || task == null || outputs == null
+                || !task.owner().equals(requester)
+                || task.state() != MachineExecutionTask.State.COMPLETED) return List.of();
+        List<ItemStack> stored = outputs.remove(task.id());
+        return copyStacks(stored);
     }
 
     private static List<ItemStack> copyStacks(List<ItemStack> stacks) {
@@ -544,6 +556,40 @@ public final class MachineExecutionTaskManager {
 
         List<ItemStack> emptyFiltered = copyStacks(List.of(ItemStack.EMPTY));
         return sourceIsolated && returnedIsolated && emptyFiltered.isEmpty();
+    }
+
+    /** Verify single-use claims reject wrong owners, unfinished tasks and repeated claims. */
+    public static boolean outputClaimSelfTest() {
+        UUID owner = UUID.randomUUID();
+        UUID stranger = UUID.randomUUID();
+        UUID completedId = UUID.randomUUID();
+        UUID runningId = UUID.randomUUID();
+        var completed = new MachineExecutionTask(completedId, owner,
+                net.minecraft.resources.ResourceLocation.parse("minecraft:overworld"),
+                net.minecraft.core.BlockPos.ZERO,
+                net.minecraft.resources.ResourceLocation.parse("minecraft:furnace"),
+                net.minecraft.resources.ResourceLocation.parse("minecraft:iron_ingot"),
+                1, 1, MachineExecutionTask.State.COMPLETED, 0, 1, "test");
+        var running = new MachineExecutionTask(runningId, owner,
+                net.minecraft.resources.ResourceLocation.parse("minecraft:overworld"),
+                net.minecraft.core.BlockPos.ZERO,
+                net.minecraft.resources.ResourceLocation.parse("minecraft:furnace"),
+                net.minecraft.resources.ResourceLocation.parse("minecraft:iron_ingot"),
+                1, 0, MachineExecutionTask.State.RUNNING, 0, 1, "test");
+        Map<UUID, List<ItemStack>> outputs = new HashMap<>();
+        outputs.put(completedId, List.of(new ItemStack(net.minecraft.world.item.Items.IRON_INGOT, 3)));
+        outputs.put(runningId, List.of(new ItemStack(net.minecraft.world.item.Items.GOLD_INGOT, 2)));
+
+        boolean wrongOwnerRejected = claimCompletedOutputs(stranger, completed, outputs).isEmpty()
+                && outputs.containsKey(completedId);
+        boolean unfinishedRejected = claimCompletedOutputs(owner, running, outputs).isEmpty()
+                && outputs.containsKey(runningId);
+        List<ItemStack> first = claimCompletedOutputs(owner, completed, outputs);
+        boolean firstClaimValid = first.size() == 1 && first.get(0).getCount() == 3
+                && !outputs.containsKey(completedId);
+        if (!first.isEmpty()) first.get(0).shrink(3);
+        boolean repeatedClaimRejected = claimCompletedOutputs(owner, completed, outputs).isEmpty();
+        return wrongOwnerRejected && unfinishedRejected && firstClaimValid && repeatedClaimRejected;
     }
 
     /** Server shutdown hook; active tasks are discarded rather than falsely resumed. */
