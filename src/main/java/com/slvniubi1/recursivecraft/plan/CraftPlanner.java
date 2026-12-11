@@ -138,6 +138,17 @@ public final class CraftPlanner {
                 && remainingGap(Long.MAX_VALUE, Long.MAX_VALUE - 4, 2) == 2;
     }
 
+    /** 单次规划器的轻量诊断数据；仅用于定位热点，不参与配方选择。 */
+    public record PlannerDiagnostics(long indexNanos, int indexedRecipes,
+                                      int machineRecipes, int expansions,
+                                      int candidateEvaluations, int renderedLines) {}
+
+    private long indexNanos;
+    private int indexedRecipeCount;
+    private int machineRecipeCount;
+    private int expansionCount;
+    private int candidateEvaluationCount;
+
     private final Level level;
     private final ServerPlayer player;
     private final HolderLookup.Provider registries;
@@ -217,9 +228,18 @@ public final class CraftPlanner {
             }
         }
         plan.stockKinds = stock.size();
+        long indexStarted = System.nanoTime();
         indexRecipes();
         indexSelectedMachineRecipes();
         indexRecipeInputs();
+        this.indexNanos = Math.max(0L, System.nanoTime() - indexStarted);
+        this.indexedRecipeCount = byOutput.values().stream().mapToInt(List::size).sum();
+    }
+
+    /** 返回本实例的索引与最近一次规划统计；不会改变规划状态。 */
+    public PlannerDiagnostics diagnostics() {
+        return new PlannerDiagnostics(indexNanos, indexedRecipeCount, machineRecipeCount,
+                expansionCount, candidateEvaluationCount, plan.lines.size());
     }
 
     /** 仅计算背包内容，供命令与外部库存合并 */
@@ -275,6 +295,8 @@ public final class CraftPlanner {
     public CraftPlanner reset() {
         demand.clear();
         produced.clear();
+        expansionCount = 0;
+        candidateEvaluationCount = 0;
         usedStep.clear();
         expandInputs.clear();
         cyclicItems.clear();
@@ -332,6 +354,7 @@ public final class CraftPlanner {
                 plan.error = "配方依赖节点过多，已达到本次规划安全上限";
                 break;
             }
+            expansionCount++;
             Item item = pending.removeFirst();
             queued.remove(item);
 
@@ -504,6 +527,7 @@ public final class CraftPlanner {
                 RecipeStep step = new RecipeStep(recipeId, result.copy(), List.copyOf(inputs),
                         "机器 · " + machine.name(), target);
                 byOutput.computeIfAbsent(result.getItem(), key -> new ArrayList<>()).add(step);
+                machineRecipeCount++;
             }
         }
     }
@@ -655,6 +679,7 @@ public final class CraftPlanner {
         double bestInput = Double.MAX_VALUE;
 
         for (RecipeStep step : candidates) {
+            candidateEvaluationCount++;
             InputEvaluation evaluation = inputEvaluationCache.computeIfAbsent(step, this::evaluateInputs);
             boolean covered = evaluation.covered();
             double cost = step.costPerItem();
