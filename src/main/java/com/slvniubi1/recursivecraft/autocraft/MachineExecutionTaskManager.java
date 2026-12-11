@@ -323,6 +323,7 @@ public final class MachineExecutionTaskManager {
             if (task == null || !task.owner().equals(player.getUUID())
                     || task.state() != MachineExecutionTask.State.COMPLETED) return false;
             List<ItemStack> leftovers = copyStacks(remainingOutputs);
+            if (!isValidOutputRemainder(claim.outputs(), leftovers)) return false;
             CLAIM_TOKENS.remove(token);
             OUTPUT_CLAIMS.remove(claim.taskId(), token);
             RECOVERY_HELD_CLAIMS.remove(token);
@@ -1333,18 +1334,45 @@ public final class MachineExecutionTaskManager {
         boolean claimCannotBeRebound = first.isPresent()
                 && !commitOutputClaim(owner, first.get().token(), otherCompleted, outputs, active, claims)
                 && outputs.containsKey(completedId) && outputs.containsKey(otherCompleted.id());
+        boolean oversizedRemainderRejected = first.isPresent()
+                && !commitOutputClaim(owner, first.get().token(), completed, outputs, active, claims,
+                        List.of(new ItemStack(net.minecraft.world.item.Items.IRON_INGOT, 4)))
+                && outputs.containsKey(completedId) && claims.containsKey(first.get().token());
         boolean rollbackOk = first.isPresent()
                 && rollbackOutputClaim(owner, first.get().token(), active, claims)
                 && outputs.containsKey(completedId);
         Optional<OutputClaim> second = reserveOutputClaim(owner, completed, outputs, active, claims);
-        boolean commitOk = second.isPresent()
-                && commitOutputClaim(owner, second.get().token(), completed, outputs, active, claims)
+        boolean partialCommitOk = second.isPresent()
+                && commitOutputClaim(owner, second.get().token(), completed, outputs, active, claims,
+                        List.of(new ItemStack(net.minecraft.world.item.Items.IRON_INGOT, 2)))
+                && outputs.get(completedId).get(0).getCount() == 2;
+        Optional<OutputClaim> third = reserveOutputClaim(owner, completed, outputs, active, claims);
+        boolean commitOk = third.isPresent()
+                && commitOutputClaim(owner, third.get().token(), completed, outputs, active, claims, List.of())
                 && !outputs.containsKey(completedId);
-        boolean repeatedCommitRejected = second.isPresent()
-                && !commitOutputClaim(owner, second.get().token(), completed, outputs, active, claims);
+        boolean repeatedCommitRejected = third.isPresent()
+                && !commitOutputClaim(owner, third.get().token(), completed, outputs, active, claims, List.of());
         return wrongOwnerRejected && unfinishedRejected && reservedWithoutConsumption
-                && duplicateRejected && wrongOwnerCommitRejected && claimCannotBeRebound && rollbackOk
+                && duplicateRejected && wrongOwnerCommitRejected && claimCannotBeRebound
+                && oversizedRemainderRejected && rollbackOk && partialCommitOk
                 && commitOk && repeatedCommitRejected;
+    }
+
+    private static boolean isValidOutputRemainder(List<ItemStack> reserved, List<ItemStack> remaining) {
+        List<ItemStack> available = new ArrayList<>(copyStacks(reserved));
+        for (ItemStack wanted : copyStacks(remaining)) {
+            int needed = wanted.getCount();
+            for (ItemStack candidate : available) {
+                if (candidate.isEmpty()
+                        || !ItemStack.isSameItemSameComponents(candidate, wanted)) continue;
+                int moved = Math.min(needed, candidate.getCount());
+                candidate.shrink(moved);
+                needed -= moved;
+                if (needed == 0) break;
+            }
+            if (needed != 0) return false;
+        }
+        return true;
     }
 
     private static Optional<OutputClaim> reserveOutputClaim(UUID requester, MachineExecutionTask task,
@@ -1362,13 +1390,22 @@ public final class MachineExecutionTaskManager {
 
     private static boolean commitOutputClaim(UUID requester, UUID token, MachineExecutionTask task,
             Map<UUID, List<ItemStack>> outputs, Map<UUID, UUID> active, Map<UUID, OutputClaim> claims) {
+        return commitOutputClaim(requester, token, task, outputs, active, claims, List.of());
+    }
+
+    private static boolean commitOutputClaim(UUID requester, UUID token, MachineExecutionTask task,
+            Map<UUID, List<ItemStack>> outputs, Map<UUID, UUID> active, Map<UUID, OutputClaim> claims,
+            List<ItemStack> remainingOutputs) {
         OutputClaim claim = claims.get(token);
-        if (requester == null || claim == null || task == null || !task.owner().equals(requester)
-                || task.state() != MachineExecutionTask.State.COMPLETED
+        if (requester == null || claim == null || task == null || remainingOutputs == null
+                || !task.owner().equals(requester) || task.state() != MachineExecutionTask.State.COMPLETED
                 || !token.equals(active.get(task.id())) || !task.id().equals(claim.taskId())) return false;
+        List<ItemStack> leftovers = copyStacks(remainingOutputs);
+        if (!isValidOutputRemainder(claim.outputs(), leftovers)) return false;
         claims.remove(token);
         active.remove(task.id());
-        outputs.remove(task.id());
+        if (leftovers.isEmpty()) outputs.remove(task.id());
+        else outputs.put(task.id(), leftovers);
         return true;
     }
 

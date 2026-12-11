@@ -420,7 +420,12 @@ public final class MachineMaterialTransaction {
         for (ItemStack stack : toRestore) {
             ItemStack remainder;
             try {
-                remainder = safeCopy(source.restore(stack.copy()));
+                ItemStack restored = source.restore(stack.copy());
+                if (restored == null) {
+                    sourceStateUncertain = true;
+                    continue;
+                }
+                remainder = safeCopy(restored);
             } catch (Throwable error) {
                 // restore may mutate storage before throwing. Do not assume the
                 // original stack is still outstanding or automatically retry it.
@@ -447,7 +452,12 @@ public final class MachineMaterialTransaction {
         }
         ItemStack remainder;
         try {
-            remainder = safeCopy(source.restore(stack.copy()));
+            ItemStack restored = source.restore(stack.copy());
+            if (restored == null) {
+                return result(Status.RECOVERY_REQUIRED, List.of(),
+                        reason + "；库存返还接口返回 null，实际入库数量未知，请人工核对");
+            }
+            remainder = safeCopy(restored);
         } catch (Throwable error) {
             // The source may have accepted items before throwing. Retrying the
             // original stack could duplicate them, so report uncertainty only.
@@ -517,6 +527,7 @@ public final class MachineMaterialTransaction {
         private boolean throwOnRestore;
         private boolean wrongRestoreItem;
         private boolean excessiveRestore;
+        private boolean nullRestore;
 
         private TestSource(ItemStack template, int count) {
             this.template = template.copy();
@@ -547,6 +558,7 @@ public final class MachineMaterialTransaction {
         @Override
         public ItemStack restore(ItemStack stack) {
             if (throwOnRestore) throw new IllegalStateException("simulated restore failure");
+            if (nullRestore) return null;
             if (wrongRestoreItem) return new ItemStack(net.minecraft.world.item.Items.GOLD_INGOT, stack.getCount());
             if (excessiveRestore) {
                 ItemStack excessive = stack.copy();
@@ -727,6 +739,12 @@ public final class MachineMaterialTransaction {
         Result recovery = transfer(recoverySource, new TestDestination(), iron);
         boolean recoveryRequired = recovery.status() == Status.RECOVERY_REQUIRED
                 && !recovery.recoveryItems().isEmpty();
+        TestSource nullRestoreSource = new TestSource(iron, 8);
+        nullRestoreSource.partialExtract = true;
+        nullRestoreSource.nullRestore = true;
+        Result nullRestoreResult = transfer(nullRestoreSource, new TestDestination(), iron);
+        boolean nullRestoreRequiresRecovery = nullRestoreResult.status() == Status.RECOVERY_REQUIRED
+                && !nullRestoreResult.safeToContinue();
 
         TestSource blockedSource = new TestSource(iron, 8);
         TestDestination blockedDestination = new TestDestination();
@@ -1078,7 +1096,7 @@ public final class MachineMaterialTransaction {
                 && wrongRemoveRequiresRecovery && wrongRestoreRequiresRecovery
                 && excessiveRestoreRequiresRecovery && restoreThrowRequiresRecovery
                 && removeThrowRequiresRecovery && partialMutationRemoveRequiresRecovery
-                && destinationPreflightThrowSafe;
+                && destinationPreflightThrowSafe && nullRestoreRequiresRecovery;
         if (!allChecks) {
             System.out.println("[RCC] machine material transaction checks: "
                     + "comparisons=" + comparisons + ", success=" + successOk
@@ -1106,7 +1124,8 @@ public final class MachineMaterialTransaction {
                     + ", restoreThrow=" + restoreThrowRequiresRecovery
                     + ", removeThrow=" + removeThrowRequiresRecovery
                     + ", partialMutationRemove=" + partialMutationRemoveRequiresRecovery
-                    + ", destinationPreflightThrow=" + destinationPreflightThrowSafe);
+                    + ", destinationPreflightThrow=" + destinationPreflightThrowSafe
+                    + ", nullRestore=" + nullRestoreRequiresRecovery);
         }
         return allChecks;
 

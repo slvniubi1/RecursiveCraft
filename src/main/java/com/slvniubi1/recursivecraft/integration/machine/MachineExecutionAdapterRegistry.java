@@ -400,7 +400,7 @@ public final class MachineExecutionAdapterRegistry {
     private static void appendBatches(List<ItemStack> destination, ItemStack template, long multiplier) {
         long remaining = (long) template.getCount() * multiplier;
         int maxStack = Math.max(1, template.getMaxStackSize());
-        while (remaining > 0 && destination.size() <= 64) {
+        while (remaining > 0 && destination.size() < 64) {
             int amount = (int) Math.min(remaining, maxStack);
             ItemStack batch = template.copy();
             batch.setCount(amount);

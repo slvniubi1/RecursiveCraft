@@ -111,8 +111,9 @@ public final class MachineWorkstationScreen extends RcScreen {
         g.fill(left, top, left + 360, top + 300, 0xF0151C24);
         g.fill(left, top, left + 360, top + 3, 0xFF55C9A5);
         g.fill(left, top + 22, left + 360, top + 23, 0xFF344451);
-        g.drawString(font, "RECURSIVE CRAFT", left + 12, top + 8, 0xFF77DCC0, true);
-        g.drawString(font, "模组机器管理", left + 12, top + 32, 0xFFFFFFFF, true);
+        g.drawString(font, "模组机器管理", left + 12, top + 8, 0xFFFFFFFF, true);
+        g.drawString(font, "RECURSIVE CRAFT", left + 360 - 12 - font.width("RECURSIVE CRAFT"),
+                top + 8, 0xFF77DCC0, true);
         List<MachineWorkstationListPayload.Entry> filtered = filteredEntries();
         g.drawString(font, "已绑定 " + entries.size() + " / 32 · 当前筛选 " + filtered.size(),
                 left + 184, top + 33, 0xFF9EADB9, false);

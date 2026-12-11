@@ -96,6 +96,10 @@ public final class MachineExecutionDependencyGraph {
         prerequisites.forEach((downstream, upstreams) -> {
             if (upstreams.contains(taskId)) result.add(downstream);
         });
+        List<UUID> ordered = new ArrayList<>(result);
+        ordered.sort(Comparator.comparing(UUID::toString));
+        result.clear();
+        result.addAll(ordered);
         return Collections.unmodifiableSet(new LinkedHashSet<>(result));
     }
 
@@ -261,11 +265,18 @@ public final class MachineExecutionDependencyGraph {
                 && new ArrayList<>(stableDiamond.prerequisiteClosureOf(stableC))
                         .equals(List.of(stableA, stableB))
                 && new ArrayList<>(stableDiamond.dependantsOf(stableA)).equals(List.of(stableC));
+        MachineExecutionDependencyGraph stableFanOut = empty().withTask(stableC)
+                .withTask(stableB).withTask(stableA)
+                .withDependency(stableA, stableC).withDependency(stableA, stableB);
+        boolean stableDescendants = new ArrayList<>(stableFanOut.dependantsOf(stableA))
+                .equals(List.of(stableB, stableC))
+                && new ArrayList<>(stableFanOut.descendantsOf(stableA))
+                        .equals(List.of(stableB, stableC));
         boolean isolatedRemoval = graph.withoutTask(b).taskIds().equals(Set.of(a, c))
                 && graph.taskIds().size() == 3;
         return gated && ordered && duplicateRejected && unknownRejected && cycleRejected
                 && graph.prerequisitesOf(c).equals(Set.of(b)) && allPrerequisitesRequired
                 && failedPrerequisiteBlocks && descendantsComplete && isolatedRemoval
-                && transitivePrerequisites && stableIteration && stableFanIn;
+                && transitivePrerequisites && stableIteration && stableFanIn && stableDescendants;
     }
 }

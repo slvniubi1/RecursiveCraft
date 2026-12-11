@@ -64,6 +64,9 @@ public record MachineExecutionTask(
             throw new IllegalArgumentException("completed task must finish all crafts");
         }
         message = message == null ? "" : message;
+        if (message.length() > 512) {
+            throw new IllegalArgumentException("task message exceeds 512 characters");
+        }
     }
 
     public static MachineExecutionTask queued(UUID owner, ResourceLocation dimension,
@@ -206,11 +209,14 @@ public record MachineExecutionTask(
         net.minecraft.nbt.CompoundTag missingPosition = snapshot.saveSnapshot();
         missingPosition.remove("z");
         boolean missingPositionRejected = loadSnapshot(missingPosition).isEmpty();
+        net.minecraft.nbt.CompoundTag oversizedMessage = snapshot.saveSnapshot();
+        oversizedMessage.putString("message", "x".repeat(513));
+        boolean oversizedMessageRejected = loadSnapshot(oversizedMessage).isEmpty();
         return forwardTransitions && completionFillsTotal && terminalCannotRestart
                 && progressCannotRegress && tickCannotMoveBackwards && snapshotRoundTrip
                 && invalidStateRejected && invalidProgressRejected && invalidSchemaRejected
                 && missingRequiredFieldRejected && malformedIdentifierRejected
-                && missingPositionRejected;
+                && missingPositionRejected && oversizedMessageRejected;
     }
 
     private static boolean canTransition(State current, State next) {
