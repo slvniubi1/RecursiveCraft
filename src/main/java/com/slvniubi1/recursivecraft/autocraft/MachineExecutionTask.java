@@ -197,9 +197,13 @@ public record MachineExecutionTask(
         net.minecraft.nbt.CompoundTag invalidSchema = snapshot.saveSnapshot();
         invalidSchema.putInt("schema", 99);
         boolean invalidSchemaRejected = loadSnapshot(invalidSchema).isEmpty();
+        net.minecraft.nbt.CompoundTag missingOwner = snapshot.saveSnapshot();
+        missingOwner.remove("owner");
+        boolean missingRequiredFieldRejected = loadSnapshot(missingOwner).isEmpty();
         return forwardTransitions && completionFillsTotal && terminalCannotRestart
                 && progressCannotRegress && tickCannotMoveBackwards && snapshotRoundTrip
-                && invalidStateRejected && invalidProgressRejected && invalidSchemaRejected;
+                && invalidStateRejected && invalidProgressRejected && invalidSchemaRejected
+                && missingRequiredFieldRejected;
     }
 
     private static boolean canTransition(State current, State next) {

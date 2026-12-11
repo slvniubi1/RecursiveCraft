@@ -244,11 +244,20 @@ public final class MachineExecutionDependencyGraph {
         boolean transitivePrerequisites = graph.prerequisiteClosureOf(c).equals(Set.of(a, b))
                 && graph.prerequisiteClosureOf(a).isEmpty()
                 && multi.prerequisiteClosureOf(join).equals(Set.of(left, right));
+        UUID stableA = UUID.fromString("00000000-0000-0000-0000-000000000001");
+        UUID stableB = UUID.fromString("00000000-0000-0000-0000-000000000002");
+        UUID stableC = UUID.fromString("00000000-0000-0000-0000-000000000003");
+        MachineExecutionDependencyGraph stableGraph = empty().withTask(stableC)
+                .withTask(stableA).withTask(stableB);
+        boolean stableIteration = new ArrayList<>(stableGraph.taskIds())
+                .equals(List.of(stableA, stableB, stableC))
+                && stableGraph.topologicalOrder().equals(List.of(stableA, stableB, stableC))
+                && stableGraph.prerequisiteClosureOf(stableC).isEmpty();
         boolean isolatedRemoval = graph.withoutTask(b).taskIds().equals(Set.of(a, c))
                 && graph.taskIds().size() == 3;
         return gated && ordered && duplicateRejected && unknownRejected && cycleRejected
                 && graph.prerequisitesOf(c).equals(Set.of(b)) && allPrerequisitesRequired
                 && failedPrerequisiteBlocks && descendantsComplete && isolatedRemoval
-                && transitivePrerequisites;
+                && transitivePrerequisites && stableIteration;
     }
 }

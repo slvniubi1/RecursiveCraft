@@ -640,6 +640,21 @@ public final class MachineMaterialTransaction {
         Result singlePreflightThrowResult = transfer(singlePreflightThrow, new TestDestination(), iron);
         boolean singlePreflightThrowSafe =
                 singlePreflightThrowResult.status() == Status.SOURCE_UNAVAILABLE;
+        TestSource destinationPreflightSource = new TestSource(iron, 8);
+        Destination destinationPreflightThrow = new Destination() {
+            @Override public boolean canAccept(ItemStack stack) {
+                throw new IllegalStateException("simulated slot preflight failure");
+            }
+            @Override public ItemStack insert(ItemStack stack) {
+                throw new AssertionError("insert must not run after slot preflight failure");
+            }
+            @Override public ItemStack remove(ItemStack expected) { return ItemStack.EMPTY; }
+        };
+        Result destinationPreflightResult = transfer(destinationPreflightSource,
+                destinationPreflightThrow, iron);
+        boolean destinationPreflightThrowSafe =
+                destinationPreflightResult.status() == Status.DESTINATION_BLOCKED
+                && destinationPreflightSource.count == 8;
 
         Source singleExtractThrow = new Source() {
             @Override public ItemStack simulateExtract(ItemStack requested) { return requested.copy(); }
@@ -1054,7 +1069,8 @@ public final class MachineMaterialTransaction {
                 && partialRemoveRequiresRecovery && secondExtractThrowSafe
                 && wrongRemoveRequiresRecovery && wrongRestoreRequiresRecovery
                 && excessiveRestoreRequiresRecovery && restoreThrowRequiresRecovery
-                && removeThrowRequiresRecovery && partialMutationRemoveRequiresRecovery;
+                && removeThrowRequiresRecovery && partialMutationRemoveRequiresRecovery
+                && destinationPreflightThrowSafe;
         if (!allChecks) {
             System.out.println("[RCC] machine material transaction checks: "
                     + "comparisons=" + comparisons + ", success=" + successOk
@@ -1081,7 +1097,8 @@ public final class MachineMaterialTransaction {
                     + ", excessiveRestore=" + excessiveRestoreRequiresRecovery
                     + ", restoreThrow=" + restoreThrowRequiresRecovery
                     + ", removeThrow=" + removeThrowRequiresRecovery
-                    + ", partialMutationRemove=" + partialMutationRemoveRequiresRecovery);
+                    + ", partialMutationRemove=" + partialMutationRemoveRequiresRecovery
+                    + ", destinationPreflightThrow=" + destinationPreflightThrowSafe);
         }
         return allChecks;
 

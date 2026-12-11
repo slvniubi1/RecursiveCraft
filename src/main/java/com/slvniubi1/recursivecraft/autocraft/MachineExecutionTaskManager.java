@@ -1188,8 +1188,16 @@ public final class MachineExecutionTaskManager {
         boolean ownerReleases = releaseMachineLease(leases, "overworld@1", first)
                 && !leases.containsKey("overworld@1");
         boolean secondCanAcquireAfterRelease = acquireMachineLease(leases, "overworld@1", second);
+        boolean dimensionIsolation = acquireMachineLease(leases, "the_nether@1", first)
+                && first.equals(leases.get("the_nether@1"))
+                && second.equals(leases.get("overworld@1"));
+        boolean wrongKeyCannotRelease = !releaseMachineLease(leases, "the_nether@2", first)
+                && first.equals(leases.get("the_nether@1"));
+        boolean releaseIsIdempotent = releaseMachineLease(leases, "the_nether@1", first)
+                && !releaseMachineLease(leases, "the_nether@1", first);
         return firstAcquires && sameOwnerIsIdempotent && competingOwnerRejected
-                && wrongOwnerCannotRelease && ownerReleases && secondCanAcquireAfterRelease;
+                && wrongOwnerCannotRelease && ownerReleases && secondCanAcquireAfterRelease
+                && dimensionIsolation && wrongKeyCannotRelease && releaseIsIdempotent;
     }
 
     /**

@@ -274,10 +274,13 @@ public final class MachineExecutionAdapterRegistry {
         boolean inputCountValidation = plan.matchesInputCount(1)
                 && !plan.matchesInputCount(0) && !plan.matchesInputCount(2)
                 && !MaterialInputPlan.containerSlots(source, container, 0, 1).matchesInputCount(1);
+        ItemStack oversized = new ItemStack(net.minecraft.world.item.Items.IRON_INGOT);
+        oversized.setCount(oversized.getMaxStackSize() + 1);
         boolean exactInputValidation = plan.matchesInputs(List.of(new ItemStack(
                         net.minecraft.world.item.Items.IRON_INGOT)))
                 && !plan.matchesInputs(List.of())
                 && !plan.matchesInputs(List.of(ItemStack.EMPTY))
+                && !plan.matchesInputs(List.of(oversized))
                 && !MaterialInputPlan.containerSlots(source, container, 0, 1)
                         .matchesInputs(List.of(new ItemStack(net.minecraft.world.item.Items.IRON_INGOT)));
         boolean duplicateRejected = false;
