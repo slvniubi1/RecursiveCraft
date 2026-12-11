@@ -3,7 +3,10 @@ package com.slvniubi1.recursivecraft.integration.machine;
 import net.minecraft.world.item.ItemStack;
 
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.IdentityHashMap;
 import java.util.List;
+import java.util.Set;
 
 /**
  * Transaction boundary for moving one exact ingredient stack from external
@@ -183,12 +186,21 @@ public final class MachineMaterialTransaction {
         }
 
         List<ItemStack> wanted = new ArrayList<>(requestedStacks.size());
+        Set<Destination> uniqueDestinations =
+                Collections.newSetFromMap(new IdentityHashMap<>());
         for (int i = 0; i < requestedStacks.size(); i++) {
             ItemStack stack = requestedStacks.get(i);
             Destination destination = destinations.get(i);
             if (destination == null || stack == null || stack.isEmpty()
                     || stack.getCount() > stack.getMaxStackSize()) {
                 return result(Status.INVALID_REQUEST, List.of(), "多堆栈投料包含无效项目");
+            }
+            // Each request represents a separately reserved machine input.
+            // Reusing one destination object would let independent preflight
+            // checks overbook the same slot before any real insertion occurs.
+            if (!uniqueDestinations.add(destination)) {
+                return result(Status.INVALID_REQUEST, List.of(),
+                        "多个原料请求不能指向同一个机器输入位置");
             }
             wanted.add(stack.copy());
         }
@@ -681,6 +693,15 @@ public final class MachineMaterialTransaction {
         boolean batchPreflightOk = batchPreflight.status() == Status.DESTINATION_BLOCKED
                 && batchPreflightSource.count == 16 && batchPreflightFirst.count == 0;
 
+        TestSource duplicateDestinationSource = new TestSource(iron, 16);
+        TestDestination duplicateDestination = new TestDestination();
+        Result duplicateDestinationResult = transferAll(duplicateDestinationSource,
+                List.of(duplicateDestination, duplicateDestination), List.of(iron, iron));
+        boolean duplicateDestinationRejected =
+                duplicateDestinationResult.status() == Status.INVALID_REQUEST
+                && duplicateDestinationSource.count == 16
+                && duplicateDestination.count == 0;
+
         TestSource aggregateShortSource = new TestSource(iron, 8);
         Result aggregateShort = transferAll(aggregateShortSource,
                 List.of(new TestDestination(), new TestDestination()), List.of(iron, iron));
@@ -788,7 +809,7 @@ public final class MachineMaterialTransaction {
                 && partialExtractionRolledBack
                 && partialInsertionRolledBack && recoveryRequired && blockedBeforeExtraction
                 && batchSuccessOk && batchRollbackOk && batchPreflightOk
-                && aggregateShortRejected && extractThrowSafe && insertThrowSafe
+                && duplicateDestinationRejected && aggregateShortRejected && extractThrowSafe && insertThrowSafe
                 && partialRemoveRequiresRecovery && secondExtractThrowSafe
                 && wrongRemoveRequiresRecovery && wrongRestoreRequiresRecovery
                 && excessiveRestoreRequiresRecovery && restoreThrowRequiresRecovery
@@ -804,7 +825,8 @@ public final class MachineMaterialTransaction {
                     + ", partialInsertion=" + partialInsertionRolledBack
                     + ", recovery=" + recoveryRequired + ", blocked=" + blockedBeforeExtraction
                     + ", batchSuccess=" + batchSuccessOk + ", batchRollback=" + batchRollbackOk
-                    + ", batchPreflight=" + batchPreflightOk + ", aggregateShort=" + aggregateShortRejected
+                    + ", batchPreflight=" + batchPreflightOk + ", duplicateDestination=" + duplicateDestinationRejected
+                    + ", aggregateShort=" + aggregateShortRejected
                     + ", extractThrow=" + extractThrowSafe + ", insertThrow=" + insertThrowSafe
                     + ", partialRemove=" + partialRemoveRequiresRecovery
                     + ", secondExtractThrow=" + secondExtractThrowSafe
