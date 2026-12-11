@@ -34,13 +34,18 @@ public final class VanillaFurnaceLifecycleAdapter
         private final ItemStack output;
         private final ItemStack initialOutput;
         private final long crafts;
+        private final int inputPerCraft;
+        private final int outputPerCraft;
         private long startedAt = -1L;
 
-        private Prepared(ItemStack input, ItemStack output, ItemStack initialOutput, long crafts) {
+        private Prepared(ItemStack input, ItemStack output, ItemStack initialOutput,
+                          long crafts, int inputPerCraft, int outputPerCraft) {
             this.input = input.copy();
             this.output = output.copy();
             this.initialOutput = initialOutput.copy();
             this.crafts = crafts;
+            this.inputPerCraft = inputPerCraft;
+            this.outputPerCraft = outputPerCraft;
             // Start the timeout only after the real input transfer succeeds.
         }
 
@@ -48,6 +53,8 @@ public final class VanillaFurnaceLifecycleAdapter
         private ItemStack output() { return output.copy(); }
         private ItemStack initialOutput() { return initialOutput.copy(); }
         private long crafts() { return crafts; }
+        private int inputPerCraft() { return inputPerCraft; }
+        private int outputPerCraft() { return outputPerCraft; }
         private long startedAt() { return startedAt; }
         private void markStarted(long gameTime) { startedAt = gameTime; }
     }
@@ -117,7 +124,8 @@ public final class VanillaFurnaceLifecycleAdapter
 
         return new MachineExecutionAdapterRegistry.Preparation(
                 MachineExecutionAdapterRegistry.Status.SUCCESS,
-                new Prepared(inputs.get(0), outputs.get(0), furnace.getItem(2), crafts),
+                new Prepared(inputs.get(0), outputs.get(0), furnace.getItem(2),
+                        crafts, inputPerCraft, outputPerCraft),
                 "原料、配方、燃料、产物空间及唯一 RS 网络预检通过");
     }
 
@@ -173,7 +181,10 @@ public final class VanillaFurnaceLifecycleAdapter
         }
 
         ItemStack currentInput = furnace.getItem(0);
-        if (!currentInput.isEmpty() && !sameExact(currentInput, prepared.input())) {
+        if (!currentInput.isEmpty()
+                && (!sameItemAndComponents(currentInput, prepared.input())
+                    || currentInput.getCount() > prepared.input().getCount()
+                    || currentInput.getCount() % prepared.inputPerCraft() != 0)) {
             return failed("加工期间输入槽被外部修改，已停止自动认领产物");
         }
 
@@ -240,11 +251,12 @@ public final class VanillaFurnaceLifecycleAdapter
         if (level.getGameTime() - prepared.startedAt() > MAX_PROCESSING_TICKS) {
             return failed("等待原版机器加工超时；保留机器现状，不自动取走物品");
         }
+        long verifiedCrafts = Math.min(prepared.crafts(), produced / prepared.outputPerCraft());
         return new MachineExecutionAdapterRegistry.TickResult(
                 MachineExecutionAdapterRegistry.TickResult.Phase.RUNNING,
-                0, List.of(), currentInput.isEmpty()
-                        ? "原料已消耗，等待核对原版产物"
-                        : "原版机器正在加工");
+                verifiedCrafts, List.of(), currentInput.isEmpty()
+                        ? "原料已消耗，正在核对剩余原版产物"
+                        : "原版机器正在连续加工，已观察到 " + verifiedCrafts + " 批产物");
     }
 
     /**
