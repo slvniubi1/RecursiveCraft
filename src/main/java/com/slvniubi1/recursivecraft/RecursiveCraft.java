@@ -457,6 +457,10 @@ public final class RecursiveCraft {
         System.out.println("[RCC] planner render input dedup selftest: "
                 + (renderDedupOk ? "OK" : "MISMATCH"));
         machineRecipeSnapshotSelfTest();
+        boolean furnacePreflightOk = com.slvniubi1.recursivecraft.integration.machine
+                .VanillaFurnacePreflight.selfTest();
+        System.out.println("[RCC] vanilla furnace preflight selftest: "
+                + (furnacePreflightOk ? "OK" : "MISMATCH"));
         boolean machineReadAdaptersOk = java.util.List.of(
                 "minecraft:furnace", "minecraft:blast_furnace", "minecraft:smoker",
                 "minecraft:brewing_stand", "minecraft:stonecutter", "minecraft:crafting_table",
