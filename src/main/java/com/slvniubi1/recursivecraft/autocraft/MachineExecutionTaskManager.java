@@ -319,7 +319,13 @@ public final class MachineExecutionTaskManager {
                 return 1;
             }
             ServerPlayer player = server.getPlayerList().getPlayer(task.owner());
-            if (player == null) continue;
+            if (player == null) {
+                // A queued task has not touched the machine yet, so ending it is safe.
+                // Running lifecycle tasks are handled separately and must not be failed
+                // merely because their owner temporarily disconnects.
+                fail(task.id(), now, "任务所有者离线；机器尚未启动，任务已安全终止");
+                return 1;
+            }
             if (!MachineExecutionAdapterRegistry.supports(task.blockId())) {
                 fail(task.id(), now, "该机器尚无真实执行适配器；当前只支持只读检查和任务排队");
                 player.displayClientMessage(net.minecraft.network.chat.Component.literal(
