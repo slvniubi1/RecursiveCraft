@@ -671,15 +671,15 @@ public final class CraftPlanner {
             return cached;
         }
         ingredientCacheMissCount++;
-        return ingredientOptionsCache.computeIfAbsent(ingredient, key -> {
-            ItemStack[] stacks = key.getItems();
-            Item[] options = new Item[stacks.length];
-            int count = 0;
-            for (ItemStack stack : stacks) {
-                if (stack != null && !stack.isEmpty()) options[count++] = stack.getItem();
-            }
-            return count == options.length ? options : Arrays.copyOf(options, count);
-        });
+        ItemStack[] stacks = ingredient.getItems();
+        Item[] options = new Item[stacks.length];
+        int count = 0;
+        for (ItemStack stack : stacks) {
+            if (stack != null && !stack.isEmpty()) options[count++] = stack.getItem();
+        }
+        if (count != options.length) options = Arrays.copyOf(options, count);
+        ingredientOptionsCache.put(ingredient, options);
+        return options;
     }
 
     /** 锭 / 粒这类必须烧炼才能得到的产物 */
@@ -769,15 +769,18 @@ public final class CraftPlanner {
             return cached;
         }
         candidateCacheMissCount++;
-        return candidateCache.computeIfAbsent(item, key -> {
-            List<RecipeStep> all = byOutput.get(key);
-            if (all == null || all.isEmpty()) return List.of();
-            List<RecipeStep> usable = new ArrayList<>(all.size());
-            for (RecipeStep step : all) {
-                if (!isDecompression(key, step)) usable.add(step);
-            }
-            return List.copyOf(usable);
-        });
+        List<RecipeStep> all = byOutput.get(item);
+        if (all == null || all.isEmpty()) {
+            candidateCache.put(item, List.of());
+            return List.of();
+        }
+        List<RecipeStep> usable = new ArrayList<>(all.size());
+        for (RecipeStep step : all) {
+            if (!isDecompression(item, step)) usable.add(step);
+        }
+        List<RecipeStep> result = usable.isEmpty() ? List.of() : List.copyOf(usable);
+        candidateCache.put(item, result);
+        return result;
     }
 
     /** 给当前选中的配方生成 UI 描述；只有一条候选时返回空列表，不占界面空间。 */
