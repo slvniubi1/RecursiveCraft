@@ -121,7 +121,19 @@ public final class PatternlessRecipeAdapters {
             return AutocraftResult.error(candidate.preview().detail());
         }
         if (candidate.preview().type() != AutocraftPreview.Type.SUCCESS) {
-            return AutocraftResult.of(AutocraftResult.Status.MISSING_RESOURCES, 0, 0);
+            AutocraftPreview preview = candidate.preview();
+            return switch (preview.type()) {
+                case MISSING -> AutocraftResult.of(AutocraftResult.Status.MISSING_RESOURCES, 0, 0);
+                case NO_PATTERN -> AutocraftResult.of(AutocraftResult.Status.NO_PATTERN, 0, 0);
+                case NO_NETWORK -> AutocraftResult.of(AutocraftResult.Status.NO_NETWORK, 0, 0);
+                case NO_COMPONENT -> AutocraftResult.of(AutocraftResult.Status.NO_COMPONENT, 0, 0);
+                case CYCLE -> AutocraftResult.error("样板循环依赖，无法提交自动合成");
+                case OVERFLOW -> AutocraftResult.error("请求数量超出可计算范围");
+                case CANCELLED -> AutocraftResult.error("自动合成预演已取消或超时");
+                case NOT_AVAILABLE -> AutocraftResult.error("RS 当前无法计算该物品的自动合成方案");
+                case ERROR -> AutocraftResult.error(preview.detail());
+                case SUCCESS -> throw new IllegalStateException("SUCCESS preview should be submitted");
+            };
         }
         try {
             AutocraftResult result = candidate.adapter().submit(network, level, target, amount, actor);
