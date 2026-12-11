@@ -91,17 +91,30 @@ public final class MachineMaterialTransaction {
         }
 
         ItemStack wanted = requested.copy();
-        ItemStack simulated = safeCopy(source.simulateExtract(wanted.copy()));
-        if (!sameExactStack(simulated, wanted)) {
+        try {
+            ItemStack simulated = safeCopy(source.simulateExtract(wanted.copy()));
+            if (!sameExactStack(simulated, wanted)) {
+                return result(Status.SOURCE_UNAVAILABLE, List.of(),
+                        "外部库存无法按请求数量提供完全匹配的原料");
+            }
+            if (!destination.canAccept(wanted.copy())) {
+                return result(Status.DESTINATION_BLOCKED, List.of(),
+                        "机器输入槽无法完整接收本批原料");
+            }
+        } catch (Throwable error) {
             return result(Status.SOURCE_UNAVAILABLE, List.of(),
-                    "外部库存无法按请求数量提供完全匹配的原料");
-        }
-        if (!destination.canAccept(wanted.copy())) {
-            return result(Status.DESTINATION_BLOCKED, List.of(),
-                    "机器输入槽无法完整接收本批原料");
+                    "单批投料预检接口异常，未执行真实提取");
         }
 
-        ItemStack extracted = safeCopy(source.extract(wanted.copy()));
+        ItemStack extracted;
+        try {
+            extracted = safeCopy(source.extract(wanted.copy()));
+        } catch (Throwable error) {
+            // The source may have mutated storage before throwing. The caller
+            // must stop: there is no reliable stack to restore automatically.
+            return result(Status.RECOVERY_REQUIRED, List.of(),
+                    "外部库存提取时发生异常，库存状态未知；请人工核对后再继续");
+        }
         if (extracted.isEmpty()) {
             return result(Status.EXTRACTION_FAILED, List.of(), "外部库存未能提取原料");
         }
@@ -110,7 +123,15 @@ public final class MachineMaterialTransaction {
                     "实际提取数量或物品数据与预检不一致");
         }
 
-        ItemStack remainder = safeCopy(destination.insert(extracted.copy()));
+        ItemStack remainder;
+        try {
+            remainder = safeCopy(destination.insert(extracted.copy()));
+        } catch (Throwable error) {
+            // The destination may have accepted an unknown portion before
+            // throwing. Restoring the extracted stack could duplicate items.
+            return result(Status.RECOVERY_REQUIRED, List.of(),
+                    "机器输入时发生异常，目标槽接收数量未知；已停止自动回滚以避免复制物品");
+        }
         if (remainder.isEmpty()) {
             return result(Status.SUCCESS, List.of(), "真实原料已完整转入机器输入槽");
         }
@@ -127,7 +148,13 @@ public final class MachineMaterialTransaction {
 
         ItemStack acceptedExpected = wanted.copy();
         acceptedExpected.setCount(acceptedCount);
-        ItemStack removed = safeCopy(destination.remove(acceptedExpected.copy()));
+        ItemStack removed;
+        try {
+            removed = safeCopy(destination.remove(acceptedExpected.copy()));
+        } catch (Throwable error) {
+            return result(Status.RECOVERY_REQUIRED, List.of(remainder),
+                    "机器部分接收后撤回操作发生异常，槽位状态未知；请人工核对");
+        }
         if (!sameExactStack(removed, acceptedExpected)) {
             List<ItemStack> recovery = new ArrayList<>();
             if (!remainder.isEmpty()) recovery.add(remainder);
