@@ -141,7 +141,9 @@ public final class CraftPlanner {
     /** 单次规划器的轻量诊断数据；仅用于定位热点，不参与配方选择。 */
     public record PlannerDiagnostics(long indexNanos, long planningNanos, int indexedRecipes,
                                       int machineRecipes, int expansions,
-                                      int candidateEvaluations, int renderedLines) {}
+                                      int candidateEvaluations, int candidateCacheHits,
+                                      int candidateCacheMisses, int inputCacheHits,
+                                      int inputCacheMisses, int renderedLines) {}
 
     private long indexNanos;
     private long planningNanos;
@@ -149,6 +151,10 @@ public final class CraftPlanner {
     private int machineRecipeCount;
     private int expansionCount;
     private int candidateEvaluationCount;
+    private int candidateCacheHitCount;
+    private int candidateCacheMissCount;
+    private int inputCacheHitCount;
+    private int inputCacheMissCount;
 
     private final Level level;
     private final ServerPlayer player;
@@ -240,7 +246,8 @@ public final class CraftPlanner {
     /** 返回本实例的索引与最近一次规划统计；不会改变规划状态。 */
     public PlannerDiagnostics diagnostics() {
         return new PlannerDiagnostics(indexNanos, planningNanos, indexedRecipeCount, machineRecipeCount,
-                expansionCount, candidateEvaluationCount, plan.lines.size());
+                expansionCount, candidateEvaluationCount, candidateCacheHitCount,
+                candidateCacheMissCount, inputCacheHitCount, inputCacheMissCount, plan.lines.size());
     }
 
     /** 仅计算背包内容，供命令与外部库存合并 */
@@ -298,6 +305,10 @@ public final class CraftPlanner {
         produced.clear();
         expansionCount = 0;
         candidateEvaluationCount = 0;
+        candidateCacheHitCount = 0;
+        candidateCacheMissCount = 0;
+        inputCacheHitCount = 0;
+        inputCacheMissCount = 0;
         usedStep.clear();
         expandInputs.clear();
         cyclicItems.clear();
@@ -690,7 +701,14 @@ public final class CraftPlanner {
 
         for (RecipeStep step : candidates) {
             candidateEvaluationCount++;
-            InputEvaluation evaluation = inputEvaluationCache.computeIfAbsent(step, this::evaluateInputs);
+            InputEvaluation evaluation = inputEvaluationCache.get(step);
+            if (evaluation == null) {
+                inputCacheMissCount++;
+                evaluation = evaluateInputs(step);
+                inputEvaluationCache.put(step, evaluation);
+            } else {
+                inputCacheHitCount++;
+            }
             boolean covered = evaluation.covered();
             double cost = step.costPerItem();
             int priority = stationPriority(step.station());
@@ -727,6 +745,12 @@ public final class CraftPlanner {
      * 下标与内容一致。</p>
      */
     private List<RecipeStep> candidatesFor(Item item) {
+        List<RecipeStep> cached = candidateCache.get(item);
+        if (cached != null) {
+            candidateCacheHitCount++;
+            return cached;
+        }
+        candidateCacheMissCount++;
         return candidateCache.computeIfAbsent(item, key -> {
             List<RecipeStep> all = byOutput.get(key);
             if (all == null || all.isEmpty()) return List.of();
