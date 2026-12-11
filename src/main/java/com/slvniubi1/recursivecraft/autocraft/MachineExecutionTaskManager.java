@@ -137,17 +137,46 @@ public final class MachineExecutionTaskManager {
                         .limit(64).map(ItemStack::copy).toList();
     }
 
-    /** Queued work can be cancelled safely; running machines are not interrupted here. */
+    /**
+     * Cancel queued work immediately. A running native operation can only be
+     * cancelled when its adapter explicitly guarantees a safe machine-side rollback.
+     */
     public static boolean cancel(ServerPlayer player, UUID taskId, long gameTick) {
-        if (player == null || taskId == null) return false;
+        if (player == null || taskId == null || player.getServer() == null
+                || !player.getServer().isSameThread()) return false;
         synchronized (TASKS) {
             MachineExecutionTask task = TASKS.get(taskId);
-            if (task == null || !task.owner().equals(player.getUUID())
-                    || task.state() != MachineExecutionTask.State.QUEUED) return false;
-            TASKS.put(taskId, task.transition(MachineExecutionTask.State.CANCELLED,
-                    Math.max(gameTick, task.updatedTick()), "玩家取消"));
-            OPERATIONS.remove(taskId);
-            return true;
+            if (task == null || !task.owner().equals(player.getUUID())) return false;
+            long tick = Math.max(gameTick, task.updatedTick());
+            if (task.state() == MachineExecutionTask.State.QUEUED) {
+                TASKS.put(taskId, task.transition(MachineExecutionTask.State.CANCELLED,
+                        tick, "玩家取消"));
+                cleanupOperation(taskId);
+                return true;
+            }
+            if (task.state() != MachineExecutionTask.State.RUNNING) return false;
+
+            PendingOperation pending = OPERATIONS.get(taskId);
+            ActiveOperation active = ACTIVE_OPERATIONS.get(taskId);
+            if (pending == null || active == null || !active.adapter().canCancel()) return false;
+
+            var validation = com.slvniubi1.recursivecraft.integration.machine.MachineTargetValidator
+                    .validate(player, pending.step().machineTarget());
+            if (!validation.valid()) return false;
+            try {
+                boolean cancelled = active.adapter().cancel(player, validation.level(),
+                        task.position(), validation.blockEntity(), pending.request(), active.prepared());
+                if (!cancelled) return false;
+                MachineExecutionTask current = TASKS.get(taskId);
+                if (current == null || current.state() != MachineExecutionTask.State.RUNNING) return false;
+                TASKS.put(taskId, current.transition(MachineExecutionTask.State.CANCELLED,
+                        tick, "玩家取消，机器已安全停止"));
+                cleanupOperation(taskId);
+                COMPLETED_OUTPUTS.remove(taskId);
+                return true;
+            } catch (RuntimeException ignored) {
+                return false;
+            }
         }
     }
 
