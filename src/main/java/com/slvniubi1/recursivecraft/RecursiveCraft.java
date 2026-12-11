@@ -254,8 +254,11 @@ public final class RecursiveCraft {
                 .MachineExecutionTaskManager.outputClaimSelfTest();
         boolean outputClaimExpiryOk = com.slvniubi1.recursivecraft.autocraft
                 .MachineExecutionTaskManager.outputClaimExpirySelfTest();
+        boolean dependencyGraphOk = com.slvniubi1.recursivecraft.autocraft
+                .MachineExecutionDependencyGraph.selfTest();
         ok &= planRequestOk && lineRequestOk && invalidInputRejected && invalidCountRejected
-                && outputMatchingOk && outputCopyIsolationOk && outputClaimOk && outputClaimExpiryOk;
+                && outputMatchingOk && outputCopyIsolationOk && outputClaimOk && outputClaimExpiryOk
+                && dependencyGraphOk;
         System.out.println("[RCC] machine execution boundary selftest: "
                 + (ok ? "OK" : "MISMATCH") + " planRequest=" + planRequestOk + " lineRequest=" + lineRequestOk
                 + " invalidInput=" + invalidInputRejected + " invalidCount=" + invalidCountRejected
@@ -263,6 +266,7 @@ public final class RecursiveCraft {
                 + " outputCopyIsolation=" + outputCopyIsolationOk
                 + " outputClaim=" + outputClaimOk
                 + " outputClaimExpiry=" + outputClaimExpiryOk
+                + " dependencyGraph=" + dependencyGraphOk
                 + " oversizedRequest=" + oversizedRequestRejected + " oversizedResult=" + oversizedResultRejected
                 + " nullEntry=" + nullEntryRejected);
     }
