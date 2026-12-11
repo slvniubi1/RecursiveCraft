@@ -712,16 +712,8 @@ public final class MachineMaterialTransaction {
         };
         ItemStack[] mixedFirstSlot = {ItemStack.EMPTY};
         ItemStack[] mixedSecondSlot = {ItemStack.EMPTY};
-        Destination mixedFirstDestination = stack -> {
-            mixedFirstSlot[0] = stack.copy();
-            return ItemStack.EMPTY;
-        };
-        Destination mixedSecondDestination = stack -> {
-            mixedSecondSlot[0] = stack.copy();
-            return ItemStack.EMPTY;
-        };
         // Use explicit destinations because each slot must retain its own item identity.
-        mixedFirstDestination = new Destination() {
+        Destination mixedFirstDestination = new Destination() {
             @Override public boolean canAccept(ItemStack stack) { return mixedFirstSlot[0].isEmpty(); }
             @Override public ItemStack insert(ItemStack stack) {
                 mixedFirstSlot[0] = stack.copy();
@@ -734,7 +726,7 @@ public final class MachineMaterialTransaction {
                 return removed;
             }
         };
-        mixedSecondDestination = new Destination() {
+        Destination mixedSecondDestination = new Destination() {
             @Override public boolean canAccept(ItemStack stack) { return mixedSecondSlot[0].isEmpty(); }
             @Override public ItemStack insert(ItemStack stack) {
                 mixedSecondSlot[0] = stack.copy();
