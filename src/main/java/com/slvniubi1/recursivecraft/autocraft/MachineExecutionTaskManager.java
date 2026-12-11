@@ -285,6 +285,15 @@ public final class MachineExecutionTaskManager {
                 return 1;
             }
             if (tick.phase() == MachineExecutionAdapterRegistry.TickResult.Phase.FAILED) {
+                // Preserve newly verified native-machine progress even when the
+                // output cannot yet be committed to RS storage. The task remains
+                // FAILED, but its completed-craft counter records physical work.
+                long verified = Math.max(task.completedCrafts(),
+                        Math.min(task.totalCrafts(), tick.completedCrafts()));
+                if (verified > task.completedCrafts()) {
+                    progress(task.id(), verified, now, "机器已核验 " + verified
+                            + " 批加工；后续提交失败，产物需检查机器输出槽");
+                }
                 fail(task.id(), now, tick.message().isBlank() ? "机器加工失败" : tick.message());
                 return 1;
             }
