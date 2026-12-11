@@ -133,6 +133,26 @@ public final class MachineExecutionTaskManager {
         return copyStacks(COMPLETED_OUTPUTS.get(taskId));
     }
 
+    /**
+     * Atomically claim verified outputs for a downstream recipe stage.
+     *
+     * <p>Unlike {@link #completedOutputs(ServerPlayer, UUID)}, this is single-use:
+     * the snapshot is removed only after ownership, completion state and server-thread
+     * checks pass. Callers must perform their inventory transaction only after a
+     * non-empty result is returned, and must not retry a successful claim.</p>
+     */
+    public static List<ItemStack> takeCompletedOutputs(ServerPlayer player, UUID taskId) {
+        if (player == null || taskId == null || player.getServer() == null
+                || !player.getServer().isSameThread()) return List.of();
+        synchronized (TASKS) {
+            MachineExecutionTask task = TASKS.get(taskId);
+            if (task == null || !task.owner().equals(player.getUUID())
+                    || task.state() != MachineExecutionTask.State.COMPLETED) return List.of();
+            List<ItemStack> stored = COMPLETED_OUTPUTS.remove(taskId);
+            return copyStacks(stored);
+        }
+    }
+
     private static List<ItemStack> copyStacks(List<ItemStack> stacks) {
         return stacks == null ? List.of()
                 : stacks.stream().filter(stack -> stack != null && !stack.isEmpty())
