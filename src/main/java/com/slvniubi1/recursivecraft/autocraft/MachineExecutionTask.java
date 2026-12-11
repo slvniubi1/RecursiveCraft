@@ -234,6 +234,15 @@ public record MachineExecutionTask(
         net.minecraft.nbt.CompoundTag malformedBlockType = snapshot.saveSnapshot();
         malformedBlockType.putLong("block", 1L);
         boolean malformedBlockTypeRejected = loadSnapshot(malformedBlockType).isEmpty();
+        net.minecraft.nbt.CompoundTag negativeCreatedTick = snapshot.saveSnapshot();
+        negativeCreatedTick.putLong("createdTick", -1L);
+        boolean negativeCreatedTickRejected = loadSnapshot(negativeCreatedTick).isEmpty();
+        net.minecraft.nbt.CompoundTag backwardsUpdatedTick = snapshot.saveSnapshot();
+        backwardsUpdatedTick.putLong("updatedTick", snapshot.createdTick() - 1L);
+        boolean backwardsUpdatedTickRejected = loadSnapshot(backwardsUpdatedTick).isEmpty();
+        net.minecraft.nbt.CompoundTag excessiveCraftCount = snapshot.saveSnapshot();
+        excessiveCraftCount.putLong("totalCrafts", 100_000L);
+        boolean excessiveCraftCountRejected = loadSnapshot(excessiveCraftCount).isEmpty();
         return forwardTransitions && completionFillsTotal && terminalCannotRestart
                 && progressCannotRegress && tickCannotMoveBackwards && snapshotRoundTrip
                 && invalidStateRejected && invalidProgressRejected && invalidSchemaRejected
@@ -241,7 +250,8 @@ public record MachineExecutionTask(
                 && missingPositionRejected && oversizedMessageRejected && malformedMessageRejected
                 && malformedCoordinateRejected && malformedTimestampRejected
                 && malformedOwnerTypeRejected && malformedCounterTypeRejected
-                && malformedBlockTypeRejected;
+                && malformedBlockTypeRejected && negativeCreatedTickRejected
+                && backwardsUpdatedTickRejected && excessiveCraftCountRejected;
     }
 
     private static boolean canTransition(State current, State next) {

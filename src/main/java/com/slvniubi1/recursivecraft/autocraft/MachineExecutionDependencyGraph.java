@@ -12,6 +12,11 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.ListTag;
+import net.minecraft.nbt.StringTag;
+import net.minecraft.nbt.Tag;
+import java.util.Optional;
 
 /**
  * Immutable, bounded dependency graph for machine tasks.
@@ -48,6 +53,61 @@ public final class MachineExecutionDependencyGraph {
 
     public static MachineExecutionDependencyGraph empty() {
         return new MachineExecutionDependencyGraph(Map.of());
+    }
+
+    /** Serialize the bounded graph independently from live machine sessions. */
+    public CompoundTag saveSnapshot() {
+        CompoundTag root = new CompoundTag();
+        root.putInt("schema", 1);
+        ListTag tasks = new ListTag();
+        for (UUID taskId : taskIds()) {
+            CompoundTag entry = new CompoundTag();
+            entry.putString("id", taskId.toString());
+            ListTag dependencies = new ListTag();
+            for (UUID prerequisite : prerequisitesOf(taskId)) {
+                dependencies.add(StringTag.valueOf(prerequisite.toString()));
+            }
+            entry.put("requires", dependencies);
+            tasks.add(entry);
+        }
+        root.put("tasks", tasks);
+        return root;
+    }
+
+    /** Decode only a complete, bounded, acyclic graph; reject partial recovery. */
+    public static Optional<MachineExecutionDependencyGraph> loadSnapshot(CompoundTag root) {
+        if (root == null || !root.contains("schema", Tag.TAG_INT) || root.getInt("schema") != 1
+                || !root.contains("tasks", Tag.TAG_LIST)) return Optional.empty();
+        ListTag tasks = root.getList("tasks", Tag.TAG_COMPOUND);
+        if (tasks.size() > MAX_TASKS) return Optional.empty();
+        MachineExecutionDependencyGraph graph = empty();
+        try {
+            for (int i = 0; i < tasks.size(); i++) {
+                CompoundTag entry = tasks.getCompound(i);
+                if (!entry.contains("id", Tag.TAG_STRING)
+                        || !entry.contains("requires", Tag.TAG_LIST)) return Optional.empty();
+                UUID id = UUID.fromString(entry.getString("id"));
+                if (graph.taskIds().contains(id)) return Optional.empty();
+                graph = graph.withTask(id);
+            }
+            for (int i = 0; i < tasks.size(); i++) {
+                CompoundTag entry = tasks.getCompound(i);
+                Tag rawDependencies = entry.get("requires");
+                if (!(rawDependencies instanceof ListTag dependencies)
+                        || (dependencies.size() > 0 && dependencies.getElementType() != Tag.TAG_STRING)
+                        || dependencies.size() > MAX_DEPENDENCIES_PER_TASK) return Optional.empty();
+                UUID downstream = UUID.fromString(entry.getString("id"));
+                java.util.Set<UUID> seen = new java.util.HashSet<>();
+                for (int j = 0; j < dependencies.size(); j++) {
+                    UUID upstream = UUID.fromString(dependencies.getString(j));
+                    if (!seen.add(upstream)) return Optional.empty();
+                    graph = graph.withDependency(upstream, downstream);
+                }
+            }
+            return Optional.of(graph);
+        } catch (RuntimeException invalid) {
+            return Optional.empty();
+        }
     }
 
     public Set<UUID> prerequisitesOf(UUID taskId) {
@@ -301,8 +361,21 @@ public final class MachineExecutionDependencyGraph {
             dependencyBound.withDependency(extraUpstream, boundedDownstream);
             dependencyLimitAccepted = false;
         } catch (IllegalArgumentException expected) { }
+        CompoundTag savedGraph = graph.saveSnapshot();
+        boolean graphRoundTrip = loadSnapshot(savedGraph).map(restored ->
+                restored.taskIds().equals(graph.taskIds())
+                        && restored.prerequisitesOf(b).equals(graph.prerequisitesOf(b))
+                        && restored.prerequisitesOf(c).equals(graph.prerequisitesOf(c))).orElse(false);
+        CompoundTag malformedGraph = graph.saveSnapshot();
+        malformedGraph.putInt("schema", 2);
+        boolean malformedGraphRejected = loadSnapshot(malformedGraph).isEmpty();
+        CompoundTag duplicateGraph = graph.saveSnapshot();
+        ListTag duplicateTasks = duplicateGraph.getList("tasks", Tag.TAG_COMPOUND);
+        duplicateTasks.add(duplicateTasks.getCompound(0).copy());
+        boolean duplicateTaskRejected = loadSnapshot(duplicateGraph).isEmpty();
         return gated && ordered && duplicateRejected && unknownRejected && cycleRejected
-                && nullEdgeRejected && selfEdgeRejected
+                && nullEdgeRejected && selfEdgeRejected && graphRoundTrip
+                && malformedGraphRejected && duplicateTaskRejected
                 && graph.prerequisitesOf(c).equals(Set.of(b)) && allPrerequisitesRequired
                 && failedPrerequisiteBlocks && descendantsComplete && isolatedRemoval
                 && transitivePrerequisites && stableIteration && stableFanIn && stableDescendants

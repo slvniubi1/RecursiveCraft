@@ -66,7 +66,7 @@ public final class MachineTasksScreen extends RcScreen {
         panelH = Math.max(210, Math.min(MAX_HEIGHT, height - 12));
         left = (width - panelW) / 2;
         top = (height - panelH) / 2;
-        listTop = top + 48;
+        listTop = top + 60;
         rebuild();
     }
 
@@ -188,9 +188,22 @@ public final class MachineTasksScreen extends RcScreen {
         String sync = awaitingUpdate ? "正在同步…" : "每 2 秒自动刷新";
         g.drawString(font, sync, left + panelW - PAD - font.width(sync),
                 top + 9, awaitingUpdate ? 0xFFFFDD55 : 0xFF8A96A3, true);
+        int chipX = left + PAD;
+        String[] chipLabels = {"运行 " + running, "排队 " + queued,
+                "完成 " + completed, "异常 " + failed};
+        int[] chipColors = {0xFF55DDFF, 0xFFFFDD55, 0xFF77DD77, 0xFFFF7777};
+        for (int i = 0; i < chipLabels.length; i++) {
+            int chipW = font.width(chipLabels[i]) + 12;
+            g.fill(chipX, top + 46, chipX + chipW, top + 57, 0xFF26333E);
+            g.fill(chipX, top + 46, chipX + 2, top + 57, chipColors[i]);
+            g.drawString(font, chipLabels[i], chipX + 6, top + 48, 0xFFE1EAF0, false);
+            chipX += chipW + 6;
+        }
 
         if (tasks.isEmpty()) {
-            g.drawString(font, "当前没有机器任务", left + PAD + 6, listTop + 12, 0xFF909090, true);
+            g.drawString(font, "当前没有机器任务", left + PAD + 6, listTop + 8, 0xFFB8C7D2, true);
+            g.drawString(font, "从配方规划结果中选择机器工序并提交后，任务会显示在这里。",
+                    left + PAD + 6, listTop + 22, 0xFF7F8D99, false);
         }
 
         int count = Math.min(VISIBLE, Math.max(0, tasks.size() - scroll));

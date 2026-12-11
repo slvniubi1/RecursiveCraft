@@ -307,9 +307,11 @@ public final class MachineExecutionAdapterRegistry {
         } catch (IllegalArgumentException ignored) { }
         try { MaterialInputPlan.containerSlots(source, container, 3); }
         catch (IllegalArgumentException expected) { outOfRangeRejected = true; }
+        boolean nullRegistryLookupsSafe = !supports(null) && !supportsLifecycle(null)
+                && lifecycleAdapter(null) == null;
         return mapped && inputCountValidation && exactInputValidation && duplicateRejected && physicalAliasRejected
                 && distinctSlotsAccepted && outOfRangeRejected && nullSourceRejected
-                && nullDestinationSourceRejected;
+                && nullDestinationSourceRejected && nullRegistryLookupsSafe;
     }
 
     private MachineExecutionAdapterRegistry() {}

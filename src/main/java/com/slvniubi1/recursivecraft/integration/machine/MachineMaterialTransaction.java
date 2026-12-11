@@ -935,6 +935,12 @@ public final class MachineMaterialTransaction {
                 && duplicateDestinationSource.count == 16
                 && duplicateDestination.count == 0;
 
+        TestSource nullBatchTargetSource = new TestSource(iron, 16);
+        Result nullBatchTarget = transferAll(nullBatchTargetSource,
+                java.util.Arrays.asList(new TestDestination(), null), List.of(iron, iron));
+        boolean nullBatchTargetRejected = nullBatchTarget.status() == Status.INVALID_REQUEST
+                && nullBatchTargetSource.count == 16;
+
         // Different wrapper objects may still address the same physical Container slot.
         net.minecraft.world.SimpleContainer duplicateSlotContainer =
                 new net.minecraft.world.SimpleContainer(3);
@@ -1116,7 +1122,7 @@ public final class MachineMaterialTransaction {
                 && excessiveRestoreRequiresRecovery && restoreThrowRequiresRecovery
                 && removeThrowRequiresRecovery && partialMutationRemoveRequiresRecovery
                 && destinationPreflightThrowSafe && nullRestoreRequiresRecovery
-                && batchNullRestoreRequiresRecovery;
+                && batchNullRestoreRequiresRecovery && nullBatchTargetRejected;
         if (!allChecks) {
             System.out.println("[RCC] machine material transaction checks: "
                     + "comparisons=" + comparisons + ", success=" + successOk

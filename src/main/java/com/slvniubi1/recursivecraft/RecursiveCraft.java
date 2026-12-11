@@ -521,6 +521,10 @@ public final class RecursiveCraft {
         System.out.println("[RCC] vanilla remote GUI adapter selftest: "
                 + (remoteGuiAdaptersOk ? "OK" : "MISMATCH"));
 
+        boolean dependencyGraphSnapshotOk = com.slvniubi1.recursivecraft.autocraft
+                .MachineExecutionDependencyGraph.selfTest();
+        System.out.println("[RCC] dependency graph snapshot selftest: "
+                + (dependencyGraphSnapshotOk ? "OK" : "MISMATCH"));
         machineExecutionBoundarySelfTest();
         boolean outputClaimCleanupOk = com.slvniubi1.recursivecraft.autocraft
                 .MachineExecutionTaskManager.outputClaimCleanupSelfTest();

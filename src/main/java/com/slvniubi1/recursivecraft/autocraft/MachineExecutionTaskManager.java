@@ -840,7 +840,15 @@ public final class MachineExecutionTaskManager {
                 1, 0, MachineExecutionTask.State.QUEUED, 10, 10, "");
         List<MachineExecutionTask> ordered = new ArrayList<>(List.of(a, c, b));
         ordered.sort(queuedDispatchOrder());
-        return ordered.equals(List.of(b, c, a));
+        boolean fifoAndStable = ordered.equals(List.of(b, c, a));
+        boolean dependencyGate = !isDispatchEligible(false, 0, null, firstTie)
+                && isDispatchEligible(true, 0, null, firstTie);
+        boolean leaseOwnershipGate = !isDispatchEligible(true, 0, secondTie, firstTie)
+                && isDispatchEligible(true, 0, firstTie, firstTie);
+        boolean capacityGate = !isDispatchEligible(true, MAX_CONCURRENT_MACHINE_TASKS, null, firstTie)
+                && !isDispatchEligible(true, -1, null, firstTie)
+                && !isDispatchEligible(true, 0, null, null);
+        return fifoAndStable && dependencyGate && leaseOwnershipGate && capacityGate;
     }
 
     /** Pure dispatch gate shared by scheduling and its boundary tests. */
