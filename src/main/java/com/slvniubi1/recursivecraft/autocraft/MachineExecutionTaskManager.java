@@ -161,7 +161,7 @@ public final class MachineExecutionTaskManager {
             if (pending == null || active == null || !active.adapter().canCancel()) return false;
 
             var validation = com.slvniubi1.recursivecraft.integration.machine.MachineTargetValidator
-                    .validate(player, pending.step().machineTarget());
+                    .validateForExecution(player, pending.step().machineTarget());
             if (!validation.valid()) return false;
             try {
                 boolean cancelled = active.adapter().cancel(player, validation.level(),
@@ -260,7 +260,7 @@ public final class MachineExecutionTaskManager {
                 return 1;
             }
             var validation = com.slvniubi1.recursivecraft.integration.machine.MachineTargetValidator
-                    .validate(player, pending.step().machineTarget());
+                    .validateForExecution(player, pending.step().machineTarget());
             if (!validation.valid()) {
                 fail(task.id(), now, "加工期间机器目标失效：" + validation.status());
                 return 1;
@@ -358,7 +358,7 @@ public final class MachineExecutionTaskManager {
                                        MachineExecutionAdapterRegistry.LifecycleAdapter adapter,
                                        long now) {
         var validation = com.slvniubi1.recursivecraft.integration.machine.MachineTargetValidator
-                .validate(player, pending.step().machineTarget());
+                .validateForExecution(player, pending.step().machineTarget());
         if (!validation.valid()) {
             fail(task.id(), now, "机器预检前目标失效：" + validation.status());
             return;
@@ -372,7 +372,7 @@ public final class MachineExecutionTaskManager {
                 return;
             }
             var commitValidation = com.slvniubi1.recursivecraft.integration.machine.MachineTargetValidator
-                    .validate(player, pending.step().machineTarget());
+                    .validateForExecution(player, pending.step().machineTarget());
             if (!commitValidation.valid()) {
                 fail(task.id(), now, "机器启动前目标失效：" + commitValidation.status());
                 return;
