@@ -107,15 +107,20 @@ public final class MachineWorkstationScreen extends RcScreen {
     @Override
     public void render(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
         renderBackground(g, mouseX, mouseY, partialTick);
-        g.fill(left - 1, top - 1, left + 361, top + 301, 0xFF080808);
-        g.fill(left, top, left + 360, top + 300, 0xF01B1B1B);
-        g.drawCenteredString(font, "模组机器管理", width / 2, top + 10, 0xFFFFFF);
+        g.fill(left - 2, top - 2, left + 362, top + 302, 0xFF070A0D);
+        g.fill(left, top, left + 360, top + 300, 0xF0151C24);
+        g.fill(left, top, left + 360, top + 3, 0xFF55C9A5);
+        g.fill(left, top + 22, left + 360, top + 23, 0xFF344451);
+        g.drawString(font, "RECURSIVE CRAFT", left + 12, top + 8, 0xFF77DCC0, true);
+        g.drawString(font, "模组机器管理", left + 12, top + 32, 0xFFFFFFFF, true);
         List<MachineWorkstationListPayload.Entry> filtered = filteredEntries();
-        g.drawString(font, "已绑定 " + entries.size() + " / 32 · 显示 " + filtered.size()
-                        + "    Shift + 右键绑定", left + 270, top + 33, 0xA0A0A0, false);
+        g.drawString(font, "已绑定 " + entries.size() + " / 32 · 当前筛选 " + filtered.size(),
+                left + 184, top + 33, 0xFF9EADB9, false);
+        g.drawString(font, "Shift + 右键绑定机器", left + 12, top + 286, 0xFF77DCC0, false);
         g.drawString(font, "点击选中 · Enter 打开/查看 · ↑↓ 切换 · F5 刷新",
                 left + 12, top + 49, 0x80DDB0, false);
-        g.drawString(font, "只读：配方/状态    远程GUI：可打开    执行：可自动加工", left + 12, top + 265, 0x909090, false);
+        g.drawString(font, "能力标识：只读配方 · 远程 GUI · 自动执行",
+                left + 12, top + 254, 0xFF9EADB9, false);
         if (filtered.isEmpty()) {
             g.drawString(font, searchQuery.isBlank() ? "还没有绑定机器" : "没有符合条件的机器",
                     left + 14, top + 64, 0xFF9AA5B1, false);
@@ -124,9 +129,13 @@ public final class MachineWorkstationScreen extends RcScreen {
             var entry = filtered.get(scroll + i);
             int y = top + 55 + i * 25;
             boolean current = entry.name().equalsIgnoreCase(selected);
-            g.fill(left + 8, y, left + 178, y + 21, current ? 0xFF244638 : 0xFF252525);
-            g.drawString(font, (current ? "▶ " : "") + entry.name(),
-                    left + 14, y + 2, current ? 0x77FFAA : 0xFFFFFF, false);
+            boolean hovered = mouseX >= left + 8 && mouseX <= left + 178
+                    && mouseY >= y && mouseY <= y + 21;
+            g.fill(left + 8, y, left + 178, y + 21,
+                    current ? 0xFF244638 : hovered ? 0xFF303E49 : 0xFF202A33);
+            g.fill(left + 8, y, left + 10, y + 21, current ? 0xFF69D6B2 : 0xFF3A4A56);
+            g.drawString(font, (current ? "▶ " : "") + font.plainSubstrByWidth(entry.name(), 150),
+                    left + 14, y + 2, current ? 0xFF9CFFD9 : 0xFFE2EAF0, false);
             String capabilities = (entry.recipeRead() ? "只读✓" : "只读—")
                     + "  " + (entry.remoteGui() ? "远程GUI✓" : "远程GUI—")
                     + "  " + (entry.execution() ? "执行✓" : "执行—");
@@ -187,7 +196,7 @@ public final class MachineWorkstationScreen extends RcScreen {
     private void openSelected() {
         int index = selectedIndex();
         if (index < 0) return;
-        var entry = entries.get(index);
+        var entry = filteredEntries().get(index);
         if (entry.remoteGui()) {
             PacketDistributor.sendToServer(new MachineWorkstationActionPayload("open", entry.name()));
         } else {
