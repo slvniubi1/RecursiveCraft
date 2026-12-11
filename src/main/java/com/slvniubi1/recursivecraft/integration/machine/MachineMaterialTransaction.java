@@ -691,6 +691,68 @@ public final class MachineMaterialTransaction {
         boolean batchSuccessOk = batchSuccess.status() == Status.SUCCESS
                 && batchSource.count == 0 && batchFirst.count == 8 && batchSecond.count == 8;
 
+        TestSource mixedBatchIronSource = new TestSource(iron, 8);
+        TestSource mixedBatchGoldSource = new TestSource(gold, 8);
+        Source mixedBatchSource = new Source() {
+            @Override public ItemStack simulateExtract(ItemStack requested) {
+                TestSource selected = sameItemAndComponents(requested, iron)
+                        ? mixedBatchIronSource : mixedBatchGoldSource;
+                return selected.simulateExtract(requested);
+            }
+            @Override public ItemStack extract(ItemStack requested) {
+                TestSource selected = sameItemAndComponents(requested, iron)
+                        ? mixedBatchIronSource : mixedBatchGoldSource;
+                return selected.extract(requested);
+            }
+            @Override public ItemStack restore(ItemStack stack) {
+                TestSource selected = sameItemAndComponents(stack, iron)
+                        ? mixedBatchIronSource : mixedBatchGoldSource;
+                return selected.restore(stack);
+            }
+        };
+        ItemStack[] mixedFirstSlot = {ItemStack.EMPTY};
+        ItemStack[] mixedSecondSlot = {ItemStack.EMPTY};
+        Destination mixedFirstDestination = stack -> {
+            mixedFirstSlot[0] = stack.copy();
+            return ItemStack.EMPTY;
+        };
+        Destination mixedSecondDestination = stack -> {
+            mixedSecondSlot[0] = stack.copy();
+            return ItemStack.EMPTY;
+        };
+        // Use explicit destinations because each slot must retain its own item identity.
+        mixedFirstDestination = new Destination() {
+            @Override public boolean canAccept(ItemStack stack) { return mixedFirstSlot[0].isEmpty(); }
+            @Override public ItemStack insert(ItemStack stack) {
+                mixedFirstSlot[0] = stack.copy();
+                return ItemStack.EMPTY;
+            }
+            @Override public ItemStack remove(ItemStack expected) {
+                if (!sameExactStack(mixedFirstSlot[0], expected)) return ItemStack.EMPTY;
+                ItemStack removed = mixedFirstSlot[0];
+                mixedFirstSlot[0] = ItemStack.EMPTY;
+                return removed;
+            }
+        };
+        mixedSecondDestination = new Destination() {
+            @Override public boolean canAccept(ItemStack stack) { return mixedSecondSlot[0].isEmpty(); }
+            @Override public ItemStack insert(ItemStack stack) {
+                mixedSecondSlot[0] = stack.copy();
+                return ItemStack.EMPTY;
+            }
+            @Override public ItemStack remove(ItemStack expected) {
+                if (!sameExactStack(mixedSecondSlot[0], expected)) return ItemStack.EMPTY;
+                ItemStack removed = mixedSecondSlot[0];
+                mixedSecondSlot[0] = ItemStack.EMPTY;
+                return removed;
+            }
+        };
+        Result mixedBatchSuccess = transferAll(mixedBatchSource,
+                List.of(mixedFirstDestination, mixedSecondDestination), List.of(iron, gold));
+        boolean mixedBatchSuccessOk = mixedBatchSuccess.status() == Status.SUCCESS
+                && mixedBatchIronSource.count == 0 && mixedBatchGoldSource.count == 0
+                && sameExactStack(mixedFirstSlot[0], iron) && sameExactStack(mixedSecondSlot[0], gold);
+
         TestSource batchRollbackSource = new TestSource(iron, 16);
         List<String> batchRollbackOrder = new ArrayList<>();
         TestDestination batchRollbackFirst = new TestDestination(batchRollbackOrder, "first");
@@ -838,7 +900,7 @@ public final class MachineMaterialTransaction {
                 && singleExtractThrowSafe && singleInsertThrowSafe && singleRemoveThrowSafe
                 && partialExtractionRolledBack
                 && partialInsertionRolledBack && recoveryRequired && blockedBeforeExtraction
-                && batchSuccessOk && batchRollbackOk && batchPreflightOk
+                && batchSuccessOk && mixedBatchSuccessOk && batchRollbackOk && batchPreflightOk
                 && duplicateDestinationRejected && oversizedBatchRejected && aggregateShortRejected && extractThrowSafe && insertThrowSafe
                 && partialRemoveRequiresRecovery && secondExtractThrowSafe
                 && wrongRemoveRequiresRecovery && wrongRestoreRequiresRecovery
@@ -854,7 +916,8 @@ public final class MachineMaterialTransaction {
                     + ", partialExtraction=" + partialExtractionRolledBack
                     + ", partialInsertion=" + partialInsertionRolledBack
                     + ", recovery=" + recoveryRequired + ", blocked=" + blockedBeforeExtraction
-                    + ", batchSuccess=" + batchSuccessOk + ", batchRollback=" + batchRollbackOk
+                    + ", batchSuccess=" + batchSuccessOk + ", mixedBatchSuccess=" + mixedBatchSuccessOk
+                    + ", batchRollback=" + batchRollbackOk
                     + ", batchPreflight=" + batchPreflightOk + ", duplicateDestination=" + duplicateDestinationRejected
                     + ", oversizedBatch=" + oversizedBatchRejected + ", aggregateShort=" + aggregateShortRejected
                     + ", extractThrow=" + extractThrowSafe + ", insertThrow=" + insertThrowSafe
