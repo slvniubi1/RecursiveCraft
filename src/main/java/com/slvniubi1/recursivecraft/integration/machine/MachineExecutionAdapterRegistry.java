@@ -254,6 +254,8 @@ public final class MachineExecutionAdapterRegistry {
         boolean mapped = plan.source() == source && plan.destinations().size() == 1
                 && plan.destinations().get(0) instanceof ContainerMachineInputDestination;
         boolean duplicateRejected = false;
+        boolean physicalAliasRejected = false;
+        boolean distinctSlotsAccepted = false;
         boolean outOfRangeRejected = false;
         boolean nullSourceRejected = false;
         boolean nullDestinationSourceRejected = false;
@@ -263,10 +265,19 @@ public final class MachineExecutionAdapterRegistry {
         catch (IllegalArgumentException expected) { nullDestinationSourceRejected = true; }
         try { MaterialInputPlan.containerSlots(source, container, 0, 0); }
         catch (IllegalArgumentException expected) { duplicateRejected = true; }
+        try {
+            new MaterialInputPlan(source, List.of(
+                    new ContainerMachineInputDestination(container, 1),
+                    new ContainerMachineInputDestination(container, 1)));
+        } catch (IllegalArgumentException expected) { physicalAliasRejected = true; }
+        try {
+            distinctSlotsAccepted = MaterialInputPlan.containerSlots(source, container, 0, 1)
+                    .destinations().size() == 2;
+        } catch (IllegalArgumentException ignored) { }
         try { MaterialInputPlan.containerSlots(source, container, 3); }
         catch (IllegalArgumentException expected) { outOfRangeRejected = true; }
-        return mapped && duplicateRejected && outOfRangeRejected
-                && nullSourceRejected && nullDestinationSourceRejected;
+        return mapped && duplicateRejected && physicalAliasRejected && distinctSlotsAccepted
+                && outOfRangeRejected && nullSourceRejected && nullDestinationSourceRejected;
     }
 
     private MachineExecutionAdapterRegistry() {}
