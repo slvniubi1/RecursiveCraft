@@ -203,6 +203,10 @@ public final class CraftPlanner {
     private final Map<Item, RecipeStep> usedStep = new HashMap<>();
     /** 每种物品展开时选定的原料（顺序与配方 ingredient 一致） */
     private final Map<Item, List<Item>> expandInputs = new HashMap<>();
+
+    /** 单线程规划中的循环检测复用工作区，避免每个新依赖节点都分配 DFS 容器。 */
+    private final Set<Item> cycleCheckVisited = new HashSet<>();
+    private final ArrayDeque<Item> cycleCheckPending = new ArrayDeque<>();
     /** 被选中配方链检测为循环的物品；渲染时明确标记而不是误报为基础材料。 */
     private final Set<Item> cyclicItems = new HashSet<>();
 
@@ -463,20 +467,30 @@ public final class CraftPlanner {
      * 从一组新输入同时检查是否能到达 target。
      * 多输入槽位共享一次 DFS 和 visited 集合，避免逐槽位重复遍历同一段依赖图。
      */
-    private static boolean hasDependencyPath(List<Item> starts, Item target,
-                                              Map<Item, List<Item>> graph) {
-        // 初始依赖图为空是常见情况；无需为不可能命中的查询分配栈和 visited 集合。
+    private boolean hasDependencyPath(List<Item> starts, Item target,
+                                      Map<Item, List<Item>> graph) {
+        // 初始依赖图为空是常见情况；无需启动 DFS。
         if (starts.isEmpty() || graph.isEmpty()) return false;
-        Set<Item> visited = new HashSet<>();
-        ArrayDeque<Item> pending = new ArrayDeque<>(starts);
+
+        // 规划器只在当前线程执行一次规划；复用工作区可减少大型配方树中的短命对象。
+        Set<Item> visited = cycleCheckVisited;
+        ArrayDeque<Item> pending = cycleCheckPending;
+        visited.clear();
+        pending.clear();
+        pending.addAll(starts);
         while (!pending.isEmpty()) {
             Item current = pending.removeLast();
-            if (current == target) return true;
+            if (current == target) {
+                pending.clear();
+                visited.clear();
+                return true;
+            }
             if (!visited.add(current)) continue;
             for (Item dependency : graph.getOrDefault(current, List.of())) {
                 if (!visited.contains(dependency)) pending.addLast(dependency);
             }
         }
+        visited.clear();
         return false;
     }
 
