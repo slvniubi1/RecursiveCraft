@@ -78,8 +78,9 @@ public final class MachineExecutionAdapterRegistry {
 
     /**
      * Opaque, adapter-owned snapshot produced by the read-only prepare phase.
-     * Implementations should keep only immutable data here, never live inventory
-     * or world references.
+     * Implementations must keep only immutable identifiers/fingerprints here,
+     * never live inventory, BlockEntity, Level or world references. This object
+     * is runtime-only: adapters must not assume it survives a server restart.
      */
     public interface PreparedOperation {}
 

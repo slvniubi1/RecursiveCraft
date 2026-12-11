@@ -22,8 +22,8 @@ public final class MachineTasksScreen extends RcScreen {
     private static final int MAX_WIDTH = 520;
     private static final int MAX_HEIGHT = 330;
     private static final int PAD = 12;
-    private static final int ROW = 34;
-    private static final int VISIBLE = 7;
+    private static final int ROW = 44;
+    private static final int VISIBLE = 5;
 
     private static MachineTasksScreen active;
 
@@ -240,6 +240,13 @@ public final class MachineTasksScreen extends RcScreen {
             String coords = task.dimension() + " " + task.x() + "," + task.y() + "," + task.z();
             g.drawString(font, font.plainSubstrByWidth(coords, detailWidth),
                     textX, y + 26, 0xFF8A96A3, true);
+            if ("FAILED".equalsIgnoreCase(state) || "CANCELLED".equalsIgnoreCase(state)) {
+                String reason = task.message().isBlank()
+                        ? ("FAILED".equalsIgnoreCase(state) ? "任务失败，未提供原因" : "任务已取消")
+                        : task.message();
+                g.drawString(font, font.plainSubstrByWidth(reason, detailWidth),
+                        textX, y + 35, 0xFFB9A5A5, false);
+            }
             g.fill(barX, y + 27, barX + barW, y + 31, 0xFF0C0F13);
             g.fill(barX, y + 27, barX + (int) (barW * percent(task) / 100.0), y + 31, color);
             if (hovered && !task.message().isEmpty()) {

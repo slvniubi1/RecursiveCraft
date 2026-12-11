@@ -42,7 +42,9 @@ public final class MachineMaterialTransaction {
      * External storage contract.
      *
      * <p>extract returns the stack actually removed. restore returns the
-     * un-restored remainder. Implementations must preserve item components.</p>
+     * un-restored remainder. Implementations must preserve item components.
+     * If an implementation mutates storage and then throws, it must not guess
+     * what was removed: the coordinator reports RECOVERY_REQUIRED and stops.</p>
      */
     public interface Source {
         ItemStack simulateExtract(ItemStack requested);

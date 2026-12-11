@@ -380,9 +380,50 @@ public final class MachineExecutionDependencyGraph {
         invalidTasks.add(StringTag.valueOf("not-a-task-compound"));
         wrongTaskListType.put("tasks", invalidTasks);
         boolean wrongTaskListTypeRejected = loadSnapshot(wrongTaskListType).isEmpty();
+        CompoundTag wrongDependencyType = graph.saveSnapshot();
+        ListTag wrongDependencyTasks = wrongDependencyType.getList("tasks", Tag.TAG_COMPOUND);
+        for (int i = 0; i < wrongDependencyTasks.size(); i++) {
+            CompoundTag entry = wrongDependencyTasks.getCompound(i);
+            if (entry.getString("id").equals(c.toString())) {
+                CompoundTag malformed = entry.copy();
+                malformed.putString("requires", "not-a-list");
+                wrongDependencyTasks.set(i, malformed);
+                break;
+            }
+        }
+        boolean wrongDependencyTypeRejected = loadSnapshot(wrongDependencyType).isEmpty();
+        CompoundTag orphanDependency = graph.saveSnapshot();
+        ListTag orphanTasks = orphanDependency.getList("tasks", Tag.TAG_COMPOUND);
+        for (int i = 0; i < orphanTasks.size(); i++) {
+            CompoundTag entry = orphanTasks.getCompound(i);
+            if (entry.getString("id").equals(c.toString())) {
+                CompoundTag malformed = entry.copy();
+                ListTag requires = new ListTag();
+                requires.add(StringTag.valueOf(UUID.randomUUID().toString()));
+                malformed.put("requires", requires);
+                orphanTasks.set(i, malformed);
+                break;
+            }
+        }
+        boolean orphanDependencyRejected = loadSnapshot(orphanDependency).isEmpty();
+        CompoundTag duplicateDependency = graph.saveSnapshot();
+        ListTag duplicateTasks = duplicateDependency.getList("tasks", Tag.TAG_COMPOUND);
+        for (int i = 0; i < duplicateTasks.size(); i++) {
+            CompoundTag entry = duplicateTasks.getCompound(i);
+            if (entry.getString("id").equals(c.toString())) {
+                CompoundTag malformed = entry.copy();
+                ListTag requires = malformed.getList("requires", Tag.TAG_STRING);
+                requires.add(StringTag.valueOf(requires.getString(0)));
+                malformed.put("requires", requires);
+                duplicateTasks.set(i, malformed);
+                break;
+            }
+        }
+        boolean duplicateDependencyRejected = loadSnapshot(duplicateDependency).isEmpty();
         return gated && ordered && duplicateRejected && unknownRejected && cycleRejected
                 && nullEdgeRejected && selfEdgeRejected && graphRoundTrip
                 && malformedGraphRejected && duplicateTaskRejected && wrongTaskListTypeRejected
+                && wrongDependencyTypeRejected && orphanDependencyRejected && duplicateDependencyRejected
                 && graph.prerequisitesOf(c).equals(Set.of(b)) && allPrerequisitesRequired
                 && failedPrerequisiteBlocks && descendantsComplete && isolatedRemoval
                 && transitivePrerequisites && stableIteration && stableFanIn && stableDescendants

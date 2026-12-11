@@ -1352,8 +1352,12 @@ public final class MachineExecutionTaskManager {
     private static void fail(UUID taskId, long now, String message) {
         synchronized (TASKS) {
             MachineExecutionTask task = TASKS.get(taskId);
-            if (task == null) return;
-            if (!task.terminal()) {
+            // A late/duplicate adapter callback must never erase outputs from a
+            // completed task or turn a deliberately cancelled task into a failure.
+            // Failure propagation is performed in this same critical section, so
+            // terminal tasks need no second propagation pass.
+            if (task == null || task.terminal()) return;
+            {
                 try {
                     MachineExecutionTask failed = task.transition(MachineExecutionTask.State.FAILED,
                             Math.max(now, task.updatedTick()), message);
