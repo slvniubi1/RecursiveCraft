@@ -27,6 +27,8 @@ import java.util.concurrent.ConcurrentMap;
 public final class MachineExecutionTaskManager {
     public static final int MAX_TASKS = 128;
     public static final int MAX_TASKS_PER_OWNER = 16;
+    /** Bound simultaneous physical machine sessions while polling all active sessions each tick. */
+    public static final int MAX_CONCURRENT_MACHINE_TASKS = 8;
     private static final long TERMINAL_RETENTION_TICKS = 6_000L;
     /** Output reservations are short-lived transaction guards, not durable task state. */
     private static final long OUTPUT_CLAIM_TIMEOUT_TICKS = 200L;
@@ -583,7 +585,7 @@ public final class MachineExecutionTaskManager {
             ActiveOperation active = ACTIVE_OPERATIONS.get(task.id());
             if (pending == null || active == null) {
                 fail(task.id(), now, "机器执行会话丢失，无法安全确认产物");
-                return 1;
+                continue;
             }
             var validation = com.slvniubi1.recursivecraft.integration.machine.MachineTargetValidator
                     .validateForExecution(player, pending.step().machineTarget());
@@ -596,7 +598,7 @@ public final class MachineExecutionTaskManager {
                     continue;
                 }
                 fail(task.id(), now, "加工期间机器目标失效：" + validation.status());
-                return 1;
+                continue;
             }
             MachineExecutionAdapterRegistry.TickResult tick;
             try {
@@ -604,11 +606,11 @@ public final class MachineExecutionTaskManager {
                         validation.blockEntity(), pending.request(), active.prepared());
             } catch (RuntimeException exception) {
                 fail(task.id(), now, "机器进度检查异常：" + exception.getClass().getSimpleName());
-                return 1;
+                continue;
             }
             if (tick == null) {
                 fail(task.id(), now, "机器适配器未返回进度状态");
-                return 1;
+                continue;
             }
             if (tick.phase() == MachineExecutionAdapterRegistry.TickResult.Phase.FAILED) {
                 // Preserve newly verified native-machine progress even when the
@@ -621,7 +623,7 @@ public final class MachineExecutionTaskManager {
                             + " 批加工；后续提交失败，产物需检查机器输出槽");
                 }
                 fail(task.id(), now, tick.message().isBlank() ? "机器加工失败" : tick.message());
-                return 1;
+                continue;
             }
             if (tick.phase() == MachineExecutionAdapterRegistry.TickResult.Phase.RUNNING) {
                 // A lifecycle adapter must report monotonic, verified progress.
@@ -632,7 +634,7 @@ public final class MachineExecutionTaskManager {
                         tick.message().isBlank() ? "机器正在原生加工" : tick.message()).isEmpty()) {
                     fail(task.id(), now, "机器回报的已核验进度发生回退或超出任务范围，已停止自动执行");
                 }
-                return 1;
+                continue;
             }
             boolean verified = matchesExpectedOutputs(
                     pending.request().expectedOutputs(), tick.outputs());
@@ -646,7 +648,7 @@ public final class MachineExecutionTaskManager {
                 player.displayClientMessage(net.minecraft.network.chat.Component.literal(
                         "机器工序已完成"), true);
             }
-            return 1;
+            continue;
         }
 
         for (MachineExecutionTask task : TASKS.values().stream()
@@ -655,6 +657,7 @@ public final class MachineExecutionTaskManager {
                         .thenComparing(candidate -> candidate.id().toString()))
                 .toList()) {
             if (!prerequisitesReady(task.id())) continue;
+            if (MACHINE_LEASES.size() >= MAX_CONCURRENT_MACHINE_TASKS) continue;
             PendingOperation operation = OPERATIONS.get(task.id());
             if (operation == null) {
                 fail(task.id(), now, "任务执行上下文已丢失，请重新计算合成树");
@@ -688,6 +691,8 @@ public final class MachineExecutionTaskManager {
                 return 1;
             }
 
+            UUID syncLease = MACHINE_LEASES.putIfAbsent(machineKey(task), task.id());
+            if (syncLease != null && !syncLease.equals(task.id())) continue;
             MachineExecutionAdapterRegistry.ExecutionResult result =
                     MachineExecutionAdapterRegistry.execute(player, operation.step(), operation.request());
             boolean outputsVerified = result.successful()
