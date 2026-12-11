@@ -518,6 +518,10 @@ public final class RecursiveCraft {
                     + (plan.stationFuel.isEmpty() ? "" : " fuel=" + plan.stationFuel));
         }
         refinedStorageSelfTest(level);
+        boolean rsMachineSourceOk = com.slvniubi1.recursivecraft.integration
+                .RefinedStorageMachineMaterialSource.selfTest();
+        System.out.println("[RCC] RS machine material source selftest: "
+                + (rsMachineSourceOk ? "OK" : "MISMATCH"));
         treePayloadSelfTest(event.getServer());
         processViewSelfTest(event.getServer());
         patternAuditSelfTest(event.getServer());
