@@ -216,8 +216,15 @@ public final class MachineMaterialTransaction {
                 loose.add(removed);
                 loose.add(remainder);
             } else {
+                // The destination's state is not fully known. Do not also add
+                // the original extracted stack in rollbackBatch: that would
+                // duplicate the reported remainder.
                 loose.add(remainder);
             }
+            // This stack is represented by the confirmed loose/remainder
+            // items above. Exclude it from rollbackBatch's untouched-stack
+            // pass so it cannot be restored a second time.
+            extracted.set(i, ItemStack.EMPTY);
             return rollbackBatch(source, destinations, extracted, insertedIndexes,
                     "第 " + (i + 1) + " 个输入位置未能完整接收原料", loose);
         }
