@@ -68,6 +68,15 @@ public final class MachineExecutionDependencyGraph {
         return candidate;
     }
 
+    /** Remove a terminal task and its incoming prerequisite references. */
+    public MachineExecutionDependencyGraph withoutTask(UUID taskId) {
+        if (taskId == null || !prerequisites.containsKey(taskId)) return this;
+        Map<UUID, Set<UUID>> next = mutableCopy();
+        next.remove(taskId);
+        next.values().forEach(deps -> deps.remove(taskId));
+        return new MachineExecutionDependencyGraph(next);
+    }
+
     /** Add task vertices explicitly; task IDs are never inferred from edges. */
     public MachineExecutionDependencyGraph withTask(UUID taskId) {
         if (taskId == null) throw new IllegalArgumentException("taskId");
