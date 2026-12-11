@@ -461,6 +461,8 @@ public final class MachineMaterialTransaction {
         private boolean throwOnExtract;
         private int extractsBeforeThrow = -1;
         private boolean throwOnRestore;
+        private boolean wrongRestoreItem;
+        private boolean excessiveRestore;
 
         private TestSource(ItemStack template, int count) {
             this.template = template.copy();
@@ -491,6 +493,12 @@ public final class MachineMaterialTransaction {
         @Override
         public ItemStack restore(ItemStack stack) {
             if (throwOnRestore) throw new IllegalStateException("simulated restore failure");
+            if (wrongRestoreItem) return new ItemStack(net.minecraft.world.item.Items.GOLD_INGOT, stack.getCount());
+            if (excessiveRestore) {
+                ItemStack excessive = stack.copy();
+                excessive.grow(1);
+                return excessive;
+            }
             if (refuseRestore || !sameItemAndComponents(stack, template)) return stack.copy();
             count += stack.getCount();
             return ItemStack.EMPTY;
@@ -727,6 +735,22 @@ public final class MachineMaterialTransaction {
                 && wrongRemove.recoveryItems().getFirst().getItem() == net.minecraft.world.item.Items.GOLD_INGOT
                 && wrongRemove.recoveryItems().getFirst().getCount() == 4;
 
+        TestSource wrongRestoreSource = new TestSource(iron, 8);
+        wrongRestoreSource.partialExtract = true;
+        wrongRestoreSource.wrongRestoreItem = true;
+        Result wrongRestore = transfer(wrongRestoreSource, new TestDestination(), iron);
+        boolean wrongRestoreRequiresRecovery = wrongRestore.status() == Status.RECOVERY_REQUIRED
+                && wrongRestore.recoveryItems().size() == 1
+                && wrongRestore.recoveryItems().getFirst().getItem() == net.minecraft.world.item.Items.GOLD_INGOT;
+
+        TestSource excessiveRestoreSource = new TestSource(iron, 8);
+        excessiveRestoreSource.partialExtract = true;
+        excessiveRestoreSource.excessiveRestore = true;
+        Result excessiveRestore = transfer(excessiveRestoreSource, new TestDestination(), iron);
+        boolean excessiveRestoreRequiresRecovery = excessiveRestore.status() == Status.RECOVERY_REQUIRED
+                && excessiveRestore.recoveryItems().size() == 1
+                && excessiveRestore.recoveryItems().getFirst().getCount() == 8;
+
         TestSource restoreThrowSource = new TestSource(iron, 16);
         TestDestination restoreThrowFirst = new TestDestination();
         TestDestination restoreThrowSecond = new TestDestination();
@@ -765,7 +789,8 @@ public final class MachineMaterialTransaction {
                 && batchSuccessOk && batchRollbackOk && batchPreflightOk
                 && aggregateShortRejected && extractThrowSafe && insertThrowSafe
                 && partialRemoveRequiresRecovery && secondExtractThrowSafe
-                && wrongRemoveRequiresRecovery && restoreThrowRequiresRecovery
+                && wrongRemoveRequiresRecovery && wrongRestoreRequiresRecovery
+                && excessiveRestoreRequiresRecovery && restoreThrowRequiresRecovery
                 && removeThrowRequiresRecovery && partialMutationRemoveRequiresRecovery;
         if (!allChecks) {
             System.out.println("[RCC] machine material transaction checks: "
@@ -783,6 +808,8 @@ public final class MachineMaterialTransaction {
                     + ", partialRemove=" + partialRemoveRequiresRecovery
                     + ", secondExtractThrow=" + secondExtractThrowSafe
                     + ", wrongRemove=" + wrongRemoveRequiresRecovery + "(status=" + wrongRemove.status() + ", source=" + wrongRemoveSource.count + ", first=" + wrongRemoveFirst.count + ", second=" + wrongRemoveSecond.count + ")"
+                    + ", wrongRestore=" + wrongRestoreRequiresRecovery
+                    + ", excessiveRestore=" + excessiveRestoreRequiresRecovery
                     + ", restoreThrow=" + restoreThrowRequiresRecovery
                     + ", removeThrow=" + removeThrowRequiresRecovery
                     + ", partialMutationRemove=" + partialMutationRemoveRequiresRecovery);
