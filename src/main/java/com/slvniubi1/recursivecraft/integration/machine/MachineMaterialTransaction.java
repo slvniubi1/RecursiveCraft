@@ -25,6 +25,9 @@ import java.util.Set;
  */
 public final class MachineMaterialTransaction {
 
+    /** Bound per-transaction work and recovery bookkeeping. */
+    private static final int MAX_TRANSFER_STACKS = 64;
+
     public enum Status {
         SUCCESS,
         INVALID_REQUEST,
@@ -181,8 +184,10 @@ public final class MachineMaterialTransaction {
     public static Result transferAll(Source source, List<? extends Destination> destinations,
                                      List<ItemStack> requestedStacks) {
         if (source == null || destinations == null || requestedStacks == null
-                || requestedStacks.isEmpty() || destinations.size() != requestedStacks.size()) {
-            return result(Status.INVALID_REQUEST, List.of(), "多堆栈投料请求无效");
+                || requestedStacks.isEmpty() || destinations.size() != requestedStacks.size()
+                || requestedStacks.size() > MAX_TRANSFER_STACKS) {
+            return result(Status.INVALID_REQUEST, List.of(),
+                    "多堆栈投料请求无效或超过单次事务堆栈上限（" + MAX_TRANSFER_STACKS + "）");
         }
 
         List<ItemStack> wanted = new ArrayList<>(requestedStacks.size());
@@ -693,6 +698,17 @@ public final class MachineMaterialTransaction {
         boolean batchPreflightOk = batchPreflight.status() == Status.DESTINATION_BLOCKED
                 && batchPreflightSource.count == 16 && batchPreflightFirst.count == 0;
 
+        List<Destination> oversizedDestinations = new ArrayList<>();
+        List<ItemStack> oversizedRequests = new ArrayList<>();
+        for (int i = 0; i <= MAX_TRANSFER_STACKS; i++) {
+            oversizedDestinations.add(new TestDestination());
+            oversizedRequests.add(new ItemStack(net.minecraft.world.item.Items.IRON_INGOT, 1));
+        }
+        TestSource oversizedSource = new TestSource(iron, 8);
+        Result oversizedBatch = transferAll(oversizedSource, oversizedDestinations, oversizedRequests);
+        boolean oversizedBatchRejected = oversizedBatch.status() == Status.INVALID_REQUEST
+                && oversizedSource.count == 8;
+
         TestSource duplicateDestinationSource = new TestSource(iron, 16);
         TestDestination duplicateDestination = new TestDestination();
         Result duplicateDestinationResult = transferAll(duplicateDestinationSource,
@@ -809,7 +825,7 @@ public final class MachineMaterialTransaction {
                 && partialExtractionRolledBack
                 && partialInsertionRolledBack && recoveryRequired && blockedBeforeExtraction
                 && batchSuccessOk && batchRollbackOk && batchPreflightOk
-                && duplicateDestinationRejected && aggregateShortRejected && extractThrowSafe && insertThrowSafe
+                && duplicateDestinationRejected && oversizedBatchRejected && aggregateShortRejected && extractThrowSafe && insertThrowSafe
                 && partialRemoveRequiresRecovery && secondExtractThrowSafe
                 && wrongRemoveRequiresRecovery && wrongRestoreRequiresRecovery
                 && excessiveRestoreRequiresRecovery && restoreThrowRequiresRecovery
@@ -826,7 +842,7 @@ public final class MachineMaterialTransaction {
                     + ", recovery=" + recoveryRequired + ", blocked=" + blockedBeforeExtraction
                     + ", batchSuccess=" + batchSuccessOk + ", batchRollback=" + batchRollbackOk
                     + ", batchPreflight=" + batchPreflightOk + ", duplicateDestination=" + duplicateDestinationRejected
-                    + ", aggregateShort=" + aggregateShortRejected
+                    + ", oversizedBatch=" + oversizedBatchRejected + ", aggregateShort=" + aggregateShortRejected
                     + ", extractThrow=" + extractThrowSafe + ", insertThrow=" + insertThrowSafe
                     + ", partialRemove=" + partialRemoveRequiresRecovery
                     + ", secondExtractThrow=" + secondExtractThrowSafe
