@@ -78,12 +78,14 @@ public final class PatternlessRecipeAdapters {
     private static Candidate bestCandidate(Network network, ServerLevel level, Item target, long amount) {
         Candidate bestSuccess = null;
         Candidate bestMissing = null;
+        Candidate firstSupported = null;
         AutocraftPreview firstFailure = null;
         for (PatternlessRecipeAdapter adapter : ADAPTERS) {
             try {
                 AutocraftPreview result = adapter.preview(network, level, target, amount);
                 if (result == null || result.type() == AutocraftPreview.Type.ERROR) continue;
                 Candidate candidate = new Candidate(adapter, result);
+                if (firstSupported == null) firstSupported = candidate;
                 if (result.type() == AutocraftPreview.Type.SUCCESS) {
                     if (bestSuccess == null) bestSuccess = candidate;
                 } else if (result.type() == AutocraftPreview.Type.MISSING && bestMissing == null) {
@@ -99,6 +101,7 @@ public final class PatternlessRecipeAdapters {
         }
         if (bestSuccess != null) return bestSuccess;
         if (bestMissing != null) return bestMissing;
+        if (firstSupported != null) return firstSupported;
         return firstFailure == null ? null : new Candidate(null, firstFailure);
     }
 
