@@ -1597,6 +1597,39 @@ public final class RecursiveCraft {
                     && pinned.options().get(0).current()
                     && pinned.options().get(0).id().equals(lastId);
 
+            // 同一 planner 经历默认方案 -> 指定方案 -> 再次默认方案后，
+            // 结果必须与第一次完全一致；覆盖 reset() 对需求、产出、循环与配方状态的隔离。
+            var repeated = com.slvniubi1.recursivecraft.plan.RecipeComparison.compare(
+                    planner, stairs, 4, "", null);
+            boolean repeatOk = repeated.currentId().equals(result.currentId())
+                    && repeated.options().size() == result.options().size();
+            if (repeatOk) {
+                for (int i = 0; i < result.options().size(); i++) {
+                    var before = result.options().get(i);
+                    var after = repeated.options().get(i);
+                    if (!before.id().equals(after.id())
+                            || before.baseUnits() != after.baseUnits()
+                            || before.totalCrafts() != after.totalCrafts()
+                            || before.craftSteps() != after.craftSteps()
+                            || before.best() != after.best()
+                            || before.current() != after.current()
+                            || before.bases().size() != after.bases().size()) {
+                        repeatOk = false;
+                        break;
+                    }
+                    for (int j = 0; j < before.bases().size(); j++) {
+                        var oldBase = before.bases().get(j);
+                        var newBase = after.bases().get(j);
+                        if (oldBase.stack().getItem() != newBase.stack().getItem()
+                                || oldBase.amount() != newBase.amount()) {
+                            repeatOk = false;
+                            break;
+                        }
+                    }
+                    if (!repeatOk) break;
+                }
+            }
+
             // 两条包往返
             var payload = com.slvniubi1.recursivecraft.network.RecipeComparisonPayload.from(result);
             var request = new com.slvniubi1.recursivecraft.network.CompareRecipesPayload(
@@ -1631,7 +1664,7 @@ public final class RecursiveCraft {
             boolean arithmeticOk = com.slvniubi1.recursivecraft.plan.RecipeComparison
                     .arithmeticSelfTest();
             boolean ok = listed && currentOk && sumOk && noManual && different
-                    && bestOk && pinnedOk && payloadOk && requestOk && arithmeticOk;
+                    && bestOk && pinnedOk && repeatOk && payloadOk && requestOk && arithmeticOk;
             System.out.println("[RCC] recipe compare selftest: " + (ok ? "OK" : "MISMATCH")
                     + " options=" + result.options().size()
                     + " current=" + shortId(result.currentId())
@@ -1641,7 +1674,7 @@ public final class RecursiveCraft {
                             .findFirst().orElse("?"))
                     + " units=" + min + ".." + max
                     + " listed=" + listed + " sum=" + sumOk + " diff=" + different
-                    + " bestIsMin=" + bestOk + " pinned=" + pinnedOk
+                    + " bestIsMin=" + bestOk + " pinned=" + pinnedOk + " repeat=" + repeatOk
                     + " payload=" + payloadOk + " request=" + requestOk
                     + " arithmetic=" + arithmeticOk);
         } catch (Throwable t) {
