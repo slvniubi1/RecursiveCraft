@@ -361,6 +361,15 @@ public final class RefinedStorageAutocrafting {
                     callback.accept(previewPatternless(menuNetwork, player.serverLevel(), item, amount));
                     return;
                 }
+            } else if (player.containerMenu instanceof AbstractGridContainerMenu menu) {
+                // A grid screen can remain open after its network disconnects. In that
+                // state PreviewProvider returns an empty preview, which otherwise gets
+                // translated into the misleading generic "no recipe" message.
+                Grid grid = gridOf(menu);
+                if (grid == null || !grid.isGridActive()) {
+                    callback.accept(AutocraftPreview.of(AutocraftPreview.Type.NO_NETWORK));
+                    return;
+                }
             }
             ItemResource resource = new ItemResource(item);
             runPreview(player,
