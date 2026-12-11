@@ -923,9 +923,20 @@ public final class MachineExecutionTaskManager {
                 fail(task.id(), now, "机器适配器未提供完整的真实输入槽与库存来源映射");
                 return;
             }
-            MachineMaterialTransaction.Result materialTransfer =
-                    MachineMaterialTransaction.transferAll(materialPlan.source(),
-                            materialPlan.destinations(), pending.request().expectedInputs());
+            MachineMaterialTransaction.Result materialTransfer;
+            if (!DEPENDENCIES.prerequisitesOf(task.id()).isEmpty()) {
+                Optional<MachineMaterialTransaction.Result> handoff =
+                        transferPrerequisiteOutputs(player, task.id(), materialPlan.destinations(),
+                                pending.request().expectedInputs(), materialPlan.source());
+                if (handoff.isEmpty()) {
+                    fail(task.id(), now, "上游产物与外部库存交接失败：未能安全预留全部前置产物");
+                    return;
+                }
+                materialTransfer = handoff.get();
+            } else {
+                materialTransfer = MachineMaterialTransaction.transferAll(materialPlan.source(),
+                        materialPlan.destinations(), pending.request().expectedInputs());
+            }
             if (materialTransfer == null || !materialTransfer.successful()) {
                 String detail = materialTransfer == null ? "投料事务未返回结果"
                         : materialTransfer.status() + "：" + materialTransfer.message();
