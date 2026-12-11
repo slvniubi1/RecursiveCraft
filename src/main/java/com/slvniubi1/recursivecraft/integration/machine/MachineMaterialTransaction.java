@@ -251,6 +251,10 @@ public final class MachineMaterialTransaction {
                 if (!sameExactStack(removed, acceptedStack)) {
                     if (!removed.isEmpty()) loose.add(removed);
                     loose.add(remainder);
+                    // The confirmed removed portion and remainder are now
+                    // represented explicitly; exclude the original request
+                    // from rollbackBatch to prevent a second restoration.
+                    extracted.set(i, ItemStack.EMPTY);
                     return rollbackBatch(source, destinations, extracted, insertedIndexes,
                             "第 " + (i + 1) + " 个输入位置部分写入且无法完整撤销；请人工检查该输入位置",
                             loose, true);
@@ -569,7 +573,7 @@ public final class MachineMaterialTransaction {
         Result partialRemove = transferAll(partialRemoveSource,
                 List.of(partialRemoveFirst, partialRemoveSecond), List.of(iron, iron));
         boolean partialRemoveRequiresRecovery = partialRemove.status() == Status.RECOVERY_REQUIRED
-                && partialRemoveSecond.count == 2;
+                && partialRemoveSource.count == 15 && partialRemoveSecond.count == 1;
 
         return comparisons && successOk && partialExtractionRolledBack
                 && partialInsertionRolledBack && recoveryRequired && blockedBeforeExtraction
