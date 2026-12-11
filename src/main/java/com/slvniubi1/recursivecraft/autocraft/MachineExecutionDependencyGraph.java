@@ -68,7 +68,30 @@ public final class MachineExecutionDependencyGraph {
         return candidate;
     }
 
-    /** Remove a terminal task and its incoming prerequisite references. */
+    /** Return every direct downstream task in stable insertion-independent order. */
+    public Set<UUID> dependantsOf(UUID taskId) {
+        if (taskId == null) return Set.of();
+        Set<UUID> result = new LinkedHashSet<>();
+        prerequisites.forEach((downstream, upstreams) -> {
+            if (upstreams.contains(taskId)) result.add(downstream);
+        });
+        return Set.copyOf(result);
+    }
+
+    /** Return all descendants breadth-first; bounded by MAX_TASKS. */
+    public Set<UUID> descendantsOf(UUID taskId) {
+        if (taskId == null || !prerequisites.containsKey(taskId)) return Set.of();
+        Set<UUID> visited = new LinkedHashSet<>();
+        ArrayDeque<UUID> pending = new ArrayDeque<>(dependantsOf(taskId));
+        while (!pending.isEmpty() && visited.size() < MAX_TASKS) {
+            UUID current = pending.removeFirst();
+            if (!visited.add(current)) continue;
+            pending.addAll(dependantsOf(current));
+        }
+        return Set.copyOf(visited);
+    }
+
+    /** Remove a terminal task only after callers have handled its descendants. */
     public MachineExecutionDependencyGraph withoutTask(UUID taskId) {
         if (taskId == null || !prerequisites.containsKey(taskId)) return this;
         Map<UUID, Set<UUID>> next = mutableCopy();
