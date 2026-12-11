@@ -8,6 +8,7 @@ import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
 import net.neoforged.neoforge.network.PacketDistributor;
+import org.lwjgl.glfw.GLFW;
 
 import java.util.List;
 
@@ -83,7 +84,7 @@ public final class MachineWorkstationScreen extends RcScreen {
         g.drawCenteredString(font, "模组机器管理", width / 2, top + 10, 0xFFFFFF);
         g.drawString(font, "已绑定 " + entries.size() + " / 32    Shift + 右键机器可绑定",
                 left + 10, top + 31, 0xA0A0A0, false);
-        g.drawString(font, "机器", left + 12, top + 47, 0x80DDB0, false);
+        g.drawString(font, "机器（点击行选中 · Enter 打开/查看 · ↑↓ 切换 · F5 刷新）", left + 12, top + 47, 0x80DDB0, false);
         g.drawString(font, "只读：配方/状态    远程GUI：可打开    执行：可自动加工", left + 12, top + 265, 0x909090, false);
         for (int i = 0; i < Math.min(8, Math.max(0, entries.size() - scroll)); i++) {
             var entry = entries.get(scroll + i);
@@ -113,6 +114,68 @@ public final class MachineWorkstationScreen extends RcScreen {
             rebuild();
         }
         return true;
+    }
+
+    private int selectedIndex() {
+        for (int i = 0; i < entries.size(); i++) {
+            if (entries.get(i).name().equalsIgnoreCase(selected)) return i;
+        }
+        return -1;
+    }
+
+    private void selectEntry(int index) {
+        if (index < 0 || index >= entries.size()) return;
+        selected = entries.get(index).name();
+        if (index < scroll) scroll = index;
+        if (index >= scroll + 8) scroll = index - 7;
+        rebuild();
+        PacketDistributor.sendToServer(new MachineWorkstationActionPayload("use", selected));
+    }
+
+    private void openSelected() {
+        int index = selectedIndex();
+        if (index < 0) return;
+        var entry = entries.get(index);
+        if (entry.remoteGui()) {
+            PacketDistributor.sendToServer(new MachineWorkstationActionPayload("open", entry.name()));
+        } else {
+            MachineStatusScreen.open(this, entry.name());
+        }
+    }
+
+    @Override
+    public boolean mouseClicked(double mouseX, double mouseY, int button) {
+        if (button == 0 && mouseX >= left + 8 && mouseX <= left + 178) {
+            int row = (int) ((mouseY - top - 55) / 25);
+            int index = scroll + row;
+            if (row >= 0 && row < 8 && index < entries.size()
+                    && mouseY >= top + 55 && mouseY < top + 55 + 8 * 25) {
+                selectEntry(index);
+                return true;
+            }
+        }
+        return super.mouseClicked(mouseX, mouseY, button);
+    }
+
+    @Override
+    public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
+        if (keyCode == GLFW.GLFW_KEY_F5) {
+            PacketDistributor.sendToServer(new MachineWorkstationActionPayload("list", ""));
+            return true;
+        }
+        if (keyCode == GLFW.GLFW_KEY_ENTER || keyCode == GLFW.GLFW_KEY_KP_ENTER) {
+            openSelected();
+            return true;
+        }
+        if (keyCode == GLFW.GLFW_KEY_UP || keyCode == GLFW.GLFW_KEY_DOWN) {
+            if (entries.isEmpty()) return true;
+            int current = selectedIndex();
+            int next = current < 0 ? 0 : Math.max(0, Math.min(entries.size() - 1,
+                    current + (keyCode == GLFW.GLFW_KEY_DOWN ? 1 : -1)));
+            selectEntry(next);
+            return true;
+        }
+        return super.keyPressed(keyCode, scanCode, modifiers);
     }
 
     @Override
