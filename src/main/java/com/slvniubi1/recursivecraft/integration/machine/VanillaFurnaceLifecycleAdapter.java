@@ -13,7 +13,7 @@ import net.minecraft.world.level.block.entity.BlockEntity;
 import java.util.List;
 
 /**
- * Single-craft lifecycle adapter for vanilla furnace-family machines.
+ * Multi-craft lifecycle adapter for vanilla furnace-family machines.
  *
  * <p>Materials are withdrawn from exactly one nearby RS network through the
  * transactional source, inserted into an empty native input slot, and then
@@ -99,10 +99,16 @@ public final class VanillaFurnaceLifecycleAdapter
         int outputPerCraft = recipe.results().get(0).getCount();
         int totalInput = inputs.get(0).getCount();
         int totalOutput = outputs.get(0).getCount();
-        if (inputPerCraft < 1 || totalInput < inputPerCraft
-                || totalInput % inputPerCraft != 0) {
+        // Vanilla AbstractFurnaceBlockEntity consumes exactly one item from slot 0
+        // per successful smelt. Recipe metadata that declares a larger ingredient
+        // count cannot be represented faithfully by this native machine adapter.
+        if (inputPerCraft != 1) {
             return rejected(MachineExecutionAdapterRegistry.Status.RECIPE_UNAVAILABLE,
-                    "原料总量必须是原版配方单次用量的整数倍");
+                    "原版熔炉每次加工固定消耗 1 个输入物品；暂不支持单次消耗量大于 1 的配方");
+        }
+        if (totalInput < inputPerCraft || totalInput % inputPerCraft != 0) {
+            return rejected(MachineExecutionAdapterRegistry.Status.RECIPE_UNAVAILABLE,
+                    "原料总量必须是原版熔炉单次消耗量的整数倍");
         }
         long crafts = totalInput / inputPerCraft;
         if ((long) outputPerCraft * crafts != totalOutput
