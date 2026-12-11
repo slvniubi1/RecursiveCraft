@@ -154,7 +154,74 @@ public final class MachineExecutionTaskManager {
         }
     }
 
-    /** Remove a completed task's outputs only after the caller has passed ownership checks. */
+    /** A reserved output hand-off; outputs remain stored until commit succeeds. */
+    public record OutputClaim(UUID token, UUID taskId, List<ItemStack> outputs) {
+        public OutputClaim {
+            if (token == null || taskId == null) throw new IllegalArgumentException("claim identity");
+            outputs = copyStacks(outputs);
+        }
+        @Override public List<ItemStack> outputs() { return copyStacks(outputs); }
+    }
+
+    private static final ConcurrentMap<UUID, UUID> OUTPUT_CLAIMS = new ConcurrentHashMap<>();
+    private static final ConcurrentMap<UUID, OutputClaim> CLAIM_TOKENS = new ConcurrentHashMap<>();
+
+    /**
+     * Reserve a completed task's verified outputs without consuming them.
+     * The caller must commit only after its downstream inventory transaction succeeds,
+     * or rollback the reservation if that transaction fails.
+     */
+    public static Optional<OutputClaim> reserveCompletedOutputs(ServerPlayer player, UUID taskId) {
+        if (player == null || taskId == null || player.getServer() == null
+                || !player.getServer().isSameThread()) return Optional.empty();
+        synchronized (TASKS) {
+            MachineExecutionTask task = TASKS.get(taskId);
+            if (task == null || !task.owner().equals(player.getUUID())
+                    || task.state() != MachineExecutionTask.State.COMPLETED
+                    || OUTPUT_CLAIMS.containsKey(taskId)) return Optional.empty();
+            List<ItemStack> stored = COMPLETED_OUTPUTS.get(taskId);
+            if (stored == null || stored.isEmpty()) return Optional.empty();
+            OutputClaim claim = new OutputClaim(UUID.randomUUID(), taskId, stored);
+            OUTPUT_CLAIMS.put(taskId, claim.token());
+            CLAIM_TOKENS.put(claim.token(), claim);
+            return Optional.of(claim);
+        }
+    }
+
+    /** Consume the reservation and its stored outputs after downstream commit succeeds. */
+    public static boolean commitOutputClaim(ServerPlayer player, UUID token) {
+        if (player == null || token == null || player.getServer() == null
+                || !player.getServer().isSameThread()) return false;
+        synchronized (TASKS) {
+            OutputClaim claim = CLAIM_TOKENS.get(token);
+            if (claim == null || !token.equals(OUTPUT_CLAIMS.get(claim.taskId()))) return false;
+            MachineExecutionTask task = TASKS.get(claim.taskId());
+            if (task == null || !task.owner().equals(player.getUUID())
+                    || task.state() != MachineExecutionTask.State.COMPLETED) return false;
+            CLAIM_TOKENS.remove(token);
+            OUTPUT_CLAIMS.remove(claim.taskId(), token);
+            COMPLETED_OUTPUTS.remove(claim.taskId());
+            return true;
+        }
+    }
+
+    /** Release a reservation after downstream preparation/commit fails; outputs remain available. */
+    public static boolean rollbackOutputClaim(ServerPlayer player, UUID token) {
+        if (player == null || token == null || player.getServer() == null
+                || !player.getServer().isSameThread()) return false;
+        synchronized (TASKS) {
+            OutputClaim claim = CLAIM_TOKENS.get(token);
+            if (claim == null || !token.equals(OUTPUT_CLAIMS.get(claim.taskId()))) return false;
+            MachineExecutionTask task = TASKS.get(claim.taskId());
+            if (task == null || !task.owner().equals(player.getUUID())) return false;
+            CLAIM_TOKENS.remove(token);
+            OUTPUT_CLAIMS.remove(claim.taskId(), token);
+            return true;
+        }
+    }
+
+    /** Legacy single-call claim; prefer reserve/commit/rollback for transactional hand-off. */
+    @Deprecated
     private static List<ItemStack> claimCompletedOutputs(UUID requester,
                                                          MachineExecutionTask task,
                                                          Map<UUID, List<ItemStack>> outputs) {
@@ -558,7 +625,7 @@ public final class MachineExecutionTaskManager {
         return sourceIsolated && returnedIsolated && emptyFiltered.isEmpty();
     }
 
-    /** Verify single-use claims reject wrong owners, unfinished tasks and repeated claims. */
+    /** Verify reservation, rollback, commit, owner checks and single active claim semantics. */
     public static boolean outputClaimSelfTest() {
         UUID owner = UUID.randomUUID();
         UUID stranger = UUID.randomUUID();
@@ -579,17 +646,65 @@ public final class MachineExecutionTaskManager {
         Map<UUID, List<ItemStack>> outputs = new HashMap<>();
         outputs.put(completedId, List.of(new ItemStack(net.minecraft.world.item.Items.IRON_INGOT, 3)));
         outputs.put(runningId, List.of(new ItemStack(net.minecraft.world.item.Items.GOLD_INGOT, 2)));
+        Map<UUID, UUID> active = new HashMap<>();
+        Map<UUID, OutputClaim> claims = new HashMap<>();
 
-        boolean wrongOwnerRejected = claimCompletedOutputs(stranger, completed, outputs).isEmpty()
+        boolean wrongOwnerRejected = reserveOutputClaim(stranger, completed, outputs, active, claims).isEmpty()
                 && outputs.containsKey(completedId);
-        boolean unfinishedRejected = claimCompletedOutputs(owner, running, outputs).isEmpty()
+        boolean unfinishedRejected = reserveOutputClaim(owner, running, outputs, active, claims).isEmpty()
                 && outputs.containsKey(runningId);
-        List<ItemStack> first = claimCompletedOutputs(owner, completed, outputs);
-        boolean firstClaimValid = first.size() == 1 && first.get(0).getCount() == 3
+        Optional<OutputClaim> first = reserveOutputClaim(owner, completed, outputs, active, claims);
+        boolean reservedWithoutConsumption = first.isPresent() && outputs.containsKey(completedId);
+        boolean duplicateRejected = reserveOutputClaim(owner, completed, outputs, active, claims).isEmpty();
+        boolean wrongOwnerCommitRejected = first.isPresent()
+                && !commitOutputClaim(stranger, first.get().token(), completed, outputs, active, claims)
+                && outputs.containsKey(completedId);
+        boolean rollbackOk = first.isPresent()
+                && rollbackOutputClaim(owner, first.get().token(), active, claims)
+                && outputs.containsKey(completedId);
+        Optional<OutputClaim> second = reserveOutputClaim(owner, completed, outputs, active, claims);
+        boolean commitOk = second.isPresent()
+                && commitOutputClaim(owner, second.get().token(), completed, outputs, active, claims)
                 && !outputs.containsKey(completedId);
-        if (!first.isEmpty()) first.get(0).shrink(3);
-        boolean repeatedClaimRejected = claimCompletedOutputs(owner, completed, outputs).isEmpty();
-        return wrongOwnerRejected && unfinishedRejected && firstClaimValid && repeatedClaimRejected;
+        boolean repeatedCommitRejected = second.isPresent()
+                && !commitOutputClaim(owner, second.get().token(), completed, outputs, active, claims);
+        return wrongOwnerRejected && unfinishedRejected && reservedWithoutConsumption
+                && duplicateRejected && wrongOwnerCommitRejected && rollbackOk
+                && commitOk && repeatedCommitRejected;
+    }
+
+    private static Optional<OutputClaim> reserveOutputClaim(UUID requester, MachineExecutionTask task,
+            Map<UUID, List<ItemStack>> outputs, Map<UUID, UUID> active, Map<UUID, OutputClaim> claims) {
+        if (requester == null || task == null || outputs == null || active == null || claims == null
+                || !task.owner().equals(requester) || task.state() != MachineExecutionTask.State.COMPLETED
+                || active.containsKey(task.id())) return Optional.empty();
+        List<ItemStack> stored = outputs.get(task.id());
+        if (stored == null || stored.isEmpty()) return Optional.empty();
+        OutputClaim claim = new OutputClaim(UUID.randomUUID(), task.id(), stored);
+        active.put(task.id(), claim.token());
+        claims.put(claim.token(), claim);
+        return Optional.of(claim);
+    }
+
+    private static boolean commitOutputClaim(UUID requester, UUID token, MachineExecutionTask task,
+            Map<UUID, List<ItemStack>> outputs, Map<UUID, UUID> active, Map<UUID, OutputClaim> claims) {
+        OutputClaim claim = claims.get(token);
+        if (requester == null || claim == null || task == null || !task.owner().equals(requester)
+                || task.state() != MachineExecutionTask.State.COMPLETED
+                || !token.equals(active.get(task.id())) || !task.id().equals(claim.taskId())) return false;
+        claims.remove(token);
+        active.remove(task.id());
+        outputs.remove(task.id());
+        return true;
+    }
+
+    private static boolean rollbackOutputClaim(UUID requester, UUID token,
+            Map<UUID, UUID> active, Map<UUID, OutputClaim> claims) {
+        OutputClaim claim = claims.get(token);
+        if (requester == null || claim == null || !token.equals(active.get(claim.taskId()))) return false;
+        claims.remove(token);
+        active.remove(claim.taskId());
+        return true;
     }
 
     /** Server shutdown hook; active tasks are discarded rather than falsely resumed. */
@@ -599,5 +714,7 @@ public final class MachineExecutionTaskManager {
         ACTIVE_OPERATIONS.clear();
         MACHINE_LEASES.clear();
         COMPLETED_OUTPUTS.clear();
+        OUTPUT_CLAIMS.clear();
+        CLAIM_TOKENS.clear();
     }
 }
