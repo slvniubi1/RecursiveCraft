@@ -531,6 +531,17 @@ public final class MachineMaterialTransaction {
         private boolean wrongRemove;
         private boolean throwOnRemove;
         private boolean throwAfterPartialRemove;
+        private final List<String> removalOrder;
+        private final String removalLabel;
+
+        private TestDestination() {
+            this(null, "");
+        }
+
+        private TestDestination(List<String> removalOrder, String removalLabel) {
+            this.removalOrder = removalOrder;
+            this.removalLabel = removalLabel;
+        }
 
         @Override
         public boolean canAccept(ItemStack stack) {
@@ -553,6 +564,7 @@ public final class MachineMaterialTransaction {
 
         @Override
         public ItemStack remove(ItemStack expected) {
+            if (removalOrder != null) removalOrder.add(removalLabel);
             if (throwOnRemove) throw new IllegalStateException("simulated removal failure");
             if (throwAfterPartialRemove) {
                 int changed = Math.min(count, Math.max(1, expected.getCount() / 2));
@@ -680,14 +692,16 @@ public final class MachineMaterialTransaction {
                 && batchSource.count == 0 && batchFirst.count == 8 && batchSecond.count == 8;
 
         TestSource batchRollbackSource = new TestSource(iron, 16);
-        TestDestination batchRollbackFirst = new TestDestination();
-        TestDestination batchRollbackSecond = new TestDestination();
+        List<String> batchRollbackOrder = new ArrayList<>();
+        TestDestination batchRollbackFirst = new TestDestination(batchRollbackOrder, "first");
+        TestDestination batchRollbackSecond = new TestDestination(batchRollbackOrder, "second");
         batchRollbackSecond.partialInsert = true;
         Result batchRollback = transferAll(batchRollbackSource,
                 List.of(batchRollbackFirst, batchRollbackSecond), List.of(iron, iron));
         boolean batchRollbackOk = batchRollback.status() == Status.ROLLED_BACK
                 && batchRollbackSource.count == 16
-                && batchRollbackFirst.count == 0 && batchRollbackSecond.count == 0;
+                && batchRollbackFirst.count == 0 && batchRollbackSecond.count == 0
+                && batchRollbackOrder.equals(List.of("second", "first"));
 
         TestSource batchPreflightSource = new TestSource(iron, 16);
         TestDestination batchPreflightFirst = new TestDestination();
