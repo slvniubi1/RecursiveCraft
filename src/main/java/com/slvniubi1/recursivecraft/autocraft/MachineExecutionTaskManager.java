@@ -228,8 +228,8 @@ public final class MachineExecutionTaskManager {
                 }
             });
             expired.forEach(id -> {
-                TASKS.remove(id);
                 cleanupOperation(id);
+                TASKS.remove(id);
                 COMPLETED_OUTPUTS.remove(id);
             });
             return expired.size();
