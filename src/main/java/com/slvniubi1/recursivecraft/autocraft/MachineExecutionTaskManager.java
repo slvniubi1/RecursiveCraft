@@ -27,6 +27,8 @@ public final class MachineExecutionTaskManager {
     public static final int MAX_TASKS = 128;
     public static final int MAX_TASKS_PER_OWNER = 16;
     private static final long TERMINAL_RETENTION_TICKS = 6_000L;
+    /** Output reservations are short-lived transaction guards, not durable task state. */
+    private static final long OUTPUT_CLAIM_TIMEOUT_TICKS = 200L;
 
     private static final ConcurrentMap<UUID, MachineExecutionTask> TASKS =
             new ConcurrentHashMap<>();
@@ -155,9 +157,10 @@ public final class MachineExecutionTaskManager {
     }
 
     /** A reserved output hand-off; outputs remain stored until commit succeeds. */
-    public record OutputClaim(UUID token, UUID taskId, List<ItemStack> outputs) {
+    public record OutputClaim(UUID token, UUID taskId, long reservedTick, List<ItemStack> outputs) {
         public OutputClaim {
-            if (token == null || taskId == null) throw new IllegalArgumentException("claim identity");
+            if (token == null || taskId == null || reservedTick < 0)
+                throw new IllegalArgumentException("claim identity");
             outputs = copyStacks(outputs);
         }
         @Override public List<ItemStack> outputs() { return copyStacks(outputs); }
@@ -181,7 +184,8 @@ public final class MachineExecutionTaskManager {
                     || OUTPUT_CLAIMS.containsKey(taskId)) return Optional.empty();
             List<ItemStack> stored = COMPLETED_OUTPUTS.get(taskId);
             if (stored == null || stored.isEmpty()) return Optional.empty();
-            OutputClaim claim = new OutputClaim(UUID.randomUUID(), taskId, stored);
+            OutputClaim claim = new OutputClaim(UUID.randomUUID(), taskId,
+                    player.level().getGameTime(), stored);
             OUTPUT_CLAIMS.put(taskId, claim.token());
             CLAIM_TOKENS.put(claim.token(), claim);
             return Optional.of(claim);
@@ -315,6 +319,66 @@ public final class MachineExecutionTaskManager {
         }
     }
 
+    /**
+     * Release abandoned reservations after a bounded window. This never removes the
+     * completed output snapshot, so a later downstream attempt can reserve it again.
+     */
+    private static int pruneOutputClaims(long currentTick) {
+        if (currentTick < 0) return 0;
+        synchronized (TASKS) {
+            List<UUID> expired = CLAIM_TOKENS.values().stream()
+                    .filter(claim -> currentTick >= claim.reservedTick()
+                            && currentTick - claim.reservedTick() > OUTPUT_CLAIM_TIMEOUT_TICKS)
+                    .map(OutputClaim::token).toList();
+            int released = 0;
+            for (UUID token : expired) {
+                OutputClaim claim = CLAIM_TOKENS.remove(token);
+                if (claim != null && OUTPUT_CLAIMS.remove(claim.taskId(), token)) released++;
+            }
+            return released;
+        }
+    }
+
+    /** Visible to self-tests: verify timeout releases the lock but retains source outputs. */
+    public static boolean outputClaimExpirySelfTest() {
+        UUID owner = UUID.randomUUID();
+        UUID taskId = UUID.randomUUID();
+        var task = new MachineExecutionTask(taskId, owner,
+                net.minecraft.resources.ResourceLocation.parse("minecraft:overworld"),
+                net.minecraft.core.BlockPos.ZERO,
+                net.minecraft.resources.ResourceLocation.parse("minecraft:furnace"),
+                net.minecraft.resources.ResourceLocation.parse("minecraft:iron_ingot"),
+                1, 1, MachineExecutionTask.State.COMPLETED, 0, 1, "test");
+        Map<UUID, List<ItemStack>> outputs = new HashMap<>();
+        Map<UUID, UUID> active = new HashMap<>();
+        Map<UUID, OutputClaim> claims = new HashMap<>();
+        outputs.put(taskId, List.of(new ItemStack(net.minecraft.world.item.Items.IRON_INGOT, 2)));
+        OutputClaim claim = new OutputClaim(UUID.randomUUID(), taskId, 10L, outputs.get(taskId));
+        active.put(taskId, claim.token());
+        claims.put(claim.token(), claim);
+        boolean retainedBeforeExpiry = expireOutputClaims(210L, 200L, outputs, active, claims) == 0
+                && active.containsKey(taskId);
+        boolean releasedAfterExpiry = expireOutputClaims(211L, 200L, outputs, active, claims) == 1
+                && !active.containsKey(taskId) && !claims.containsKey(claim.token())
+                && outputs.containsKey(taskId) && outputs.get(taskId).get(0).getCount() == 2;
+        return retainedBeforeExpiry && releasedAfterExpiry && task.state() == MachineExecutionTask.State.COMPLETED;
+    }
+
+    private static int expireOutputClaims(long currentTick, long timeout,
+            Map<UUID, List<ItemStack>> outputs, Map<UUID, UUID> active,
+            Map<UUID, OutputClaim> claims) {
+        List<UUID> expired = claims.values().stream()
+                .filter(claim -> currentTick >= claim.reservedTick()
+                        && currentTick - claim.reservedTick() > timeout)
+                .map(OutputClaim::token).toList();
+        int released = 0;
+        for (UUID token : expired) {
+            OutputClaim claim = claims.remove(token);
+            if (claim != null && active.remove(claim.taskId(), token)) released++;
+        }
+        return released;
+    }
+
     /** Remove only terminal snapshots older than the retention window. */
     public static int prune(long currentTick) {
         if (currentTick < 0) return 0;
@@ -343,6 +407,7 @@ public final class MachineExecutionTaskManager {
         if (server == null || !server.isSameThread()) return 0;
         long now = server.overworld().getGameTime();
         prune(now);
+        pruneOutputClaims(now);
 
         // Poll an already-running native machine before starting another operation.
         for (MachineExecutionTask task : TASKS.values().stream()
@@ -680,7 +745,7 @@ public final class MachineExecutionTaskManager {
                 || active.containsKey(task.id())) return Optional.empty();
         List<ItemStack> stored = outputs.get(task.id());
         if (stored == null || stored.isEmpty()) return Optional.empty();
-        OutputClaim claim = new OutputClaim(UUID.randomUUID(), task.id(), stored);
+        OutputClaim claim = new OutputClaim(UUID.randomUUID(), task.id(), 0L, stored);
         active.put(task.id(), claim.token());
         claims.put(claim.token(), claim);
         return Optional.of(claim);
