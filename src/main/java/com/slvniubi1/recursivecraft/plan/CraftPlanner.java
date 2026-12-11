@@ -475,23 +475,25 @@ public final class CraftPlanner {
         // 规划器只在当前线程执行一次规划；复用工作区可减少大型配方树中的短命对象。
         Set<Item> visited = cycleCheckVisited;
         ArrayDeque<Item> pending = cycleCheckPending;
+        // 工作区属于规划器实例；无论 DFS 正常结束、提前命中还是抛出异常，
+        // 都必须清空，避免下一次规划继承上一次的访问状态。
         visited.clear();
         pending.clear();
-        pending.addAll(starts);
-        while (!pending.isEmpty()) {
-            Item current = pending.removeLast();
-            if (current == target) {
-                pending.clear();
-                visited.clear();
-                return true;
+        try {
+            pending.addAll(starts);
+            while (!pending.isEmpty()) {
+                Item current = pending.removeLast();
+                if (current == target) return true;
+                if (!visited.add(current)) continue;
+                for (Item dependency : graph.getOrDefault(current, List.of())) {
+                    if (!visited.contains(dependency)) pending.addLast(dependency);
+                }
             }
-            if (!visited.add(current)) continue;
-            for (Item dependency : graph.getOrDefault(current, List.of())) {
-                if (!visited.contains(dependency)) pending.addLast(dependency);
-            }
+            return false;
+        } finally {
+            pending.clear();
+            visited.clear();
         }
-        visited.clear();
-        return false;
     }
 
     /** CI 启动自检：验证长度为三的依赖环也能被识别。 */
