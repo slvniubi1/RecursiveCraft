@@ -522,6 +522,10 @@ public final class RecursiveCraft {
                 .RefinedStorageMachineMaterialSource.selfTest();
         System.out.println("[RCC] RS machine material source selftest: "
                 + (rsMachineSourceOk ? "OK" : "MISMATCH"));
+        boolean furnaceInputDestinationOk = com.slvniubi1.recursivecraft.integration.machine
+                .VanillaFurnaceInputDestination.selfTest();
+        System.out.println("[RCC] vanilla furnace input destination selftest: "
+                + (furnaceInputDestinationOk ? "OK" : "MISMATCH"));
         treePayloadSelfTest(event.getServer());
         processViewSelfTest(event.getServer());
         patternAuditSelfTest(event.getServer());
