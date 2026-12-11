@@ -209,8 +209,11 @@ public final class MachineMaterialTransaction {
                     if (!removed.isEmpty()) loose.add(removed);
                     loose.add(remainder);
                     return rollbackBatch(source, destinations, extracted, insertedIndexes,
-                            "第 " + (i + 1) + " 个输入位置部分写入且无法完整撤销", loose);
+                            "第 " + (i + 1) + " 个输入位置部分写入且无法完整撤销；请人工检查该输入位置", loose);
                 }
+                // The accepted portion was removed from the destination and
+                // must be returned together with the unaccepted remainder.
+                loose.add(removed);
                 loose.add(remainder);
             } else {
                 loose.add(remainder);
@@ -427,7 +430,35 @@ public final class MachineMaterialTransaction {
         boolean blockedBeforeExtraction = blocked.status() == Status.DESTINATION_BLOCKED
                 && blockedSource.count == 8;
 
+        TestSource batchSource = new TestSource(iron, 16);
+        TestDestination batchFirst = new TestDestination();
+        TestDestination batchSecond = new TestDestination();
+        Result batchSuccess = transferAll(batchSource, List.of(batchFirst, batchSecond),
+                List.of(iron, iron));
+        boolean batchSuccessOk = batchSuccess.status() == Status.SUCCESS
+                && batchSource.count == 0 && batchFirst.count == 8 && batchSecond.count == 8;
+
+        TestSource batchRollbackSource = new TestSource(iron, 16);
+        TestDestination batchRollbackFirst = new TestDestination();
+        TestDestination batchRollbackSecond = new TestDestination();
+        batchRollbackSecond.partialInsert = true;
+        Result batchRollback = transferAll(batchRollbackSource,
+                List.of(batchRollbackFirst, batchRollbackSecond), List.of(iron, iron));
+        boolean batchRollbackOk = batchRollback.status() == Status.ROLLED_BACK
+                && batchRollbackSource.count == 16
+                && batchRollbackFirst.count == 0 && batchRollbackSecond.count == 0;
+
+        TestSource batchPreflightSource = new TestSource(iron, 16);
+        TestDestination batchPreflightFirst = new TestDestination();
+        TestDestination batchPreflightSecond = new TestDestination();
+        batchPreflightSecond.blocked = true;
+        Result batchPreflight = transferAll(batchPreflightSource,
+                List.of(batchPreflightFirst, batchPreflightSecond), List.of(iron, iron));
+        boolean batchPreflightOk = batchPreflight.status() == Status.DESTINATION_BLOCKED
+                && batchPreflightSource.count == 16 && batchPreflightFirst.count == 0;
+
         return comparisons && successOk && partialExtractionRolledBack
-                && partialInsertionRolledBack && recoveryRequired && blockedBeforeExtraction;
+                && partialInsertionRolledBack && recoveryRequired && blockedBeforeExtraction
+                && batchSuccessOk && batchRollbackOk && batchPreflightOk;
     }
 }
