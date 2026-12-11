@@ -60,6 +60,10 @@ public final class MachineWorkstationScreen extends RcScreen {
         searchBox.setResponder(value -> {
             searchQuery = value;
             scroll = 0;
+            int cursor = searchBox.getCursorPosition();
+            rebuild();
+            searchBox.setCursorPosition(Math.min(cursor, searchBox.getValue().length()));
+            setFocused(searchBox);
         });
         addRenderableWidget(searchBox);
         addRenderableWidget(Button.builder(Component.literal("能力：" + capabilityFilter), b -> {
@@ -112,6 +116,10 @@ public final class MachineWorkstationScreen extends RcScreen {
         g.drawString(font, "点击选中 · Enter 打开/查看 · ↑↓ 切换 · F5 刷新",
                 left + 12, top + 49, 0x80DDB0, false);
         g.drawString(font, "只读：配方/状态    远程GUI：可打开    执行：可自动加工", left + 12, top + 265, 0x909090, false);
+        if (filtered.isEmpty()) {
+            g.drawString(font, searchQuery.isBlank() ? "还没有绑定机器" : "没有符合条件的机器",
+                    left + 14, top + 64, 0xFF9AA5B1, false);
+        }
         for (int i = 0; i < Math.min(8, Math.max(0, filtered.size() - scroll)); i++) {
             var entry = filtered.get(scroll + i);
             int y = top + 55 + i * 25;
