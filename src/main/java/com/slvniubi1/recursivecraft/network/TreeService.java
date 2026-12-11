@@ -955,6 +955,7 @@ public final class TreeService {
         return switch (result.status()) {
             case SUBMITTED -> "已提交：" + name + " × " + count;
             case ALREADY_RUNNING -> "已有同类任务，RS 会把数量合并进去";
+            case ALREADY_SATISFIED -> "网络库存已满足请求，无需合成";
             case MISSING_RESOURCES -> "提交失败：材料或样板在预演之后发生了变化";
             case NO_PATTERN -> "RS 网络里没有「" + name + "」的样板";
             case NO_NETWORK -> "没有找到 RS 网络";
