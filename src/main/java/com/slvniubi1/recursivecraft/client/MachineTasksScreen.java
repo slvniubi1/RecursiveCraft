@@ -35,6 +35,10 @@ public final class MachineTasksScreen extends RcScreen {
     private int top;
     private int listTop;
     private int scroll;
+    private int ticksSinceRefresh;
+    private int ticksAwaitingReply;
+    private boolean awaitingUpdate;
+    private Button refreshButton;
 
     private MachineTasksScreen(Screen parent) {
         super(Component.literal("机器任务"));
@@ -44,12 +48,15 @@ public final class MachineTasksScreen extends RcScreen {
     public static void open(Screen parent) {
         active = new MachineTasksScreen(parent);
         Minecraft.getInstance().setScreen(active);
-        PacketDistributor.sendToServer(MachineTaskActionPayload.refresh());
+        active.requestRefresh();
     }
 
     public static void update(MachineTasksPayload payload) {
         if (active == null || Minecraft.getInstance().screen != active) return;
         active.tasks = payload == null ? List.of() : payload.tasks();
+        active.awaitingUpdate = false;
+        active.ticksAwaitingReply = 0;
+        active.ticksSinceRefresh = 0;
         active.rebuild();
     }
 
@@ -77,18 +84,87 @@ public final class MachineTasksScreen extends RcScreen {
                         .build());
             }
         }
-        addRenderableWidget(Button.builder(Component.literal("刷新"), b -> refresh())
-                .bounds(left + PAD, top + panelH - 28, 64, 20).build());
+        refreshButton = Button.builder(Component.literal(awaitingUpdate ? "同步中…" : "刷新"), b -> refresh())
+                .bounds(left + PAD, top + panelH - 28, 64, 20).build();
+        refreshButton.active = !awaitingUpdate;
+        addRenderableWidget(refreshButton);
         addRenderableWidget(Button.builder(Component.literal("关闭"), b -> onClose())
                 .bounds(left + panelW - PAD - 64, top + panelH - 28, 64, 20).build());
     }
 
-    private void refresh() {
+    private int countState(String... states) {
+        int count = 0;
+        for (MachineTasksPayload.Entry task : tasks) {
+            for (String state : states) {
+                if (state.equalsIgnoreCase(task.state())) {
+                    count++;
+                    break;
+                }
+            }
+        }
+        return count;
+    }
+
+    private static String stateLabel(String state) {
+        if (state == null) return "未知";
+        return switch (state.toUpperCase(Locale.ROOT)) {
+            case "RUNNING" -> "运行中";
+            case "PREPARING" -> "准备中";
+            case "QUEUED" -> "排队中";
+            case "COMPLETED" -> "已完成";
+            case "FAILED" -> "失败";
+            case "CANCELLED" -> "已取消";
+            default -> state;
+        };
+    }
+
+    private void requestRefresh() {
+        if (awaitingUpdate) return;
+        awaitingUpdate = true;
+        ticksAwaitingReply = 0;
+        ticksSinceRefresh = 0;
+        if (refreshButton != null) {
+            refreshButton.active = false;
+            refreshButton.setMessage(Component.literal("同步中…"));
+        }
         PacketDistributor.sendToServer(MachineTaskActionPayload.refresh());
     }
 
+    private void refresh() {
+        requestRefresh();
+    }
+
     private void cancel(java.util.UUID id) {
+        if (awaitingUpdate) return;
+        awaitingUpdate = true;
+        ticksAwaitingReply = 0;
+        ticksSinceRefresh = 0;
+        if (refreshButton != null) {
+            refreshButton.active = false;
+            refreshButton.setMessage(Component.literal("同步中…"));
+        }
         PacketDistributor.sendToServer(MachineTaskActionPayload.cancel(id));
+    }
+
+    @Override
+    public void tick() {
+        super.tick();
+        if (awaitingUpdate) {
+            ticksAwaitingReply++;
+            // 超时后恢复手动刷新，避免网络异常时界面永久锁定。
+            if (ticksAwaitingReply >= 100) {
+                awaitingUpdate = false;
+                ticksAwaitingReply = 0;
+                if (refreshButton != null) {
+                    refreshButton.active = true;
+                    refreshButton.setMessage(Component.literal("重试刷新"));
+                }
+            }
+            return;
+        }
+        if (++ticksSinceRefresh >= 40) {
+            requestRefresh();
+        }
     }
 
     @Override
@@ -101,8 +177,15 @@ public final class MachineTasksScreen extends RcScreen {
         g.fill(left + 1, top + 40, left + panelW - 1, top + 41, 0xFF3C4A58);
 
         g.drawString(font, "机器任务", left + PAD, top + 9, 0xFFFFFFFF, true);
-        g.drawString(font, "独立机器执行队列 · " + tasks.size() + " 个任务", left + PAD, top + 24,
-                0xFFB8C2CC, true);
+        int running = countState("RUNNING", "PREPARING");
+        int queued = countState("QUEUED");
+        int failed = countState("FAILED");
+        g.drawString(font, "共 " + tasks.size() + " 项  ·  运行 " + running
+                        + "  ·  排队 " + queued + "  ·  失败 " + failed,
+                left + PAD, top + 24, 0xFFB8C2CC, true);
+        String sync = awaitingUpdate ? "正在同步…" : "每 2 秒自动刷新";
+        g.drawString(font, sync, left + panelW - PAD - font.width(sync),
+                top + 9, awaitingUpdate ? 0xFFFFDD55 : 0xFF8A96A3, true);
 
         if (tasks.isEmpty()) {
             g.drawString(font, "当前没有机器任务", left + PAD + 6, listTop + 12, 0xFF909090, true);
@@ -121,7 +204,7 @@ public final class MachineTasksScreen extends RcScreen {
             String state = task.state();
             g.drawString(font, machine + "  →  " + recipe, left + PAD + 9, y + 4,
                     0xFFFFFFFF, true);
-            g.drawString(font, state + "  " + task.completedCrafts() + "/" + task.totalCrafts()
+            g.drawString(font, stateLabel(state) + "  " + task.completedCrafts() + "/" + task.totalCrafts()
                             + "  (" + percent(task) + "%)",
                     left + PAD + 9, y + 16, color, true);
 
