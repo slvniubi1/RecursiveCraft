@@ -153,7 +153,6 @@ public final class MachineExecutionAdapterRegistry {
         /** Validate that every requested ingredient has exactly one real input slot. */
         public boolean matchesInputs(List<ItemStack> expectedInputs) {
             if (expectedInputs == null || expectedInputs.isEmpty()
-                    || expectedInputs.size() > 64
                     || destinations.size() != expectedInputs.size()) return false;
             for (int index = 0; index < expectedInputs.size(); index++) {
                 ItemStack stack = expectedInputs.get(index);

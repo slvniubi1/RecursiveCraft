@@ -488,9 +488,17 @@ public final class MachineMaterialTransaction {
 
     private static List<ItemStack> copy(List<ItemStack> stacks) {
         if (stacks == null || stacks.isEmpty()) return List.of();
+        if (stacks.size() > MAX_TRANSFER_STACKS) {
+            throw new IllegalArgumentException("事务恢复物品超过安全堆栈上限");
+        }
         List<ItemStack> result = new ArrayList<>(stacks.size());
         for (ItemStack stack : stacks) {
-            if (stack != null && !stack.isEmpty()) result.add(stack.copy());
+            // Recovery items are an accounting record: silently skipping a null
+            // entry could make a failed rollback look like a complete recovery.
+            if (stack == null) {
+                throw new IllegalArgumentException("事务恢复物品包含 null 堆栈");
+            }
+            if (!stack.isEmpty()) result.add(stack.copy());
         }
         return List.copyOf(result);
     }

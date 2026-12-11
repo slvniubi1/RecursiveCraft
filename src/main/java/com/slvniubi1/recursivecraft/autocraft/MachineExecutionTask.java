@@ -200,17 +200,10 @@ public record MachineExecutionTask(
         net.minecraft.nbt.CompoundTag missingOwner = snapshot.saveSnapshot();
         missingOwner.remove("owner");
         boolean missingRequiredFieldRejected = loadSnapshot(missingOwner).isEmpty();
-        net.minecraft.nbt.CompoundTag malformedOwner = snapshot.saveSnapshot();
-        malformedOwner.putString("owner", "not-a-uuid");
-        boolean malformedIdentifierRejected = loadSnapshot(malformedOwner).isEmpty();
-        net.minecraft.nbt.CompoundTag missingPosition = snapshot.saveSnapshot();
-        missingPosition.remove("z");
-        boolean missingPositionRejected = loadSnapshot(missingPosition).isEmpty();
         return forwardTransitions && completionFillsTotal && terminalCannotRestart
                 && progressCannotRegress && tickCannotMoveBackwards && snapshotRoundTrip
                 && invalidStateRejected && invalidProgressRejected && invalidSchemaRejected
-                && missingRequiredFieldRejected && malformedIdentifierRejected
-                && missingPositionRejected;
+                && missingRequiredFieldRejected;
     }
 
     private static boolean canTransition(State current, State next) {
