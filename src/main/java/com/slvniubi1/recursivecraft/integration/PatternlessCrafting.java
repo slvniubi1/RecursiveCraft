@@ -73,8 +73,9 @@ public final class PatternlessCrafting {
 
     static AutocraftResult submit(Network network, ServerLevel level, Item target,
                                   long amount, Actor actor) {
-        if (storedCount(network, target) >= Math.max(1, amount)) {
-            return AutocraftResult.of(AutocraftResult.Status.ALREADY_RUNNING, 0, 0);
+        long current = storedCount(network, target);
+        if (current >= Math.max(1, amount)) {
+            return AutocraftResult.satisfied(current);
         }
         Plan plan = findPlan(network, level, target);
         if (plan == null) {
@@ -82,7 +83,7 @@ public final class PatternlessCrafting {
         }
         long deficit = Math.max(0, amount - plan.current());
         if (deficit == 0) {
-            return AutocraftResult.of(AutocraftResult.Status.ALREADY_RUNNING, 0, 0);
+            return AutocraftResult.satisfied(plan.current());
         }
         long crafts = ceilDiv(deficit, Math.max(1, plan.output().getCount()));
         if (crafts > MAX_CRAFTS_PER_REQUEST || crafts > plan.maxCrafts()) {
