@@ -87,19 +87,17 @@ public final class RefinedStorageMachineMaterialSource
     }
 
     /**
-     * Insert a complete output stack into RS. Simulation prevents knowingly
-     * partial deposits; the execute result is still checked because capacity
-     * can change between the two calls.
-     *
-     * @return true only when every item was accepted.
+     * Insert an output stack into RS and return the exact uninserted remainder.
+     * The caller must retain or restore any non-empty remainder.
      */
-    public boolean insertFully(ItemStack stack) {
-        if (!valid(stack)) return false;
+    public ItemStack insert(ItemStack stack) {
+        if (!valid(stack)) return stack == null ? ItemStack.EMPTY : stack.copy();
         ItemResource resource = ItemResource.ofItemStack(stack);
-        long simulated = storage.insert(resource, stack.getCount(), Action.SIMULATE, Actor.EMPTY);
-        if (simulated != stack.getCount()) return false;
         long inserted = storage.insert(resource, stack.getCount(), Action.EXECUTE, Actor.EMPTY);
-        return inserted == stack.getCount();
+        int accepted = (int) Math.max(0, Math.min((long) stack.getCount(), inserted));
+        ItemStack remainder = stack.copy();
+        remainder.shrink(accepted);
+        return remainder;
     }
 
     private static boolean valid(ItemStack stack) {
