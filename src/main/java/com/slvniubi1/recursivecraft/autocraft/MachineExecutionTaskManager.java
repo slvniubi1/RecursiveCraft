@@ -939,7 +939,7 @@ public final class MachineExecutionTaskManager {
                     task.position(), commitValidation.blockEntity(), pending.request(),
                     prepared.operation());
             if (materialPlan == null || materialPlan.source() == null
-                    || materialPlan.destinations().size() != pending.request().expectedInputs().size()) {
+                    || !materialPlan.matchesInputCount(pending.request().expectedInputs().size())) {
                 fail(task.id(), now, "机器适配器未提供完整的真实输入槽与库存来源映射");
                 return;
             }

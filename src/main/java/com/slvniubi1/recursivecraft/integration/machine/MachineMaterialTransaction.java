@@ -878,6 +878,20 @@ public final class MachineMaterialTransaction {
                 && duplicatePhysicalSlotSource.count == 16
                 && duplicateSlotContainer.getItem(0).isEmpty();
 
+        // Custom adapters may implement sameTarget asymmetrically; the coordinator
+        // must check both directions before extracting any source material.
+        TestSource asymmetricAliasSource = new TestSource(iron, 16);
+        Destination asymmetricAliasB = new TestDestination();
+        Destination asymmetricAliasA = new TestDestination() {
+            @Override public boolean sameTarget(Destination other) {
+                return other == asymmetricAliasB;
+            }
+        };
+        Result asymmetricAlias = transferAll(asymmetricAliasSource,
+                List.of(asymmetricAliasA, asymmetricAliasB), List.of(iron, iron));
+        boolean asymmetricAliasRejected = asymmetricAlias.status() == Status.INVALID_REQUEST
+                && asymmetricAliasSource.count == 16;
+
         TestSource aggregateShortSource = new TestSource(iron, 8);
         Result aggregateShort = transferAll(aggregateShortSource,
                 List.of(new TestDestination(), new TestDestination()), List.of(iron, iron));
@@ -986,7 +1000,7 @@ public final class MachineMaterialTransaction {
                 && recoveryRequired && blockedBeforeExtraction && batchSuccessOk
                 && mixedBatchSuccessOk && mixedBatchRollbackOk && batchRollbackOk
                 && batchPreflightOk && duplicateDestinationRejected && duplicatePhysicalSlotRejected
-                && oversizedBatchRejected && aggregateShortRejected && extractThrowSafe && insertThrowSafe
+                && asymmetricAliasRejected && oversizedBatchRejected && aggregateShortRejected && extractThrowSafe && insertThrowSafe
                 && partialRemoveRequiresRecovery && secondExtractThrowSafe
                 && wrongRemoveRequiresRecovery && wrongRestoreRequiresRecovery
                 && excessiveRestoreRequiresRecovery && restoreThrowRequiresRecovery
@@ -1006,6 +1020,7 @@ public final class MachineMaterialTransaction {
                     + ", batchRollback=" + batchRollbackOk
                     + ", batchPreflight=" + batchPreflightOk + ", duplicateDestination=" + duplicateDestinationRejected
                     + ", duplicatePhysicalSlot=" + duplicatePhysicalSlotRejected
+                    + ", asymmetricAlias=" + asymmetricAliasRejected
                     + ", oversizedBatch=" + oversizedBatchRejected + ", aggregateShort=" + aggregateShortRejected
                     + ", extractThrow=" + extractThrowSafe + ", insertThrow=" + insertThrowSafe
                     + ", partialRemove=" + partialRemoveRequiresRecovery

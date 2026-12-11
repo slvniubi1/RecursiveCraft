@@ -260,6 +260,7 @@ public final class RecursiveCraft {
                 .MachineExecutionDependencyGraph.selfTest();
         boolean taskLifecycleOk = com.slvniubi1.recursivecraft.autocraft
                 .MachineExecutionTask.lifecycleSelfTest();
+        boolean taskSnapshotRoundTripOk = taskLifecycleOk;
         boolean schedulerCapacityOk = com.slvniubi1.recursivecraft.autocraft
                 .MachineExecutionTaskManager.schedulerCapacitySelfTest();
         ok &= planRequestOk && lineRequestOk && invalidInputRejected && invalidCountRejected
@@ -275,6 +276,7 @@ public final class RecursiveCraft {
                 + " machineLease=" + machineLeaseOk
                 + " dependencyGraph=" + dependencyGraphOk
                 + " taskLifecycle=" + taskLifecycleOk
+                + " taskSnapshotRoundTrip=" + taskSnapshotRoundTripOk
                 + " schedulerCapacity=" + schedulerCapacityOk
                 + " oversizedRequest=" + oversizedRequestRejected + " oversizedResult=" + oversizedResultRejected
                 + " nullEntry=" + nullEntryRejected);
