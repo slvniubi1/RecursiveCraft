@@ -370,20 +370,29 @@ public final class MachineMaterialTransaction {
         }
 
         List<ItemStack> recovery = new ArrayList<>();
+        boolean sourceStateUncertain = false;
         for (ItemStack stack : toRestore) {
             ItemStack remainder;
             try {
                 remainder = safeCopy(source.restore(stack.copy()));
             } catch (Throwable error) {
-                remainder = stack.copy();
+                // restore may mutate storage before throwing. Do not assume the
+                // original stack is still outstanding or automatically retry it.
+                sourceStateUncertain = true;
+                continue;
+            }
+            if (!validRestoreRemainder(remainder, stack)) {
+                sourceStateUncertain = true;
+                if (!remainder.isEmpty()) recovery.add(remainder);
+                continue;
             }
             if (!remainder.isEmpty()) recovery.add(remainder);
         }
-        if (recovery.isEmpty() && !destinationStateUncertain) {
+        if (recovery.isEmpty() && !destinationStateUncertain && !sourceStateUncertain) {
             return result(Status.ROLLED_BACK, List.of(), reason + "；所有已提取原料均已回滚");
         }
         return result(Status.RECOVERY_REQUIRED, recovery,
-                reason + "；部分原料无法安全回滚，必须停止任务并人工恢复");
+                reason + "；库存或机器状态无法完全核实，必须停止任务并人工恢复");
     }
 
     private static Result restoreToSource(Source source, ItemStack stack, String reason) {
@@ -394,13 +403,27 @@ public final class MachineMaterialTransaction {
         try {
             remainder = safeCopy(source.restore(stack.copy()));
         } catch (Throwable error) {
-            remainder = stack.copy();
+            // The source may have accepted items before throwing. Retrying the
+            // original stack could duplicate them, so report uncertainty only.
+            return result(Status.RECOVERY_REQUIRED, List.of(),
+                    reason + "；库存返还时发生异常，实际入库数量未知，请人工核对");
+        }
+        if (!validRestoreRemainder(remainder, stack)) {
+            return result(Status.RECOVERY_REQUIRED,
+                    remainder.isEmpty() ? List.of() : List.of(remainder),
+                    reason + "；库存返回了不匹配或超额的未恢复物品，请人工核对");
         }
         if (remainder.isEmpty()) {
             return result(Status.ROLLED_BACK, List.of(), reason + "；原料已完整返还");
         }
         return result(Status.RECOVERY_REQUIRED, List.of(remainder),
                 reason + "；部分原料无法返还，必须停止任务并人工恢复");
+    }
+
+    private static boolean validRestoreRemainder(ItemStack remainder, ItemStack offered) {
+        return remainder.isEmpty()
+                || (sameItemAndComponents(remainder, offered)
+                && remainder.getCount() <= offered.getCount());
     }
 
     private static boolean sameExactStack(ItemStack actual, ItemStack expected) {
