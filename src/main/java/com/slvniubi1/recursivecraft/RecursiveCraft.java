@@ -1608,12 +1608,16 @@ public final class RecursiveCraft {
                     var before = result.options().get(i);
                     var after = repeated.options().get(i);
                     if (!before.id().equals(after.id())
+                            || !before.label().getString().equals(after.label().getString())
+                            || before.perCraft() != after.perCraft()
                             || before.baseUnits() != after.baseUnits()
                             || before.totalCrafts() != after.totalCrafts()
                             || before.craftSteps() != after.craftSteps()
+                            || before.manualSteps() != after.manualSteps()
                             || before.best() != after.best()
                             || before.current() != after.current()
-                            || before.bases().size() != after.bases().size()) {
+                            || before.bases().size() != after.bases().size()
+                            || before.stations().size() != after.stations().size()) {
                         repeatOk = false;
                         break;
                     }
@@ -1624,6 +1628,15 @@ public final class RecursiveCraft {
                                 || oldBase.amount() != newBase.amount()) {
                             repeatOk = false;
                             break;
+                        }
+                    }
+                    for (int j = 0; repeatOk && j < before.stations().size(); j++) {
+                        var oldStation = before.stations().get(j);
+                        var newStation = after.stations().get(j);
+                        if (!oldStation.name().equals(newStation.name())
+                                || oldStation.crafts() != newStation.crafts()
+                                || !oldStation.fuel().equals(newStation.fuel())) {
+                            repeatOk = false;
                         }
                     }
                     if (!repeatOk) break;
