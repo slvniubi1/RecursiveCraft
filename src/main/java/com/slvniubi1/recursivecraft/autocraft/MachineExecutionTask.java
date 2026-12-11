@@ -7,6 +7,7 @@ import java.util.Objects;
 import java.util.UUID;
 import java.util.Optional;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.Tag;
 
 /**
  * Immutable lifecycle snapshot for one machine-execution task.
