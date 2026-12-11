@@ -118,6 +118,18 @@ public final class MachineExecutionAdapterRegistry {
      * then observe native machine progress in tick(); they must not synthesize
      * outputs or advance progress themselves.
      */
+    /**
+     * Adapter-owned bridge from a planned input list to real machine input slots
+     * and the external storage source. Destinations must be stable for the duration
+     * of one synchronous transfer and must address distinct physical slots.
+     */
+    public record MaterialInputPlan(MachineMaterialTransaction.Source source,
+                                    List<MachineMaterialTransaction.Destination> destinations) {
+        public MaterialInputPlan {
+            destinations = destinations == null ? List.of() : List.copyOf(destinations);
+        }
+    }
+
     public interface LifecycleAdapter {
         Preparation prepare(ServerPlayer player, ServerLevel level, BlockPos pos,
                             BlockEntity blockEntity, Request request);
@@ -129,6 +141,17 @@ public final class MachineExecutionAdapterRegistry {
         TickResult tick(ServerPlayer player, ServerLevel level, BlockPos pos,
                         BlockEntity blockEntity, Request request,
                         PreparedOperation prepared);
+
+        /**
+         * Resolve the real input slots and source inventory for this prepared run.
+         * Returning null is an explicit refusal: the coordinator will not start a
+         * machine that has no concrete transactional input mapping.
+         */
+        default MaterialInputPlan materialInputs(ServerPlayer player, ServerLevel level,
+                                                  BlockPos pos, BlockEntity blockEntity,
+                                                  Request request, PreparedOperation prepared) {
+            return null;
+        }
 
         /**
          * Whether this adapter can safely cancel an operation after start().

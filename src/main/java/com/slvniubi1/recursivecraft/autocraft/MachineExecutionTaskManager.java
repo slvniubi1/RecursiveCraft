@@ -743,6 +743,27 @@ public final class MachineExecutionTaskManager {
                 fail(task.id(), now, "目标机器已被另一个执行任务占用");
                 return;
             }
+            // Every lifecycle adapter must map the planned inputs to real machine
+            // slots and a real storage source. The transaction is mandatory: a
+            // successful preflight alone is never permission to start processing.
+            var materialPlan = adapter.materialInputs(player, commitValidation.level(),
+                    task.position(), commitValidation.blockEntity(), pending.request(),
+                    prepared.operation());
+            if (materialPlan == null || materialPlan.source() == null
+                    || materialPlan.destinations().size() != pending.request().expectedInputs().size()) {
+                fail(task.id(), now, "机器适配器未提供完整的真实输入槽与库存来源映射");
+                return;
+            }
+            MachineMaterialTransaction.Result materialTransfer =
+                    MachineMaterialTransaction.transferAll(materialPlan.source(),
+                            materialPlan.destinations(), pending.request().expectedInputs());
+            if (materialTransfer == null || !materialTransfer.successful()) {
+                String detail = materialTransfer == null ? "投料事务未返回结果"
+                        : materialTransfer.status() + "：" + materialTransfer.message();
+                fail(task.id(), now, "启动前事务投料失败：" + detail);
+                return;
+            }
+
             var started = adapter.start(player, commitValidation.level(), task.position(),
                     commitValidation.blockEntity(), pending.request(), prepared.operation());
             if (started == null || !started.started()) {
