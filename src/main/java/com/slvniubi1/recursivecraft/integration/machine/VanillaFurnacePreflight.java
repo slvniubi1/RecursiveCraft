@@ -48,10 +48,9 @@ public final class VanillaFurnacePreflight {
                 || furnace.getContainerSize() < 3) {
             return result(Status.INVALID_MACHINE, "目标不是可识别的原版熔炉容器");
         }
-        if (furnace.getBlockState().hasProperty(BlockStateProperties.LIT)
-                && furnace.getBlockState().getValue(BlockStateProperties.LIT)) {
-            return result(Status.MACHINE_BUSY, "熔炉正在燃烧；为避免干扰现有工序，暂不接管");
-        }
+        // A lit furnace with an empty input slot may simply have residual fuel
+        // burning. The strict empty-input check below is the ownership boundary;
+        // rejecting every LIT furnace would unnecessarily block safe native work.
 
         List<ItemStack> expectedInputs = request.expectedInputs();
         List<ItemStack> expectedOutputs = request.expectedOutputs();
