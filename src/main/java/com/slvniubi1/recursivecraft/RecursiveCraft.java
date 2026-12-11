@@ -76,9 +76,8 @@ public final class RecursiveCraft {
                 .Recipe(ResourceLocation.parse("recursivecraft:selftest_machine"), java.util.List.of(ingredient),
                         java.util.List.of(output), 40);
         var snapshot = new com.slvniubi1.recursivecraft.integration.machine.MachineRecipeAdapterRegistry
-                .MachineSnapshot(java.util.Arrays.asList(input, null), java.util.Arrays.asList(output, null),
-                        10, 40, true, java.util.Arrays.asList(recipe, null),
-                        java.util.Arrays.asList("机器详情", null));
+                .MachineSnapshot(java.util.List.of(input), java.util.List.of(output),
+                        10, 40, true, java.util.List.of(recipe), java.util.List.of("机器详情"));
 
         input.setCount(1);
         output.setCount(1);
@@ -101,7 +100,53 @@ public final class RecursiveCraft {
                 && unknownState.activityState()
                     == com.slvniubi1.recursivecraft.integration.machine.MachineRecipeAdapterRegistry
                             .ActivityState.UNKNOWN;
-        System.out.println("[RCC] machine recipe snapshot selftest: " + (ok ? "OK" : "MISMATCH"));
+        boolean nullStackRejected = false;
+        boolean oversizedStackListRejected = false;
+        boolean nullRecipeRejected = false;
+        boolean oversizedRecipeListRejected = false;
+        boolean invalidIngredientCountRejected = false;
+        boolean oversizedResultListRejected = false;
+        try {
+            new com.slvniubi1.recursivecraft.integration.machine.MachineRecipeAdapterRegistry
+                    .MachineSnapshot(java.util.Arrays.asList(input, null), java.util.List.of(),
+                            0, 0, false, java.util.List.of());
+        } catch (IllegalArgumentException expected) { nullStackRejected = true; }
+        var tooManyStacks = new java.util.ArrayList<ItemStack>();
+        for (int i = 0; i < 65; i++) tooManyStacks.add(new ItemStack(net.minecraft.world.item.Items.IRON_INGOT));
+        try {
+            new com.slvniubi1.recursivecraft.integration.machine.MachineRecipeAdapterRegistry
+                    .MachineSnapshot(tooManyStacks, java.util.List.of(), 0, 0, false, java.util.List.of());
+        } catch (IllegalArgumentException expected) { oversizedStackListRejected = true; }
+        try {
+            new com.slvniubi1.recursivecraft.integration.machine.MachineRecipeAdapterRegistry
+                    .Recipe(ResourceLocation.parse("recursivecraft:selftest_machine"), 
+                            java.util.Arrays.asList(ingredient, null), java.util.List.of(output), 40);
+        } catch (IllegalArgumentException expected) { nullRecipeRejected = true; }
+        var tooManyRecipes = new java.util.ArrayList<
+                com.slvniubi1.recursivecraft.integration.machine.MachineRecipeAdapterRegistry.Recipe>();
+        for (int i = 0; i < 257; i++) tooManyRecipes.add(recipe);
+        try {
+            new com.slvniubi1.recursivecraft.integration.machine.MachineRecipeAdapterRegistry
+                    .MachineSnapshot(java.util.List.of(), java.util.List.of(), 0, 0, false, tooManyRecipes);
+        } catch (IllegalArgumentException expected) { oversizedRecipeListRejected = true; }
+        try {
+            new com.slvniubi1.recursivecraft.integration.machine.MachineRecipeAdapterRegistry
+                    .Ingredient(java.util.List.of(input), Integer.MAX_VALUE);
+        } catch (IllegalArgumentException expected) { invalidIngredientCountRejected = true; }
+        var tooManyResults = new java.util.ArrayList<ItemStack>();
+        for (int i = 0; i < 17; i++) tooManyResults.add(output);
+        try {
+            new com.slvniubi1.recursivecraft.integration.machine.MachineRecipeAdapterRegistry
+                    .Recipe(ResourceLocation.parse("recursivecraft:selftest_machine"),
+                            java.util.List.of(ingredient), tooManyResults, 40);
+        } catch (IllegalArgumentException expected) { oversizedResultListRejected = true; }
+        ok &= nullStackRejected && oversizedStackListRejected && nullRecipeRejected
+                && oversizedRecipeListRejected && invalidIngredientCountRejected && oversizedResultListRejected;
+        System.out.println("[RCC] machine recipe snapshot selftest: " + (ok ? "OK" : "MISMATCH")
+                + " nullStack=" + nullStackRejected + " oversizedStacks=" + oversizedStackListRejected
+                + " nullRecipe=" + nullRecipeRejected + " oversizedRecipes=" + oversizedRecipeListRejected
+                + " invalidIngredientCount=" + invalidIngredientCountRejected
+                + " oversizedResults=" + oversizedResultListRejected);
     }
 
 
