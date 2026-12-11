@@ -950,13 +950,15 @@ public final class MachineMaterialTransaction {
 
         boolean allChecks = comparisons && successOk && singlePreflightThrowSafe
                 && singleExtractThrowSafe && singleInsertThrowSafe && singleRemoveThrowSafe
-                && partialExtractionRolledBack
-                && partialInsertionRolledBack && recoveryRequired && blockedBeforeExtraction
-                    + ", batchSuccess=" + batchSuccessOk + ", mixedBatchSuccess=" + mixedBatchSuccessOk
-                    + ", mixedBatchRollback=" + mixedBatchRollbackOk
-                    + ", mixedBatchRollback=" + mixedBatchRollbackOk
-                && duplicateDestinationRejected && oversizedBatchRejected && aggregateShortRejected && extractThrowSafe && insertThrowSafe
+                && partialExtractionRolledBack && partialInsertionRolledBack
+                && recoveryRequired && blockedBeforeExtraction && batchSuccessOk
+                && mixedBatchSuccessOk && mixedBatchRollbackOk && batchRollbackOk
+                && batchPreflightOk && duplicateDestinationRejected && oversizedBatchRejected
+                && aggregateShortRejected && extractThrowSafe && insertThrowSafe
                 && partialRemoveRequiresRecovery && secondExtractThrowSafe
+                && wrongRemoveRequiresRecovery && wrongRestoreRequiresRecovery
+                && excessiveRestoreRequiresRecovery && restoreThrowRequiresRecovery
+                && removeThrowRequiresRecovery && partialMutationRemoveRequiresRecovery;
                 && wrongRemoveRequiresRecovery && wrongRestoreRequiresRecovery
                 && excessiveRestoreRequiresRecovery && restoreThrowRequiresRecovery
                 && removeThrowRequiresRecovery && partialMutationRemoveRequiresRecovery;
