@@ -970,7 +970,8 @@ public final class MachineMaterialTransaction {
                     + ", partialExtraction=" + partialExtractionRolledBack
                     + ", partialInsertion=" + partialInsertionRolledBack
                     + ", recovery=" + recoveryRequired + ", blocked=" + blockedBeforeExtraction
-                    + ", batchSuccess=" + batchSuccessOk + ", mixedBatchSuccess=" + mixedBatchSuccessOk\n                    + ", mixedBatchRollback=" + mixedBatchRollbackOk
+                    + ", batchSuccess=" + batchSuccessOk + ", mixedBatchSuccess=" + mixedBatchSuccessOk
+                    + ", mixedBatchRollback=" + mixedBatchRollbackOk
                     + ", batchRollback=" + batchRollbackOk
                     + ", batchPreflight=" + batchPreflightOk + ", duplicateDestination=" + duplicateDestinationRejected
                     + ", oversizedBatch=" + oversizedBatchRejected + ", aggregateShort=" + aggregateShortRejected
