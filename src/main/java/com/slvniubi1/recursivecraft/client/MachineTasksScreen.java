@@ -180,9 +180,10 @@ public final class MachineTasksScreen extends RcScreen {
         g.drawString(font, "机器任务", left + PAD, top + 19, 0xFFFFFFFF, true);
         int running = countState("RUNNING", "PREPARING");
         int queued = countState("QUEUED");
-        int failed = countState("FAILED");
+        int completed = countState("COMPLETED");
+        int failed = countState("FAILED", "CANCELLED");
         g.drawString(font, "共 " + tasks.size() + " 项  ·  运行 " + running
-                        + "  ·  排队 " + queued + "  ·  失败 " + failed,
+                        + "  ·  排队 " + queued + "  ·  完成 " + completed + "  ·  异常 " + failed,
                 left + PAD, top + 34, 0xFFB8C7D2, true);
         String sync = awaitingUpdate ? "正在同步…" : "每 2 秒自动刷新";
         g.drawString(font, sync, left + panelW - PAD - font.width(sync),
@@ -236,7 +237,9 @@ public final class MachineTasksScreen extends RcScreen {
 
     private static int percent(MachineTasksPayload.Entry task) {
         if (task.totalCrafts() <= 0) return 0;
-        return (int) Math.min(100, task.completedCrafts() * 100 / task.totalCrafts());
+        if (task.completedCrafts() <= 0) return 0;
+        double ratio = (double) task.completedCrafts() / (double) task.totalCrafts();
+        return (int) Math.max(0, Math.min(100, Math.floor(ratio * 100.0)));
     }
 
     private static boolean terminal(String state) {

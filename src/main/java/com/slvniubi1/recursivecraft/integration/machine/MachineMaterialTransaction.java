@@ -636,11 +636,22 @@ public final class MachineMaterialTransaction {
         ItemStack ironCopy = iron.copy();
         ItemStack gold = new ItemStack(net.minecraft.world.item.Items.GOLD_INGOT, 8);
         ItemStack shortIron = new ItemStack(net.minecraft.world.item.Items.IRON_INGOT, 7);
+        TestSource invalidRequestSource = new TestSource(iron, 8);
+        TestDestination invalidRequestDestination = new TestDestination();
+        ItemStack oversizedRequest = new ItemStack(net.minecraft.world.item.Items.IRON_INGOT,
+                net.minecraft.world.item.Items.IRON_INGOT.getDefaultInstance().getMaxStackSize() + 1);
+        boolean invalidRequestsRejectedWithoutMutation =
+                transfer(invalidRequestSource, invalidRequestDestination, ItemStack.EMPTY).status()
+                        == Status.INVALID_REQUEST
+                && transfer(invalidRequestSource, invalidRequestDestination, oversizedRequest).status()
+                        == Status.INVALID_REQUEST
+                && invalidRequestSource.count == 8 && invalidRequestDestination.count == 0;
         boolean comparisons = sameExactStack(iron, ironCopy)
                 && !sameExactStack(iron, gold)
                 && !sameExactStack(iron, shortIron)
                 && !sameItemAndComponents(ItemStack.EMPTY, iron)
-                && transfer(null, null, iron).status() == Status.INVALID_REQUEST;
+                && transfer(null, null, iron).status() == Status.INVALID_REQUEST
+                && invalidRequestsRejectedWithoutMutation;
 
         TestSource successSource = new TestSource(iron, 8);
         TestDestination successDestination = new TestDestination();

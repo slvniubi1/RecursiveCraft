@@ -314,7 +314,7 @@ public final class MachineExecutionAdapterRegistry {
 
     private MachineExecutionAdapterRegistry() {}
 
-    public static void register(ResourceLocation blockId, Adapter adapter) {
+    public static synchronized void register(ResourceLocation blockId, Adapter adapter) {
         if (blockId == null || adapter == null) {
             throw new IllegalArgumentException("adapter arguments");
         }
@@ -322,13 +322,13 @@ public final class MachineExecutionAdapterRegistry {
         LIFECYCLE_ADAPTERS.remove(blockId);
     }
 
-    public static boolean supports(ResourceLocation blockId) {
+    public static synchronized boolean supports(ResourceLocation blockId) {
         return blockId != null && (ADAPTERS.containsKey(blockId)
                 || LIFECYCLE_ADAPTERS.containsKey(blockId));
     }
 
     /** Register a native multi-tick adapter without changing synchronous adapters. */
-    public static void registerLifecycle(ResourceLocation blockId, LifecycleAdapter adapter) {
+    public static synchronized void registerLifecycle(ResourceLocation blockId, LifecycleAdapter adapter) {
         if (blockId == null || adapter == null) {
             throw new IllegalArgumentException("lifecycle adapter arguments");
         }
@@ -336,11 +336,11 @@ public final class MachineExecutionAdapterRegistry {
         ADAPTERS.remove(blockId);
     }
 
-    public static boolean supportsLifecycle(ResourceLocation blockId) {
+    public static synchronized boolean supportsLifecycle(ResourceLocation blockId) {
         return blockId != null && LIFECYCLE_ADAPTERS.containsKey(blockId);
     }
 
-    public static LifecycleAdapter lifecycleAdapter(ResourceLocation blockId) {
+    public static synchronized LifecycleAdapter lifecycleAdapter(ResourceLocation blockId) {
         return blockId == null ? null : LIFECYCLE_ADAPTERS.get(blockId);
     }
 

@@ -522,6 +522,10 @@ public final class RecursiveCraft {
                 + (remoteGuiAdaptersOk ? "OK" : "MISMATCH"));
 
         machineExecutionBoundarySelfTest();
+        boolean outputClaimCleanupOk = com.slvniubi1.recursivecraft.autocraft
+                .MachineExecutionTaskManager.outputClaimCleanupSelfTest();
+        System.out.println("[RCC] machine output claim cleanup selftest: "
+                + (outputClaimCleanupOk ? "OK" : "MISMATCH"));
         String[] samples = {
                 "minecraft:crafting_table",
                 "minecraft:diamond_pickaxe",

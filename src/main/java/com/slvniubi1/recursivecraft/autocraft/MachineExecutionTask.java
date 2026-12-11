@@ -225,12 +225,23 @@ public record MachineExecutionTask(
         net.minecraft.nbt.CompoundTag malformedTimestamp = snapshot.saveSnapshot();
         malformedTimestamp.putInt("createdTick", 12);
         boolean malformedTimestampRejected = loadSnapshot(malformedTimestamp).isEmpty();
+        net.minecraft.nbt.CompoundTag malformedOwnerType = snapshot.saveSnapshot();
+        malformedOwnerType.putInt("owner", 1);
+        boolean malformedOwnerTypeRejected = loadSnapshot(malformedOwnerType).isEmpty();
+        net.minecraft.nbt.CompoundTag malformedCounterType = snapshot.saveSnapshot();
+        malformedCounterType.putInt("totalCrafts", 3);
+        boolean malformedCounterTypeRejected = loadSnapshot(malformedCounterType).isEmpty();
+        net.minecraft.nbt.CompoundTag malformedBlockType = snapshot.saveSnapshot();
+        malformedBlockType.putLong("block", 1L);
+        boolean malformedBlockTypeRejected = loadSnapshot(malformedBlockType).isEmpty();
         return forwardTransitions && completionFillsTotal && terminalCannotRestart
                 && progressCannotRegress && tickCannotMoveBackwards && snapshotRoundTrip
                 && invalidStateRejected && invalidProgressRejected && invalidSchemaRejected
                 && missingRequiredFieldRejected && malformedIdentifierRejected
                 && missingPositionRejected && oversizedMessageRejected && malformedMessageRejected
-                && malformedCoordinateRejected && malformedTimestampRejected;
+                && malformedCoordinateRejected && malformedTimestampRejected
+                && malformedOwnerTypeRejected && malformedCounterTypeRejected
+                && malformedBlockTypeRejected;
     }
 
     private static boolean canTransition(State current, State next) {

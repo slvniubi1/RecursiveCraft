@@ -219,9 +219,12 @@ public final class MachineExecutionDependencyGraph {
         boolean ordered = graph.topologicalOrder().indexOf(a) < graph.topologicalOrder().indexOf(b)
                 && graph.topologicalOrder().indexOf(b) < graph.topologicalOrder().indexOf(c);
         boolean duplicateRejected = false, unknownRejected = false, cycleRejected = false;
+        boolean nullEdgeRejected = false, selfEdgeRejected = false;
         try { graph.withDependency(a, b); } catch (IllegalArgumentException expected) { duplicateRejected = true; }
         try { graph.withDependency(UUID.randomUUID(), c); } catch (IllegalArgumentException expected) { unknownRejected = true; }
         try { graph.withDependency(c, a); } catch (IllegalArgumentException expected) { cycleRejected = true; }
+        try { graph.withDependency(null, c); } catch (IllegalArgumentException expected) { nullEdgeRejected = true; }
+        try { graph.withDependency(a, a); } catch (IllegalArgumentException expected) { selfEdgeRejected = true; }
         UUID left = UUID.randomUUID(), right = UUID.randomUUID(), join = UUID.randomUUID();
         MachineExecutionDependencyGraph multi = empty().withTask(left).withTask(right).withTask(join)
                 .withDependency(left, join).withDependency(right, join);
@@ -299,6 +302,7 @@ public final class MachineExecutionDependencyGraph {
             dependencyLimitAccepted = false;
         } catch (IllegalArgumentException expected) { }
         return gated && ordered && duplicateRejected && unknownRejected && cycleRejected
+                && nullEdgeRejected && selfEdgeRejected
                 && graph.prerequisitesOf(c).equals(Set.of(b)) && allPrerequisitesRequired
                 && failedPrerequisiteBlocks && descendantsComplete && isolatedRemoval
                 && transitivePrerequisites && stableIteration && stableFanIn && stableDescendants

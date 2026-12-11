@@ -1153,19 +1153,53 @@ public final class MachineExecutionTaskManager {
 
     /** Remove every reservation record for a task, including recovery locks. */
     private static void clearOutputClaimsForTask(UUID taskId) {
-        if (taskId == null) return;
-        UUID activeToken = OUTPUT_CLAIMS.remove(taskId);
+        clearOutputClaims(taskId, OUTPUT_CLAIMS, CLAIM_TOKENS, RECOVERY_HELD_CLAIMS);
+    }
+
+    private static void clearOutputClaims(UUID taskId, Map<UUID, UUID> active,
+            Map<UUID, OutputClaim> tokens, java.util.Set<UUID> recoveryHeld) {
+        if (taskId == null || active == null || tokens == null || recoveryHeld == null) return;
+        UUID activeToken = active.remove(taskId);
         if (activeToken != null) {
-            CLAIM_TOKENS.remove(activeToken);
-            RECOVERY_HELD_CLAIMS.remove(activeToken);
+            tokens.remove(activeToken);
+            recoveryHeld.remove(activeToken);
         }
-        List<UUID> orphanedTokens = CLAIM_TOKENS.values().stream()
+        List<UUID> orphanedTokens = tokens.values().stream()
                 .filter(claim -> taskId.equals(claim.taskId()))
                 .map(OutputClaim::token).toList();
         for (UUID token : orphanedTokens) {
-            CLAIM_TOKENS.remove(token);
-            RECOVERY_HELD_CLAIMS.remove(token);
+            tokens.remove(token);
+            recoveryHeld.remove(token);
         }
+    }
+
+    /** Pure regression test: clear all tokens for one task without touching another task. */
+    public static boolean outputClaimCleanupSelfTest() {
+        UUID target = UUID.randomUUID();
+        UUID other = UUID.randomUUID();
+        UUID activeToken = UUID.randomUUID();
+        UUID orphanToken = UUID.randomUUID();
+        UUID otherToken = UUID.randomUUID();
+        Map<UUID, UUID> active = new HashMap<>();
+        Map<UUID, OutputClaim> tokens = new HashMap<>();
+        java.util.Set<UUID> held = new java.util.HashSet<>();
+        active.put(target, activeToken);
+        active.put(other, otherToken);
+        tokens.put(activeToken, new OutputClaim(activeToken, target, 1, List.of()));
+        tokens.put(orphanToken, new OutputClaim(orphanToken, target, 2, List.of()));
+        tokens.put(otherToken, new OutputClaim(otherToken, other, 3, List.of()));
+        held.add(activeToken);
+        held.add(orphanToken);
+        held.add(otherToken);
+        clearOutputClaims(target, active, tokens, held);
+        boolean targetCleared = !active.containsKey(target)
+                && !tokens.containsKey(activeToken) && !tokens.containsKey(orphanToken)
+                && !held.contains(activeToken) && !held.contains(orphanToken);
+        boolean unrelatedPreserved = active.get(other).equals(otherToken)
+                && tokens.containsKey(otherToken) && held.contains(otherToken);
+        clearOutputClaims(null, active, tokens, held);
+        return targetCleared && unrelatedPreserved && active.size() == 1
+                && tokens.size() == 1 && held.size() == 1;
     }
 
     private static void cleanupOperation(UUID taskId) {
