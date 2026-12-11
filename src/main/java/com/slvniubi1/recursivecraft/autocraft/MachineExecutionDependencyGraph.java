@@ -253,11 +253,19 @@ public final class MachineExecutionDependencyGraph {
                 .equals(List.of(stableA, stableB, stableC))
                 && stableGraph.topologicalOrder().equals(List.of(stableA, stableB, stableC))
                 && stableGraph.prerequisiteClosureOf(stableC).isEmpty();
+        MachineExecutionDependencyGraph stableDiamond = empty().withTask(stableC)
+                .withTask(stableA).withTask(stableB)
+                .withDependency(stableA, stableC).withDependency(stableB, stableC);
+        boolean stableFanIn = new ArrayList<>(stableDiamond.prerequisitesOf(stableC))
+                .equals(List.of(stableA, stableB))
+                && new ArrayList<>(stableDiamond.prerequisiteClosureOf(stableC))
+                        .equals(List.of(stableA, stableB))
+                && new ArrayList<>(stableDiamond.dependantsOf(stableA)).equals(List.of(stableC));
         boolean isolatedRemoval = graph.withoutTask(b).taskIds().equals(Set.of(a, c))
                 && graph.taskIds().size() == 3;
         return gated && ordered && duplicateRejected && unknownRejected && cycleRejected
                 && graph.prerequisitesOf(c).equals(Set.of(b)) && allPrerequisitesRequired
                 && failedPrerequisiteBlocks && descendantsComplete && isolatedRemoval
-                && transitivePrerequisites && stableIteration;
+                && transitivePrerequisites && stableIteration && stableFanIn;
     }
 }

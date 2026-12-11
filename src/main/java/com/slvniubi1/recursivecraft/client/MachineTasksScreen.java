@@ -170,19 +170,20 @@ public final class MachineTasksScreen extends RcScreen {
     @Override
     public void render(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
         renderBackground(g, mouseX, mouseY, partialTick);
-        g.fill(left - 2, top - 2, left + panelW + 2, top + panelH + 2, 0xFF050607);
-        g.fill(left, top, left + panelW, top + panelH, 0xFF171B21);
-        g.fill(left, top, left + panelW, top + 40, 0xFF222A33);
-        g.fill(left, top, left + panelW, top + 2, 0xFF78DC77);
-        g.fill(left + 1, top + 40, left + panelW - 1, top + 41, 0xFF3C4A58);
+        g.fill(left - 2, top - 2, left + panelW + 2, top + panelH + 2, 0xFF05080B);
+        g.fill(left, top, left + panelW, top + panelH, 0xFF141B23);
+        g.fill(left, top, left + panelW, top + 42, 0xFF202C37);
+        g.fill(left, top, left + panelW, top + 3, 0xFF62D5B2);
+        g.fill(left + 1, top + 42, left + panelW - 1, top + 43, 0xFF3C5360);
 
-        g.drawString(font, "机器任务", left + PAD, top + 9, 0xFFFFFFFF, true);
+        g.drawString(font, "RECURSIVE CRAFT", left + PAD, top + 7, 0xFF7EDFC2, true);
+        g.drawString(font, "机器任务", left + PAD, top + 19, 0xFFFFFFFF, true);
         int running = countState("RUNNING", "PREPARING");
         int queued = countState("QUEUED");
         int failed = countState("FAILED");
         g.drawString(font, "共 " + tasks.size() + " 项  ·  运行 " + running
                         + "  ·  排队 " + queued + "  ·  失败 " + failed,
-                left + PAD, top + 24, 0xFFB8C2CC, true);
+                left + PAD, top + 34, 0xFFB8C7D2, true);
         String sync = awaitingUpdate ? "正在同步…" : "每 2 秒自动刷新";
         g.drawString(font, sync, left + panelW - PAD - font.width(sync),
                 top + 9, awaitingUpdate ? 0xFFFFDD55 : 0xFF8A96A3, true);
@@ -196,7 +197,10 @@ public final class MachineTasksScreen extends RcScreen {
             MachineTasksPayload.Entry task = tasks.get(scroll + i);
             int y = listTop + i * ROW;
             int color = stateColor(task.state());
-            g.fill(left + PAD, y, left + panelW - PAD, y + ROW - 3, 0xFF20262E);
+            boolean hovered = mouseX >= left + PAD && mouseX <= left + panelW - PAD
+                    && mouseY >= y && mouseY <= y + ROW - 3;
+            g.fill(left + PAD, y, left + panelW - PAD, y + ROW - 3,
+                    hovered ? 0xFF293541 : 0xFF1D2731);
             g.fill(left + PAD, y, left + PAD + 3, y + ROW - 3, color);
 
             String machine = shortId(task.blockId());
@@ -208,8 +212,8 @@ public final class MachineTasksScreen extends RcScreen {
                             + "  (" + percent(task) + "%)",
                     left + PAD + 9, y + 16, color, true);
 
-            int barX = left + panelW - PAD - 220;
-            int barW = 160;
+            int barW = Math.max(48, Math.min(160, panelW / 3));
+            int barX = left + panelW - PAD - barW - 54;
             g.fill(barX, y + 19, barX + barW, y + 23, 0xFF0C0F13);
             g.fill(barX, y + 19, barX + (int) (barW * percent(task) / 100.0), y + 23, color);
 

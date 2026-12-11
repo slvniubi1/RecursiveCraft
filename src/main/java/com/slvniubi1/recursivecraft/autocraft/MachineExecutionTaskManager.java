@@ -1323,6 +1323,16 @@ public final class MachineExecutionTaskManager {
         boolean wrongOwnerCommitRejected = first.isPresent()
                 && !commitOutputClaim(stranger, first.get().token(), completed, outputs, active, claims)
                 && outputs.containsKey(completedId);
+        var otherCompleted = new MachineExecutionTask(UUID.randomUUID(), owner,
+                net.minecraft.resources.ResourceLocation.parse("minecraft:overworld"),
+                net.minecraft.core.BlockPos.ZERO,
+                net.minecraft.resources.ResourceLocation.parse("minecraft:furnace"),
+                net.minecraft.resources.ResourceLocation.parse("minecraft:gold_ingot"),
+                1, 1, MachineExecutionTask.State.COMPLETED, 0, 1, "other output");
+        outputs.put(otherCompleted.id(), List.of(new ItemStack(net.minecraft.world.item.Items.GOLD_INGOT, 1)));
+        boolean claimCannotBeRebound = first.isPresent()
+                && !commitOutputClaim(owner, first.get().token(), otherCompleted, outputs, active, claims)
+                && outputs.containsKey(completedId) && outputs.containsKey(otherCompleted.id());
         boolean rollbackOk = first.isPresent()
                 && rollbackOutputClaim(owner, first.get().token(), active, claims)
                 && outputs.containsKey(completedId);
@@ -1333,7 +1343,7 @@ public final class MachineExecutionTaskManager {
         boolean repeatedCommitRejected = second.isPresent()
                 && !commitOutputClaim(owner, second.get().token(), completed, outputs, active, claims);
         return wrongOwnerRejected && unfinishedRejected && reservedWithoutConsumption
-                && duplicateRejected && wrongOwnerCommitRejected && rollbackOk
+                && duplicateRejected && wrongOwnerCommitRejected && claimCannotBeRebound && rollbackOk
                 && commitOk && repeatedCommitRejected;
     }
 
