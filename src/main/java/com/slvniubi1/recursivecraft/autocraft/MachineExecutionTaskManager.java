@@ -333,6 +333,124 @@ public final class MachineExecutionTaskManager {
         return Optional.of(result);
     }
 
+
+    /**
+     * Atomically hand off the combined real outputs of every direct prerequisite
+     * to one downstream machine. This is the multi-input/multi-upstream bridge:
+     * no prerequisite claim is consumed unless the complete destination transaction
+     * succeeds. A clean rollback releases every reservation; uncertain state holds
+     * every reservation for explicit recovery.
+     */
+    public static Optional<MachineMaterialTransaction.Result> transferPrerequisiteOutputs(
+            ServerPlayer player, UUID downstreamTaskId,
+            List<? extends MachineMaterialTransaction.Destination> destinations,
+            List<ItemStack> requestedStacks) {
+        if (player == null || downstreamTaskId == null || destinations == null
+                || requestedStacks == null || player.getServer() == null
+                || !player.getServer().isSameThread()) return Optional.empty();
+
+        List<UUID> upstreamIds = DEPENDENCIES.prerequisitesOf(downstreamTaskId).stream()
+                .sorted(Comparator.comparing(UUID::toString)).toList();
+        if (upstreamIds.isEmpty()) return Optional.empty();
+
+        List<OutputClaim> claims = new ArrayList<>();
+        for (UUID upstreamId : upstreamIds) {
+            Optional<OutputClaim> reserved = reserveCompletedOutputs(player, upstreamId);
+            if (reserved.isEmpty()) {
+                for (OutputClaim claim : claims) rollbackOutputClaim(player, claim.token());
+                return Optional.empty();
+            }
+            claims.add(reserved.get());
+        }
+
+        List<List<ItemStack>> availableByClaim = new ArrayList<>();
+        for (OutputClaim claim : claims) availableByClaim.add(new ArrayList<>(claim.outputs()));
+        record Allocation(int sourceIndex, ItemStack stack) {}
+        List<Allocation> allocations = new ArrayList<>();
+
+        MachineMaterialTransaction.Source combinedSource = new MachineMaterialTransaction.Source() {
+            @Override
+            public ItemStack simulateExtract(ItemStack requested) {
+                if (requested == null || requested.isEmpty()) return ItemStack.EMPTY;
+                long count = 0;
+                for (List<ItemStack> available : availableByClaim) {
+                    for (ItemStack stack : available) {
+                        if (ItemStack.isSameItemSameComponents(stack, requested)) {
+                            count += stack.getCount();
+                            if (count >= requested.getCount()) return requested.copy();
+                        }
+                    }
+                }
+                return ItemStack.EMPTY;
+            }
+
+            @Override
+            public ItemStack extract(ItemStack requested) {
+                if (simulateExtract(requested).isEmpty()) return ItemStack.EMPTY;
+                int remaining = requested.getCount();
+                for (int sourceIndex = 0; sourceIndex < availableByClaim.size() && remaining > 0; sourceIndex++) {
+                    List<ItemStack> available = availableByClaim.get(sourceIndex);
+                    for (int i = 0; i < available.size() && remaining > 0; i++) {
+                        ItemStack stack = available.get(i);
+                        if (!ItemStack.isSameItemSameComponents(stack, requested)) continue;
+                        int moved = Math.min(remaining, stack.getCount());
+                        ItemStack allocated = stack.copy();
+                        allocated.setCount(moved);
+                        allocations.add(new Allocation(sourceIndex, allocated));
+                        stack.shrink(moved);
+                        remaining -= moved;
+                    }
+                    available.removeIf(ItemStack::isEmpty);
+                }
+                return remaining == 0 ? requested.copy() : ItemStack.EMPTY;
+            }
+
+            @Override
+            public ItemStack restore(ItemStack stack) {
+                if (stack == null || stack.isEmpty()) return ItemStack.EMPTY;
+                int remaining = stack.getCount();
+                for (int i = allocations.size() - 1; i >= 0 && remaining > 0; i--) {
+                    Allocation allocation = allocations.get(i);
+                    ItemStack allocated = allocation.stack();
+                    if (allocated.isEmpty()
+                            || !ItemStack.isSameItemSameComponents(allocated, stack)) continue;
+                    int moved = Math.min(remaining, allocated.getCount());
+                    ItemStack restored = allocated.copy();
+                    restored.setCount(moved);
+                    availableByClaim.get(allocation.sourceIndex()).add(restored);
+                    allocated.shrink(moved);
+                    remaining -= moved;
+                }
+                allocations.removeIf(allocation -> allocation.stack().isEmpty());
+                if (remaining == 0) return ItemStack.EMPTY;
+                ItemStack remainder = stack.copy();
+                remainder.setCount(remaining);
+                return remainder;
+            }
+        };
+
+        MachineMaterialTransaction.Result result;
+        try {
+            result = MachineMaterialTransaction.transferAll(combinedSource, destinations, requestedStacks);
+        } catch (RuntimeException failure) {
+            for (OutputClaim claim : claims) RECOVERY_HELD_CLAIMS.add(claim.token());
+            return Optional.empty();
+        }
+
+        if (result != null && result.status() == MachineMaterialTransaction.Status.SUCCESS) {
+            for (int i = 0; i < claims.size(); i++) {
+                if (!commitOutputClaim(player, claims.get(i).token(), availableByClaim.get(i))) {
+                    RECOVERY_HELD_CLAIMS.add(claims.get(i).token());
+                }
+            }
+        } else if (result != null && result.status() == MachineMaterialTransaction.Status.ROLLED_BACK) {
+            for (OutputClaim claim : claims) rollbackOutputClaim(player, claim.token());
+        } else {
+            for (OutputClaim claim : claims) RECOVERY_HELD_CLAIMS.add(claim.token());
+        }
+        return Optional.ofNullable(result);
+    }
+
     private static ItemStack countFrom(List<ItemStack> available, ItemStack requested, boolean extract) {
         if (requested == null || requested.isEmpty()) return ItemStack.EMPTY;
         int needed = requested.getCount();
