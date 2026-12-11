@@ -455,6 +455,7 @@ public final class MachineMaterialTransaction {
         private boolean partialRemove;
         private boolean wrongRemove;
         private boolean throwOnRemove;
+        private boolean throwAfterPartialRemove;
 
         @Override
         public boolean canAccept(ItemStack stack) {
@@ -478,6 +479,11 @@ public final class MachineMaterialTransaction {
         @Override
         public ItemStack remove(ItemStack expected) {
             if (throwOnRemove) throw new IllegalStateException("simulated removal failure");
+            if (throwAfterPartialRemove) {
+                int changed = Math.min(count, Math.max(1, expected.getCount() / 2));
+                count -= changed;
+                throw new IllegalStateException("simulated removal failure after partial mutation");
+            }
             int removed = Math.min(count, expected.getCount());
             if (partialRemove && removed > 1) removed--;
             count -= removed;
@@ -632,12 +638,48 @@ public final class MachineMaterialTransaction {
         boolean removeThrowRequiresRecovery = removeThrow.status() == Status.RECOVERY_REQUIRED
                 && removeThrowSecond.count == 4 && removeThrowSource.count == 12;
 
-        return comparisons && successOk && partialExtractionRolledBack
+        TestSource partialMutationRemoveSource = new TestSource(iron, 16);
+        TestDestination partialMutationFirst = new TestDestination();
+        TestDestination partialMutationSecond = new TestDestination();
+        partialMutationSecond.partialInsert = true;
+        partialMutationSecond.throwAfterPartialRemove = true;
+        Result partialMutationRemove = transferAll(partialMutationRemoveSource,
+                List.of(partialMutationFirst, partialMutationSecond), List.of(iron, iron));
+        boolean partialMutationRemoveRequiresRecovery =
+                partialMutationRemove.status() == Status.RECOVERY_REQUIRED
+                && partialMutationSecond.count == 2 && partialMutationRemoveSource.count == 12;
+
+        boolean allChecks = comparisons && successOk && partialExtractionRolledBack
                 && partialInsertionRolledBack && recoveryRequired && blockedBeforeExtraction
                 && batchSuccessOk && batchRollbackOk && batchPreflightOk
                 && aggregateShortRejected && extractThrowSafe && insertThrowSafe
                 && partialRemoveRequiresRecovery && secondExtractThrowSafe
                 && wrongRemoveRequiresRecovery && restoreThrowRequiresRecovery
-                && removeThrowRequiresRecovery;
+                && removeThrowRequiresRecovery && partialMutationRemoveRequiresRecovery;
+        if (!allChecks) {
+            System.out.println("[RCC] machine material transaction checks: "
+                    + "comparisons=" + comparisons + ", success=" + successOk
+                    + ", partialExtraction=" + partialExtractionRolledBack
+                    + ", partialInsertion=" + partialInsertionRolledBack
+                    + ", recovery=" + recoveryRequired + ", blocked=" + blockedBeforeExtraction
+                    + ", batchSuccess=" + batchSuccessOk + ", batchRollback=" + batchRollbackOk
+                    + ", batchPreflight=" + batchPreflightOk + ", aggregateShort=" + aggregateShortRejected
+                    + ", extractThrow=" + extractThrowSafe + ", insertThrow=" + insertThrowSafe
+                    + ", partialRemove=" + partialRemoveRequiresRecovery
+                    + ", secondExtractThrow=" + secondExtractThrowSafe
+                    + ", wrongRemove=" + wrongRemoveRequiresRecovery
+                    + ", restoreThrow=" + restoreThrowRequiresRecovery
+                    + ", removeThrow=" + removeThrowRequiresRecovery
+                    + ", partialMutationRemove=" + partialMutationRemoveRequiresRecovery);
+        }
+        return allChecks;
+
+        /* return comparisons && successOk && partialExtractionRolledBack
+                && partialInsertionRolledBack && recoveryRequired && blockedBeforeExtraction
+                && batchSuccessOk && batchRollbackOk && batchPreflightOk
+                && aggregateShortRejected && extractThrowSafe && insertThrowSafe
+                && partialRemoveRequiresRecovery && secondExtractThrowSafe
+                && wrongRemoveRequiresRecovery && restoreThrowRequiresRecovery
+                && removeThrowRequiresRecovery; */
     }
 }
