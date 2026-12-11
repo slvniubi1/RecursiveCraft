@@ -1,0 +1,171 @@
+package com.slvniubi1.recursivecraft.autocraft;
+
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
+
+/**
+ * Immutable, bounded dependency graph for machine tasks.
+ *
+ * <p>Edges point from a downstream task to the upstream task IDs it requires.
+ * This class contains no world or inventory operations; callers must separately
+ * verify ownership and reserve/commit the upstream task's real outputs.</p>
+ */
+public final class MachineExecutionDependencyGraph {
+    public static final int MAX_TASKS = 128;
+    public static final int MAX_DEPENDENCIES_PER_TASK = 32;
+
+    public record Edge(UUID upstream, UUID downstream) {
+        public Edge {
+            if (upstream == null || downstream == null || upstream.equals(downstream)) {
+                throw new IllegalArgumentException("invalid dependency edge");
+            }
+        }
+    }
+
+    private final Map<UUID, Set<UUID>> prerequisites;
+
+    private MachineExecutionDependencyGraph(Map<UUID, Set<UUID>> source) {
+        Map<UUID, Set<UUID>> copy = new LinkedHashMap<>();
+        source.forEach((task, deps) -> copy.put(task, Set.copyOf(deps)));
+        this.prerequisites = Map.copyOf(copy);
+    }
+
+    public static MachineExecutionDependencyGraph empty() {
+        return new MachineExecutionDependencyGraph(Map.of());
+    }
+
+    public Set<UUID> prerequisitesOf(UUID taskId) {
+        return taskId == null ? Set.of() : prerequisites.getOrDefault(taskId, Set.of());
+    }
+
+    public Set<UUID> taskIds() {
+        return prerequisites.keySet();
+    }
+
+    /** Return a new graph, rejecting duplicates, cycles and configured bounds. */
+    public MachineExecutionDependencyGraph withDependency(UUID upstream, UUID downstream) {
+        Edge edge = new Edge(upstream, downstream);
+        if (!prerequisites.containsKey(upstream) || !prerequisites.containsKey(downstream)) {
+            throw new IllegalArgumentException("unknown task");
+        }
+        Set<UUID> existing = prerequisites.get(downstream);
+        if (existing.contains(upstream)) throw new IllegalArgumentException("duplicate dependency");
+        if (existing.size() >= MAX_DEPENDENCIES_PER_TASK) {
+            throw new IllegalArgumentException("too many dependencies");
+        }
+        Map<UUID, Set<UUID>> next = mutableCopy();
+        next.get(downstream).add(upstream);
+        MachineExecutionDependencyGraph candidate = new MachineExecutionDependencyGraph(next);
+        if (candidate.hasCycle()) throw new IllegalArgumentException("dependency cycle");
+        return candidate;
+    }
+
+    /** Add task vertices explicitly; task IDs are never inferred from edges. */
+    public MachineExecutionDependencyGraph withTask(UUID taskId) {
+        if (taskId == null) throw new IllegalArgumentException("taskId");
+        if (prerequisites.containsKey(taskId)) return this;
+        if (prerequisites.size() >= MAX_TASKS) throw new IllegalArgumentException("too many tasks");
+        Map<UUID, Set<UUID>> next = mutableCopy();
+        next.put(taskId, new LinkedHashSet<>());
+        return new MachineExecutionDependencyGraph(next);
+    }
+
+    /**
+     * A task is runnable only when every prerequisite is completed and its
+     * verified output snapshot is still available for a transactional hand-off.
+     */
+    public boolean isReady(UUID taskId,
+            Map<UUID, MachineExecutionTask.State> states,
+            Set<UUID> verifiedOutputTaskIds) {
+        if (taskId == null || states == null || verifiedOutputTaskIds == null
+                || !prerequisites.containsKey(taskId)) return false;
+        for (UUID upstream : prerequisites.get(taskId)) {
+            if (states.get(upstream) != MachineExecutionTask.State.COMPLETED
+                    || !verifiedOutputTaskIds.contains(upstream)) return false;
+        }
+        return true;
+    }
+
+    public boolean hasCycle() {
+        Set<UUID> visited = new HashSet<>();
+        Set<UUID> active = new HashSet<>();
+        for (UUID task : prerequisites.keySet()) {
+            if (hasCycle(task, visited, active)) return true;
+        }
+        return false;
+    }
+
+    private boolean hasCycle(UUID task, Set<UUID> visited, Set<UUID> active) {
+        if (active.contains(task)) return true;
+        if (!visited.add(task)) return false;
+        active.add(task);
+        for (UUID upstream : prerequisites.getOrDefault(task, Set.of())) {
+            if (hasCycle(upstream, visited, active)) return true;
+        }
+        active.remove(task);
+        return false;
+    }
+
+    /** Stable topological order: prerequisites always appear before dependants. */
+    public List<UUID> topologicalOrder() {
+        Map<UUID, Integer> remaining = new HashMap<>();
+        Map<UUID, List<UUID>> dependants = new HashMap<>();
+        prerequisites.forEach((task, deps) -> {
+            remaining.put(task, deps.size());
+            deps.forEach(dep -> dependants.computeIfAbsent(dep, ignored -> new ArrayList<>()).add(task));
+        });
+        ArrayDeque<UUID> ready = new ArrayDeque<>();
+        prerequisites.keySet().stream().filter(id -> remaining.get(id) == 0)
+                .sorted((a, b) -> a.toString().compareTo(b.toString())).forEach(ready::add);
+        List<UUID> order = new ArrayList<>(prerequisites.size());
+        while (!ready.isEmpty()) {
+            UUID current = ready.removeFirst();
+            order.add(current);
+            for (UUID dependant : dependants.getOrDefault(current, List.of())) {
+                int count = remaining.computeIfPresent(dependant, (ignored, value) -> value - 1);
+                if (count == 0) ready.addLast(dependant);
+            }
+        }
+        if (order.size() != prerequisites.size()) throw new IllegalStateException("dependency cycle");
+        return List.copyOf(order);
+    }
+
+    private Map<UUID, Set<UUID>> mutableCopy() {
+        Map<UUID, Set<UUID>> copy = new LinkedHashMap<>();
+        prerequisites.forEach((task, deps) -> copy.put(task, new LinkedHashSet<>(deps)));
+        return copy;
+    }
+
+    /** Pure logic self-test; no world, player or inventory state is touched. */
+    public static boolean selfTest() {
+        UUID a = UUID.randomUUID(), b = UUID.randomUUID(), c = UUID.randomUUID();
+        MachineExecutionDependencyGraph graph = empty().withTask(a).withTask(b).withTask(c)
+                .withDependency(a, b).withDependency(b, c);
+        Map<UUID, MachineExecutionTask.State> states = Map.of(
+                a, MachineExecutionTask.State.COMPLETED,
+                b, MachineExecutionTask.State.QUEUED,
+                c, MachineExecutionTask.State.QUEUED);
+        boolean gated = !graph.isReady(b, states, Set.of())
+                && graph.isReady(b, states, Set.of(a))
+                && !graph.isReady(c, states, Set.of(a))
+                && graph.isReady(c, Map.of(a, MachineExecutionTask.State.COMPLETED,
+                        b, MachineExecutionTask.State.COMPLETED,
+                        c, MachineExecutionTask.State.QUEUED), Set.of(a, b));
+        boolean ordered = graph.topologicalOrder().indexOf(a) < graph.topologicalOrder().indexOf(b)
+                && graph.topologicalOrder().indexOf(b) < graph.topologicalOrder().indexOf(c);
+        boolean duplicateRejected = false, unknownRejected = false, cycleRejected = false;
+        try { graph.withDependency(a, b); } catch (IllegalArgumentException expected) { duplicateRejected = true; }
+        try { graph.withDependency(UUID.randomUUID(), c); } catch (IllegalArgumentException expected) { unknownRejected = true; }
+        try { graph.withDependency(c, a); } catch (IllegalArgumentException expected) { cycleRejected = true; }
+        return gated && ordered && duplicateRejected && unknownRejected && cycleRejected
+                && graph.prerequisitesOf(c).equals(Set.of(b));
+    }
+}
