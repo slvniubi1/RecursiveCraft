@@ -539,6 +539,62 @@ public final class MachineMaterialTransaction {
         boolean successOk = success.status() == Status.SUCCESS
                 && successSource.count == 0 && successDestination.count == 8;
 
+        Source singlePreflightThrow = new Source() {
+            @Override public ItemStack simulateExtract(ItemStack requested) {
+                throw new IllegalStateException("simulated preflight failure");
+            }
+            @Override public ItemStack extract(ItemStack requested) {
+                throw new AssertionError("extract must not run after preflight failure");
+            }
+            @Override public ItemStack restore(ItemStack stack) { return stack.copy(); }
+        };
+        Result singlePreflightThrowResult = transfer(singlePreflightThrow, new TestDestination(), iron);
+        boolean singlePreflightThrowSafe =
+                singlePreflightThrowResult.status() == Status.SOURCE_UNAVAILABLE;
+
+        Source singleExtractThrow = new Source() {
+            @Override public ItemStack simulateExtract(ItemStack requested) { return requested.copy(); }
+            @Override public ItemStack extract(ItemStack requested) {
+                throw new IllegalStateException("simulated extraction failure");
+            }
+            @Override public ItemStack restore(ItemStack stack) { return ItemStack.EMPTY; }
+        };
+        Result singleExtractThrowResult = transfer(singleExtractThrow, new TestDestination(), iron);
+        boolean singleExtractThrowSafe =
+                singleExtractThrowResult.status() == Status.RECOVERY_REQUIRED
+                && !singleExtractThrowResult.safeToContinue();
+
+        TestSource singleInsertThrowSource = new TestSource(iron, 8);
+        Destination singleInsertThrow = new Destination() {
+            @Override public boolean canAccept(ItemStack stack) { return true; }
+            @Override public ItemStack insert(ItemStack stack) {
+                throw new IllegalStateException("simulated insertion failure");
+            }
+            @Override public ItemStack remove(ItemStack expected) { return ItemStack.EMPTY; }
+        };
+        Result singleInsertThrowResult = transfer(singleInsertThrowSource, singleInsertThrow, iron);
+        boolean singleInsertThrowSafe =
+                singleInsertThrowResult.status() == Status.RECOVERY_REQUIRED
+                && singleInsertThrowSource.count == 0
+                && !singleInsertThrowResult.safeToContinue();
+
+        TestSource singleRemoveThrowSource = new TestSource(iron, 8);
+        Destination singleRemoveThrow = new Destination() {
+            @Override public boolean canAccept(ItemStack stack) { return true; }
+            @Override public ItemStack insert(ItemStack stack) {
+                ItemStack remainder = stack.copy();
+                remainder.shrink(stack.getCount() / 2);
+                return remainder;
+            }
+            @Override public ItemStack remove(ItemStack expected) {
+                throw new IllegalStateException("simulated removal failure");
+            }
+        };
+        Result singleRemoveThrowResult = transfer(singleRemoveThrowSource, singleRemoveThrow, iron);
+        boolean singleRemoveThrowSafe =
+                singleRemoveThrowResult.status() == Status.RECOVERY_REQUIRED
+                && !singleRemoveThrowResult.safeToContinue();
+
         TestSource partialSource = new TestSource(iron, 8);
         partialSource.partialExtract = true;
         TestDestination unusedDestination = new TestDestination();
@@ -679,7 +735,9 @@ public final class MachineMaterialTransaction {
                 partialMutationRemove.status() == Status.RECOVERY_REQUIRED
                 && partialMutationSecond.count == 2 && partialMutationRemoveSource.count == 12;
 
-        boolean allChecks = comparisons && successOk && partialExtractionRolledBack
+        boolean allChecks = comparisons && successOk && singlePreflightThrowSafe
+                && singleExtractThrowSafe && singleInsertThrowSafe && singleRemoveThrowSafe
+                && partialExtractionRolledBack
                 && partialInsertionRolledBack && recoveryRequired && blockedBeforeExtraction
                 && batchSuccessOk && batchRollbackOk && batchPreflightOk
                 && aggregateShortRejected && extractThrowSafe && insertThrowSafe
@@ -689,6 +747,10 @@ public final class MachineMaterialTransaction {
         if (!allChecks) {
             System.out.println("[RCC] machine material transaction checks: "
                     + "comparisons=" + comparisons + ", success=" + successOk
+                    + ", singlePreflightThrow=" + singlePreflightThrowSafe
+                    + ", singleExtractThrow=" + singleExtractThrowSafe
+                    + ", singleInsertThrow=" + singleInsertThrowSafe
+                    + ", singleRemoveThrow=" + singleRemoveThrowSafe
                     + ", partialExtraction=" + partialExtractionRolledBack
                     + ", partialInsertion=" + partialInsertionRolledBack
                     + ", recovery=" + recoveryRequired + ", blocked=" + blockedBeforeExtraction
