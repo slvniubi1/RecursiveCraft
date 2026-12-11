@@ -143,7 +143,9 @@ public final class CraftPlanner {
                                       int machineRecipes, int expansions,
                                       int candidateEvaluations, int candidateCacheHits,
                                       int candidateCacheMisses, int inputCacheHits,
-                                      int inputCacheMisses, int renderedLines) {}
+                                      int inputCacheMisses, int ingredientCacheHits,
+                                      int ingredientCacheMisses, int chosenInputCacheHits,
+                                      int chosenInputCacheMisses, int renderedLines) {}
 
     private long indexNanos;
     private long planningNanos;
@@ -155,6 +157,10 @@ public final class CraftPlanner {
     private int candidateCacheMissCount;
     private int inputCacheHitCount;
     private int inputCacheMissCount;
+    private int ingredientCacheHitCount;
+    private int ingredientCacheMissCount;
+    private int chosenInputCacheHitCount;
+    private int chosenInputCacheMissCount;
 
     private final Level level;
     private final ServerPlayer player;
@@ -247,7 +253,9 @@ public final class CraftPlanner {
     public PlannerDiagnostics diagnostics() {
         return new PlannerDiagnostics(indexNanos, planningNanos, indexedRecipeCount, machineRecipeCount,
                 expansionCount, candidateEvaluationCount, candidateCacheHitCount,
-                candidateCacheMissCount, inputCacheHitCount, inputCacheMissCount, plan.lines.size());
+                candidateCacheMissCount, inputCacheHitCount, inputCacheMissCount,
+                ingredientCacheHitCount, ingredientCacheMissCount,
+                chosenInputCacheHitCount, chosenInputCacheMissCount, plan.lines.size());
     }
 
     /** 仅计算背包内容，供命令与外部库存合并 */
@@ -309,6 +317,10 @@ public final class CraftPlanner {
         candidateCacheMissCount = 0;
         inputCacheHitCount = 0;
         inputCacheMissCount = 0;
+        ingredientCacheHitCount = 0;
+        ingredientCacheMissCount = 0;
+        chosenInputCacheHitCount = 0;
+        chosenInputCacheMissCount = 0;
         usedStep.clear();
         expandInputs.clear();
         cyclicItems.clear();
@@ -653,6 +665,12 @@ public final class CraftPlanner {
 
     /** 同一个 Ingredient 在整个规划器生命周期内只展开一次候选物品。 */
     private Item[] ingredientOptions(Ingredient ingredient) {
+        Item[] cached = ingredientOptionsCache.get(ingredient);
+        if (cached != null) {
+            ingredientCacheHitCount++;
+            return cached;
+        }
+        ingredientCacheMissCount++;
         return ingredientOptionsCache.computeIfAbsent(ingredient, key -> {
             ItemStack[] stacks = key.getItems();
             Item[] options = new Item[stacks.length];
@@ -846,7 +864,11 @@ public final class CraftPlanner {
     /** 在多个候选材料里挑一个：优先库存多的，其次保持首次出现的顺序 */
     private Item chooseOption(Item[] options) {
         Item cached = chosenInputCache.get(options);
-        if (cached != null) return cached;
+        if (cached != null) {
+            chosenInputCacheHitCount++;
+            return cached;
+        }
+        chosenInputCacheMissCount++;
 
         Item best = null;
         long bestStock = Long.MIN_VALUE;
