@@ -4,6 +4,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.resources.ResourceLocation;
 
 import java.util.Objects;
+import java.util.Optional;
 import java.util.UUID;
 
 /**
@@ -72,6 +73,42 @@ public record MachineExecutionTask(
                 blockId, recipeId, crafts, 0, State.QUEUED, gameTick, gameTick, "");
     }
 
+    /** Serialize the immutable task snapshot; live machine/session objects are not persisted here. */
+    public net.minecraft.nbt.CompoundTag save() {
+        net.minecraft.nbt.CompoundTag tag = new net.minecraft.nbt.CompoundTag();
+        tag.putUUID("id", id);
+        tag.putUUID("owner", owner);
+        tag.putString("dimension", dimension.toString());
+        tag.putLong("position", position.asLong());
+        tag.putString("block", blockId.toString());
+        tag.putString("recipe", recipeId.toString());
+        tag.putLong("total", totalCrafts);
+        tag.putLong("completed", completedCrafts);
+        tag.putString("state", state.name());
+        tag.putLong("created", createdTick);
+        tag.putLong("updated", updatedTick);
+        tag.putString("message", message);
+        return tag;
+    }
+
+    /** Restore validated metadata only; runtime operations and leases must be rebuilt separately. */
+    public static Optional<MachineExecutionTask> load(net.minecraft.nbt.CompoundTag tag) {
+        if (tag == null || !tag.hasUUID("id") || !tag.hasUUID("owner")) return Optional.empty();
+        ResourceLocation dimension = ResourceLocation.tryParse(tag.getString("dimension"));
+        ResourceLocation block = ResourceLocation.tryParse(tag.getString("block"));
+        ResourceLocation recipe = ResourceLocation.tryParse(tag.getString("recipe"));
+        if (dimension == null || block == null || recipe == null) return Optional.empty();
+        try {
+            State restoredState = State.valueOf(tag.getString("state"));
+            return Optional.of(new MachineExecutionTask(tag.getUUID("id"), tag.getUUID("owner"),
+                    dimension, BlockPos.of(tag.getLong("position")), block, recipe,
+                    tag.getLong("total"), tag.getLong("completed"), restoredState,
+                    tag.getLong("created"), tag.getLong("updated"), tag.getString("message")));
+        } catch (RuntimeException invalidSnapshot) {
+            return Optional.empty();
+        }
+    }
+
     public int percent() {
         return (int) Math.min(100, completedCrafts * 100L / totalCrafts);
     }
@@ -129,8 +166,20 @@ public record MachineExecutionTask(
         boolean tickCannotMoveBackwards = false;
         try { queued.transition(State.PREPARING, 9, "backwards"); }
         catch (IllegalArgumentException expected) { tickCannotMoveBackwards = true; }
+        MachineExecutionTask running = queued.transition(State.PREPARING, 11, "prepare")
+                .transition(State.RUNNING, 12, "run").withProgress(2, 13, "two");
+        Optional<MachineExecutionTask> restored = load(running.save());
+        boolean snapshotRoundTrip = restored.isPresent() && restored.get().equals(running)
+                && restored.get().position().equals(running.position());
+        net.minecraft.nbt.CompoundTag corrupt = running.save();
+        corrupt.putString("state", "NOT_A_REAL_STATE");
+        boolean corruptSnapshotRejected = load(corrupt).isEmpty();
+        net.minecraft.nbt.CompoundTag impossible = running.save();
+        impossible.putLong("completed", 99_999L);
+        boolean invalidProgressRejected = load(impossible).isEmpty();
         return forwardTransitions && completionFillsTotal && terminalCannotRestart
-                && progressCannotRegress && tickCannotMoveBackwards;
+                && progressCannotRegress && tickCannotMoveBackwards
+                && snapshotRoundTrip && corruptSnapshotRejected && invalidProgressRejected;
     }
 
     private static boolean canTransition(State current, State next) {

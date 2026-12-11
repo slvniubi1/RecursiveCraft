@@ -745,12 +745,25 @@ public final class MachineExecutionTaskManager {
         return activeLeases >= 0 && activeLeases < MAX_CONCURRENT_MACHINE_TASKS;
     }
 
+    private static boolean isDispatchEligible(boolean prerequisitesReady, int activeLeases,
+                                               UUID leaseOwner, UUID taskId) {
+        return prerequisitesReady && hasMachineCapacity(activeLeases) && taskId != null
+                && (leaseOwner == null || leaseOwner.equals(taskId));
+    }
+
     public static boolean schedulerCapacitySelfTest() {
+        UUID task = UUID.randomUUID(), competingTask = UUID.randomUUID();
         return hasMachineCapacity(0)
                 && hasMachineCapacity(MAX_CONCURRENT_MACHINE_TASKS - 1)
                 && !hasMachineCapacity(MAX_CONCURRENT_MACHINE_TASKS)
                 && !hasMachineCapacity(MAX_CONCURRENT_MACHINE_TASKS + 1)
-                && !hasMachineCapacity(-1);
+                && !hasMachineCapacity(-1)
+                && isDispatchEligible(true, 0, null, task)
+                && isDispatchEligible(true, 1, task, task)
+                && !isDispatchEligible(false, 0, null, task)
+                && !isDispatchEligible(true, MAX_CONCURRENT_MACHINE_TASKS, null, task)
+                && !isDispatchEligible(true, 0, competingTask, task)
+                && !isDispatchEligible(true, 0, null, null);
     }
 
     public static int tick(MinecraftServer server) {
@@ -843,8 +856,6 @@ public final class MachineExecutionTaskManager {
                 .sorted(Comparator.comparingLong(MachineExecutionTask::createdTick)
                         .thenComparing(candidate -> candidate.id().toString()))
                 .toList()) {
-            if (!prerequisitesReady(task.id())) continue;
-            if (!hasMachineCapacity(MACHINE_LEASES.size())) continue;
             PendingOperation operation = OPERATIONS.get(task.id());
             if (operation == null) {
                 fail(task.id(), now, "任务执行上下文已丢失，请重新计算合成树");
@@ -853,7 +864,8 @@ public final class MachineExecutionTaskManager {
             // A running lifecycle task keeps its lease while its owner is offline or
             // the target chunk is unloaded. Do not let another task touch that machine.
             UUID leaseOwner = MACHINE_LEASES.get(machineKey(task));
-            if (leaseOwner != null && !leaseOwner.equals(task.id())) continue;
+            if (!isDispatchEligible(prerequisitesReady(task.id()), MACHINE_LEASES.size(),
+                    leaseOwner, task.id())) continue;
 
             ServerPlayer player = server.getPlayerList().getPlayer(task.owner());
             if (player == null) {
