@@ -902,14 +902,40 @@ public final class MachineMaterialTransaction {
         namedIron.set(net.minecraft.core.component.DataComponents.CUSTOM_NAME,
                 net.minecraft.network.chat.Component.literal("Batch component test"));
         TestSource componentBatchSource = new TestSource(namedIron, 16);
-        TestDestination componentBatchFirst = new TestDestination();
-        TestDestination componentBatchSecond = new TestDestination();
+        ItemStack[] componentFirstSlot = {ItemStack.EMPTY};
+        ItemStack[] componentSecondSlot = {ItemStack.EMPTY};
+        Destination componentBatchFirst = new Destination() {
+            @Override public boolean canAccept(ItemStack stack) { return componentFirstSlot[0].isEmpty(); }
+            @Override public ItemStack insert(ItemStack stack) {
+                componentFirstSlot[0] = stack.copy();
+                return ItemStack.EMPTY;
+            }
+            @Override public ItemStack remove(ItemStack expected) {
+                if (!sameExactStack(componentFirstSlot[0], expected)) return ItemStack.EMPTY;
+                ItemStack removed = componentFirstSlot[0];
+                componentFirstSlot[0] = ItemStack.EMPTY;
+                return removed;
+            }
+        };
+        Destination componentBatchSecond = new Destination() {
+            @Override public boolean canAccept(ItemStack stack) { return componentSecondSlot[0].isEmpty(); }
+            @Override public ItemStack insert(ItemStack stack) {
+                componentSecondSlot[0] = stack.copy();
+                return ItemStack.EMPTY;
+            }
+            @Override public ItemStack remove(ItemStack expected) {
+                if (!sameExactStack(componentSecondSlot[0], expected)) return ItemStack.EMPTY;
+                ItemStack removed = componentSecondSlot[0];
+                componentSecondSlot[0] = ItemStack.EMPTY;
+                return removed;
+            }
+        };
         Result componentBatch = transferAll(componentBatchSource,
                 List.of(componentBatchFirst, componentBatchSecond), List.of(namedIron, namedIron));
         boolean componentBatchPreserved = componentBatch.status() == Status.SUCCESS
                 && componentBatchSource.count == 0
-                && sameExactStack(componentBatchFirst.stack(), namedIron)
-                && sameExactStack(componentBatchSecond.stack(), namedIron);
+                && sameExactStack(componentFirstSlot[0], namedIron)
+                && sameExactStack(componentSecondSlot[0], namedIron);
 
         TestSource extractThrowSource = new TestSource(iron, 16);
         extractThrowSource.throwOnExtract = true;
