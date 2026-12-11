@@ -185,17 +185,118 @@ public final class MachineMaterialTransaction {
         return new Result(status, recovery, message);
     }
 
-    /** Deterministic checks for request validation and exact stack comparison. */
+    private static final class TestSource implements Source {
+        private final ItemStack template;
+        private int count;
+        private boolean partialExtract;
+        private boolean refuseRestore;
+
+        private TestSource(ItemStack template, int count) {
+            this.template = template.copy();
+            this.count = count;
+        }
+
+        @Override
+        public ItemStack simulateExtract(ItemStack requested) {
+            ItemStack result = template.copy();
+            result.setCount(Math.min(count, requested.getCount()));
+            return result;
+        }
+
+        @Override
+        public ItemStack extract(ItemStack requested) {
+            int amount = Math.min(count, requested.getCount());
+            if (partialExtract && amount > 1) amount--;
+            count -= amount;
+            ItemStack result = template.copy();
+            result.setCount(amount);
+            return result;
+        }
+
+        @Override
+        public ItemStack restore(ItemStack stack) {
+            if (refuseRestore) return stack.copy();
+            count += stack.getCount();
+            return ItemStack.EMPTY;
+        }
+    }
+
+    private static final class TestDestination implements Destination {
+        private int count;
+        private boolean blocked;
+        private boolean partialInsert;
+
+        @Override
+        public boolean canAccept(ItemStack stack) {
+            return !blocked;
+        }
+
+        @Override
+        public ItemStack insert(ItemStack stack) {
+            int accepted = partialInsert ? Math.max(0, stack.getCount() / 2) : stack.getCount();
+            count += accepted;
+            ItemStack remainder = stack.copy();
+            remainder.shrink(accepted);
+            return remainder;
+        }
+
+        @Override
+        public ItemStack remove(ItemStack expected) {
+            int removed = Math.min(count, expected.getCount());
+            count -= removed;
+            ItemStack result = expected.copy();
+            result.setCount(removed);
+            return result;
+        }
+    }
+
+    /** Deterministic checks for success, preflight rejection and rollback paths. */
     public static boolean selfTest() {
         ItemStack iron = new ItemStack(net.minecraft.world.item.Items.IRON_INGOT, 8);
         ItemStack ironCopy = iron.copy();
         ItemStack gold = new ItemStack(net.minecraft.world.item.Items.GOLD_INGOT, 8);
         ItemStack shortIron = new ItemStack(net.minecraft.world.item.Items.IRON_INGOT, 7);
-        return sameExactStack(iron, ironCopy)
+        boolean comparisons = sameExactStack(iron, ironCopy)
                 && !sameExactStack(iron, gold)
                 && !sameExactStack(iron, shortIron)
                 && !sameItemAndComponents(ItemStack.EMPTY, iron)
-                && !transfer(null, null, iron).safeToContinue()
                 && transfer(null, null, iron).status() == Status.INVALID_REQUEST;
+
+        TestSource successSource = new TestSource(iron, 8);
+        TestDestination successDestination = new TestDestination();
+        Result success = transfer(successSource, successDestination, iron);
+        boolean successOk = success.status() == Status.SUCCESS
+                && successSource.count == 0 && successDestination.count == 8;
+
+        TestSource partialSource = new TestSource(iron, 8);
+        partialSource.partialExtract = true;
+        TestDestination unusedDestination = new TestDestination();
+        Result partialExtraction = transfer(partialSource, unusedDestination, iron);
+        boolean partialExtractionRolledBack = partialExtraction.status() == Status.ROLLED_BACK
+                && partialSource.count == 8 && unusedDestination.count == 0;
+
+        TestSource raceSource = new TestSource(iron, 8);
+        TestDestination raceDestination = new TestDestination();
+        raceDestination.partialInsert = true;
+        Result partialInsertion = transfer(raceSource, raceDestination, iron);
+        boolean partialInsertionRolledBack = partialInsertion.status() == Status.ROLLED_BACK
+                && raceSource.count == 8 && raceDestination.count == 0;
+
+        TestSource recoverySource = new TestSource(iron, 8);
+        recoverySource.partialExtract = true;
+        recoverySource.refuseRestore = true;
+        Result recovery = transfer(recoverySource, new TestDestination(), iron);
+        boolean recoveryRequired = recovery.status() == Status.RECOVERY_REQUIRED
+                && !recovery.recoveryItems().isEmpty();
+
+        TestSource blockedSource = new TestSource(iron, 8);
+        TestDestination blockedDestination = new TestDestination();
+        blockedDestination.blocked = true;
+        Result blocked = transfer(blockedSource, blockedDestination, iron);
+        boolean blockedBeforeExtraction = blocked.status() == Status.DESTINATION_BLOCKED
+                && blockedSource.count == 8;
+
+        return comparisons && successOk && partialExtractionRolledBack
+                && partialInsertionRolledBack && recoveryRequired && blockedBeforeExtraction;
     }
 }
