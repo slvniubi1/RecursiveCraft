@@ -71,7 +71,7 @@ public final class RecursiveCraft {
         var input = new ItemStack(net.minecraft.world.item.Items.IRON_INGOT, 3);
         var output = new ItemStack(net.minecraft.world.item.Items.GOLD_INGOT, 2);
         var ingredient = new com.slvniubi1.recursivecraft.integration.machine.MachineRecipeAdapterRegistry
-                .Ingredient(java.util.List.of(input), Integer.MAX_VALUE);
+                .Ingredient(java.util.List.of(input), 64);
         var recipe = new com.slvniubi1.recursivecraft.integration.machine.MachineRecipeAdapterRegistry
                 .Recipe(ResourceLocation.parse("recursivecraft:selftest_machine"), java.util.List.of(ingredient),
                         java.util.List.of(output), 40);
