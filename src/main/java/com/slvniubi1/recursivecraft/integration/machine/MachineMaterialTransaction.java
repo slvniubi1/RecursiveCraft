@@ -276,6 +276,7 @@ public final class MachineMaterialTransaction {
             if (stack != null && !stack.isEmpty()) toRestore.add(stack.copy());
         }
         java.util.Set<Integer> inserted = new java.util.HashSet<>(insertedIndexes);
+        boolean destinationStateUncertain = false;
         for (int i = extracted.size() - 1; i >= 0; i--) {
             if (!inserted.contains(i)) continue;
             ItemStack expected = extracted.get(i);
@@ -290,12 +291,7 @@ public final class MachineMaterialTransaction {
                 // The remainder may still be inside the machine; adding the
                 // expected stack here could duplicate those items.
                 if (!removed.isEmpty()) toRestore.add(removed);
-                if (!expected.isEmpty()) {
-                    // Preserve an explicit recovery signal even when no
-                    // confirmed loose stack exists; the caller must inspect
-                    // the destination before continuing.
-                    toRestore.add(ItemStack.EMPTY);
-                }
+                if (!expected.isEmpty()) destinationStateUncertain = true;
             } else {
                 toRestore.add(removed);
             }
@@ -314,7 +310,7 @@ public final class MachineMaterialTransaction {
             }
             if (!remainder.isEmpty()) recovery.add(remainder);
         }
-        if (recovery.isEmpty()) {
+        if (recovery.isEmpty() && !destinationStateUncertain) {
             return result(Status.ROLLED_BACK, List.of(), reason + "；所有已提取原料均已回滚");
         }
         return result(Status.RECOVERY_REQUIRED, recovery,
