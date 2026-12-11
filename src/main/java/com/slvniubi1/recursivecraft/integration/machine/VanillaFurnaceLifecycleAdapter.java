@@ -37,6 +37,7 @@ public final class VanillaFurnaceLifecycleAdapter
         private final int inputPerCraft;
         private final int outputPerCraft;
         private long startedAt = -1L;
+        private int highestObservedProduced;
 
         private Prepared(ItemStack input, ItemStack output, ItemStack initialOutput,
                           long crafts, int inputPerCraft, int outputPerCraft) {
@@ -56,6 +57,10 @@ public final class VanillaFurnaceLifecycleAdapter
         private int inputPerCraft() { return inputPerCraft; }
         private int outputPerCraft() { return outputPerCraft; }
         private long startedAt() { return startedAt; }
+        private int highestObservedProduced() { return highestObservedProduced; }
+        private void observeProduced(int produced) {
+            highestObservedProduced = Math.max(highestObservedProduced, produced);
+        }
         private void markStarted(long gameTime) { startedAt = gameTime; }
     }
 
@@ -211,8 +216,17 @@ public final class VanillaFurnaceLifecycleAdapter
         int produced = currentCount - baselineCount;
         int expected = prepared.output().getCount();
         if (produced < 0 || produced > expected) {
-            return failed("原版机器实际产物数量超出本任务预期");
+            long previouslyVerified = Math.min(prepared.crafts(),
+                    prepared.highestObservedProduced() / prepared.outputPerCraft());
+            return failed("原版机器实际产物数量超出本任务预期", previouslyVerified);
         }
+        if (produced < prepared.highestObservedProduced()) {
+            long previouslyVerified = Math.min(prepared.crafts(),
+                    prepared.highestObservedProduced() / prepared.outputPerCraft());
+            return failed("加工期间已核验产物数量发生回退，疑似被外部取走；停止任务且保留已核验进度",
+                    previouslyVerified);
+        }
+        prepared.observeProduced(produced);
 
         long verifiedCrafts = Math.min(prepared.crafts(), produced / prepared.outputPerCraft());
         if (currentInput.isEmpty() && produced == expected) {
