@@ -31,6 +31,21 @@ public final class RefinedStorageMachineMaterialSource
     }
 
     /**
+     * Resolve a single nearby RS network without force-loading chunks. Ambiguous
+     * locations are rejected rather than silently choosing between independent
+     * storage systems.
+     */
+    public static RefinedStorageMachineMaterialSource nearby(Level level, BlockPos machinePosition) {
+        if (level == null || machinePosition == null || !level.hasChunkAt(machinePosition)) {
+            return null;
+        }
+        java.util.List<Network> networks = RsNetworks.findAll(level, machinePosition, 2);
+        if (networks.size() != 1) return null;
+        StorageNetworkComponent storage = networks.get(0).getComponent(StorageNetworkComponent.class);
+        return storage == null ? null : new RefinedStorageMachineMaterialSource(storage);
+    }
+
+    /**
      * Resolve the exact network at an already-loaded machine position.
      * Does not scan or force-load chunks.
      */
