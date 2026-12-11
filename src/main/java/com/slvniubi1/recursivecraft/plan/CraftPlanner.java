@@ -180,8 +180,14 @@ public final class CraftPlanner {
 
     private record InputEvaluation(boolean covered, double score) {}
 
+    /** RecipeStep 在本规划器生命周期内不可变；缓存反复比较所需的静态元数据。 */
+    private record StepMetadata(double costPerItem, int stationPriority) {}
+
     /** 库存快照不变时，配方的覆盖状态与原料评分可跨多次规划复用。 */
     private final Map<RecipeStep, InputEvaluation> inputEvaluationCache = new IdentityHashMap<>();
+
+    /** 避免每次选择配方都重新遍历 Ingredient 列表并解析工作站优先级。 */
+    private final Map<RecipeStep, StepMetadata> stepMetadataCache = new IdentityHashMap<>();
 
     /** 候选槽位数组 -> 按当前固定库存选出的最佳原料；供评分与实际展开共用。 */
     private final Map<Item[], Item> chosenInputCache = new IdentityHashMap<>();
@@ -728,8 +734,10 @@ public final class CraftPlanner {
                 inputCacheHitCount++;
             }
             boolean covered = evaluation.covered();
-            double cost = step.costPerItem();
-            int priority = stationPriority(step.station());
+            StepMetadata metadata = stepMetadataCache.computeIfAbsent(step,
+                    key -> new StepMetadata(key.costPerItem(), stationPriority(key.station())));
+            double cost = metadata.costPerItem();
+            int priority = metadata.stationPriority();
             double inputs = evaluation.score();
 
             boolean better;
