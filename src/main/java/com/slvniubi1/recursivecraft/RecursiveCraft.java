@@ -1750,11 +1750,10 @@ public final class RecursiveCraft {
         rsStoragePos = rsControllerPos.south().east();
         rsCrafterPos = rsControllerPos.south(2);
         rsCablePos = rsControllerPos.south();
-        // 第二张网络放在 7 格之外，不与主网络接触；扫描半径内能同时看到两张
+        // 第二张网络放在 7 格之外，不与主网络接触；使用与主网络相同的控制器→线缆→存储布局。
         rsController2Pos = rsControllerPos.offset(7, 0, 0);
-        // Keep the secondary fixture minimal: a directly adjacent storage node
-        // avoids a second cable topology that can remain split during headless startup.
-        rsStorage2Pos = rsController2Pos.east();
+        rsCable2Pos = rsController2Pos.south();
+        rsStorage2Pos = rsController2Pos.south(2);
         var controller = BuiltInRegistries.BLOCK.get(
                 ResourceLocation.parse("refinedstorage:creative_controller"));
         var storageBlock = BuiltInRegistries.BLOCK.get(
@@ -1794,6 +1793,7 @@ public final class RecursiveCraft {
             if (rsPhase == 0) {
                 // 机器先就位，最后放线缆：线缆放置时会扫描两侧邻居
                 level.setBlockAndUpdate(rsCablePos, rsCableBlock.defaultBlockState());
+                level.setBlockAndUpdate(rsCable2Pos, rsCableBlock.defaultBlockState());
                 rsPhase = 1;
                 // 网络还要再 tick 几轮才认邻居。CI 上 60 tick 偶尔仍不够，
                 // 表现为 aggregate 只看到一张非空网络（inserted=0），放到 120 更稳。
@@ -1897,7 +1897,9 @@ public final class RecursiveCraft {
                 level.removeBlock(rsControllerPos.south(), false);
                 level.removeBlock(rsController2Pos, false);
                 level.removeBlock(rsStorage2Pos, false);
-                level.removeBlock(rsCable2Pos, false);
+                if (rsCable2Pos != null) {
+                    level.removeBlock(rsCable2Pos, false);
+                }
             }
         }
     }
