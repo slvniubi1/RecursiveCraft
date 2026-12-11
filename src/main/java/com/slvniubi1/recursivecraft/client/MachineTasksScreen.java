@@ -181,17 +181,19 @@ public final class MachineTasksScreen extends RcScreen {
         int running = countState("RUNNING", "PREPARING");
         int queued = countState("QUEUED");
         int completed = countState("COMPLETED");
-        int failed = countState("FAILED", "CANCELLED");
+        int failed = countState("FAILED");
+        int cancelled = countState("CANCELLED");
         g.drawString(font, "共 " + tasks.size() + " 项  ·  运行 " + running
-                        + "  ·  排队 " + queued + "  ·  完成 " + completed + "  ·  异常 " + failed,
+                        + "  ·  排队 " + queued + "  ·  完成 " + completed
+                        + "  ·  失败 " + failed + "  ·  取消 " + cancelled,
                 left + PAD, top + 34, 0xFFB8C7D2, true);
         String sync = awaitingUpdate ? "正在同步…" : "每 2 秒自动刷新";
         g.drawString(font, sync, left + panelW - PAD - font.width(sync),
                 top + 9, awaitingUpdate ? 0xFFFFDD55 : 0xFF8A96A3, true);
         int chipX = left + PAD;
         String[] chipLabels = {"运行 " + running, "排队 " + queued,
-                "完成 " + completed, "异常 " + failed};
-        int[] chipColors = {0xFF55DDFF, 0xFFFFDD55, 0xFF77DD77, 0xFFFF7777};
+                "完成 " + completed, "失败 " + failed, "取消 " + cancelled};
+        int[] chipColors = {0xFF55DDFF, 0xFFFFDD55, 0xFF77DD77, 0xFFFF7777, 0xFF999999};
         for (int i = 0; i < chipLabels.length; i++) {
             int chipW = font.width(chipLabels[i]) + 12;
             g.fill(chipX, top + 46, chipX + chipW, top + 57, 0xFF26333E);
