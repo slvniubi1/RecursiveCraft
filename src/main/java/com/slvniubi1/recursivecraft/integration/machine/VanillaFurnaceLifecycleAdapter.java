@@ -128,16 +128,29 @@ public final class VanillaFurnaceLifecycleAdapter
             return rejected(MachineExecutionAdapterRegistry.Status.INPUTS_UNAVAILABLE,
                     "机器附近必须恰好存在一个已加载的 RS 网络；未找到或网络存在歧义");
         }
-        if (!sameExact(source.simulateExtract(inputs.get(0)), inputs.get(0))) {
-            return rejected(MachineExecutionAdapterRegistry.Status.INPUTS_UNAVAILABLE,
-                    "RS 网络无法提供完整且组件完全匹配的原料");
-        }
+        // The coordinator performs the real transaction after all upstream
+        // output claims have been reserved. Requiring the full amount in RS here
+        // would incorrectly reject ingredients already produced by prerequisites.
 
         return new MachineExecutionAdapterRegistry.Preparation(
                 MachineExecutionAdapterRegistry.Status.SUCCESS,
                 new Prepared(inputs.get(0), outputs.get(0), furnace.getItem(2),
                         crafts, inputPerCraft, outputPerCraft),
                 "原料、配方、燃料、产物空间及唯一 RS 网络预检通过");
+    }
+
+    @Override
+    public MachineExecutionAdapterRegistry.MaterialInputPlan materialInputs(
+            ServerPlayer player, ServerLevel level, BlockPos pos, BlockEntity blockEntity,
+            MachineExecutionAdapterRegistry.Request request,
+            MachineExecutionAdapterRegistry.PreparedOperation operation) {
+        AbstractFurnaceBlockEntity furnace = furnace(blockEntity);
+        if (furnace == null || !(operation instanceof Prepared)) return null;
+        RefinedStorageMachineMaterialSource source =
+                RefinedStorageMachineMaterialSource.nearby(level, pos);
+        if (source == null) return null;
+        return new MachineExecutionAdapterRegistry.MaterialInputPlan(
+                source, List.of(new VanillaFurnaceInputDestination(furnace)));
     }
 
     @Override
@@ -159,26 +172,16 @@ public final class VanillaFurnaceLifecycleAdapter
                     "投料前机器槽位发生变化，未提取 RS 原料");
         }
 
-        RefinedStorageMachineMaterialSource source =
-                RefinedStorageMachineMaterialSource.nearby(level, pos);
-        if (source == null) {
+        // Inputs have already been transferred by the coordinator's single
+        // transaction (which may combine prerequisite outputs with RS stock).
+        // Never perform a second extraction here.
+        if (!sameExact(furnace.getItem(0), prepared.input())) {
             return new MachineExecutionAdapterRegistry.StartResult(false,
-                    "投料时 RS 网络不可用或存在歧义");
-        }
-
-        MachineMaterialTransaction.Result transfer = MachineMaterialTransaction.transfer(
-                source, new VanillaFurnaceInputDestination(furnace), prepared.input());
-        if (!transfer.successful()) {
-            String detail = transfer.message();
-            if (!transfer.recoveryItems().isEmpty()) {
-                detail += "；存在待恢复物品 " + transfer.recoveryItems().stream()
-                        .mapToInt(ItemStack::getCount).sum() + " 个，必须人工核对";
-            }
-            return new MachineExecutionAdapterRegistry.StartResult(false, detail);
+                    "事务投料后熔炉输入槽与预期原料不一致；已停止启动");
         }
         prepared.markStarted(level.getGameTime());
         return new MachineExecutionAdapterRegistry.StartResult(true,
-                "已从 RS 提取真实原料并投入原版机器，等待原生加工");
+                "事务原料已确认进入熔炉，等待 Minecraft 原生加工");
     }
 
     @Override
