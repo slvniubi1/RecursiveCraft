@@ -882,7 +882,7 @@ public final class MachineExecutionTaskManager {
                         tick, "玩家取消"));
                 savePlayerTasks(player);
                 cleanupOperation(taskId);
-                fail(taskId, tick, "上游任务已取消，依赖链已安全终止");
+                failQueuedDescendants(taskId, tick);
                 return true;
             }
             if (task.state() != MachineExecutionTask.State.RUNNING) return false;
@@ -1371,27 +1371,30 @@ public final class MachineExecutionTaskManager {
             COMPLETED_OUTPUTS.remove(taskId);
             clearOutputClaimsForTask(taskId);
 
-            List<UUID> descendants = DEPENDENCIES.descendantsOf(taskId).stream()
-                    .sorted(Comparator.comparing(UUID::toString)).toList();
-            for (UUID descendantId : descendants) {
-                MachineExecutionTask descendant = TASKS.get(descendantId);
-                if (descendant == null || descendant.terminal()) continue;
-                // Dependency descendants must not have started: prerequisitesReady()
-                // gates the QUEUED -> PREPARING transition on every verified output.
-                if (descendant.state() != MachineExecutionTask.State.QUEUED) {
-                    // Fail closed. Do not erase graph edges or pretend an active machine
-                    // session was rolled back; its own lifecycle must resolve first.
-                    continue;
-                }
-                MachineExecutionTask failedDescendant = descendant.transition(
-                        MachineExecutionTask.State.FAILED, Math.max(now, descendant.updatedTick()),
-                        "上游机器任务失败或产物不可用，依赖链已安全终止");
-                TASKS.put(descendantId, failedDescendant);
-                persistOwner(failedDescendant.owner());
-                cleanupOperation(descendantId);
-                COMPLETED_OUTPUTS.remove(descendantId);
-                clearOutputClaimsForTask(descendantId);
-            }
+            failQueuedDescendants(taskId, now);
+        }
+    }
+
+    /**
+     * A terminal cancellation cannot be routed through fail(): fail() correctly
+     * ignores terminal tasks. Propagate its unavailable output to every queued
+     * descendant explicitly, under the same task lock as the parent transition.
+     */
+    private static void failQueuedDescendants(UUID taskId, long now) {
+        List<UUID> descendants = DEPENDENCIES.descendantsOf(taskId).stream()
+                .sorted(Comparator.comparing(UUID::toString)).toList();
+        for (UUID descendantId : descendants) {
+            MachineExecutionTask descendant = TASKS.get(descendantId);
+            if (descendant == null || descendant.terminal()
+                    || descendant.state() != MachineExecutionTask.State.QUEUED) continue;
+            MachineExecutionTask failedDescendant = descendant.transition(
+                    MachineExecutionTask.State.FAILED, Math.max(now, descendant.updatedTick()),
+                    "上游机器任务失败或取消，依赖链已安全终止");
+            TASKS.put(descendantId, failedDescendant);
+            persistOwner(failedDescendant.owner());
+            cleanupOperation(descendantId);
+            COMPLETED_OUTPUTS.remove(descendantId);
+            clearOutputClaimsForTask(descendantId);
         }
     }
 
