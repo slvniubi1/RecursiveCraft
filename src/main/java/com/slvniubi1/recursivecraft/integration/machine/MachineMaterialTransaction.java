@@ -272,8 +272,8 @@ public final class MachineMaterialTransaction {
             // items above. Exclude it from rollbackBatch's untouched-stack
             // pass so it cannot be restored a second time.
             extracted.set(i, ItemStack.EMPTY);
-            boolean uncertainRemainder = accepted <= 0
-                    || !sameItemAndComponents(remainder, wanted.get(i));
+            boolean uncertainRemainder = !sameItemAndComponents(remainder, wanted.get(i))
+                    || remainder.getCount() > wanted.get(i).getCount();
             return rollbackBatch(source, destinations, extracted, insertedIndexes,
                     "第 " + (i + 1) + " 个输入位置未能完整接收原料",
                     loose, uncertainRemainder);
