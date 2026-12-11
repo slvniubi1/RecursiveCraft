@@ -35,6 +35,8 @@ public final class MachineExecutionTaskManager {
                                     MachineExecutionAdapterRegistry.PreparedOperation prepared) {}
     /** Live adapter sessions are server-thread-owned and never exposed to clients. */
     private static final ConcurrentMap<UUID, ActiveOperation> ACTIVE_OPERATIONS = new ConcurrentHashMap<>();
+    /** Exclusive leases prevent two lifecycle tasks from claiming the same physical machine. */
+    private static final ConcurrentMap<String, UUID> MACHINE_LEASES = new ConcurrentHashMap<>();
     /** Verified outputs retained for the next dependency stage; never inferred from the plan. */
     private static final ConcurrentMap<UUID, List<ItemStack>> COMPLETED_OUTPUTS = new ConcurrentHashMap<>();
 
@@ -227,8 +229,7 @@ public final class MachineExecutionTaskManager {
             });
             expired.forEach(id -> {
                 TASKS.remove(id);
-                OPERATIONS.remove(id);
-                ACTIVE_OPERATIONS.remove(id);
+                cleanupOperation(id);
                 COMPLETED_OUTPUTS.remove(id);
             });
             return expired.size();
@@ -333,6 +334,11 @@ public final class MachineExecutionTaskManager {
                 fail(task.id(), now, "任务执行上下文已丢失，请重新计算合成树");
                 return 1;
             }
+            // A running lifecycle task keeps its lease while its owner is offline or
+            // the target chunk is unloaded. Do not let another task touch that machine.
+            UUID leaseOwner = MACHINE_LEASES.get(machineKey(task));
+            if (leaseOwner != null && !leaseOwner.equals(task.id())) continue;
+
             ServerPlayer player = server.getPlayerList().getPlayer(task.owner());
             if (player == null) {
                 // A queued task has not touched the machine yet, so ending it is safe.
@@ -405,6 +411,12 @@ public final class MachineExecutionTaskManager {
                 fail(task.id(), now, "机器启动前目标失效：" + commitValidation.status());
                 return;
             }
+            String key = machineKey(task);
+            UUID leaseOwner = MACHINE_LEASES.putIfAbsent(key, task.id());
+            if (leaseOwner != null && !leaseOwner.equals(task.id())) {
+                fail(task.id(), now, "目标机器已被另一个执行任务占用");
+                return;
+            }
             var started = adapter.start(player, commitValidation.level(), task.position(),
                     commitValidation.blockEntity(), pending.request(), prepared.operation());
             if (started == null || !started.started()) {
@@ -425,9 +437,15 @@ public final class MachineExecutionTaskManager {
         cleanupOperation(taskId);
     }
 
+    private static String machineKey(MachineExecutionTask task) {
+        return task.dimension().toString() + "@" + task.position().asLong();
+    }
+
     private static void cleanupOperation(UUID taskId) {
         OPERATIONS.remove(taskId);
         ACTIVE_OPERATIONS.remove(taskId);
+        MachineExecutionTask task = TASKS.get(taskId);
+        if (task != null) MACHINE_LEASES.remove(machineKey(task), taskId);
     }
 
     /**
@@ -456,6 +474,7 @@ public final class MachineExecutionTaskManager {
         TASKS.clear();
         OPERATIONS.clear();
         ACTIVE_OPERATIONS.clear();
+        MACHINE_LEASES.clear();
         COMPLETED_OUTPUTS.clear();
     }
 }
