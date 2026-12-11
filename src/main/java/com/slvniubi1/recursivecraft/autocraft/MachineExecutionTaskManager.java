@@ -100,6 +100,21 @@ public final class MachineExecutionTaskManager {
         return roundTrip && malformedRejected;
     }
 
+    /** Clear all runtime state after a malformed durable snapshot; never keep partial data. */
+    public static void resetAfterRejectedWorldSnapshot() {
+        synchronized (TASKS) {
+            TASKS.clear();
+            DEPENDENCIES = MachineExecutionDependencyGraph.empty();
+            COMPLETED_OUTPUTS.clear();
+            OPERATIONS.clear();
+            ACTIVE_OPERATIONS.clear();
+            MACHINE_LEASES.clear();
+            OUTPUT_CLAIMS.clear();
+            CLAIM_TOKENS.clear();
+            RECOVERY_HELD_CLAIMS.clear();
+        }
+    }
+
     /**
      * Create one bounded world-level snapshot. Runtime adapter handles and in-flight
      * output claims are deliberately excluded: claimed outputs are omitted so a crash
@@ -126,7 +141,7 @@ public final class MachineExecutionTaskManager {
                             OutputClaim claim = CLAIM_TOKENS.get(token);
                             return claim != null && claim.taskId().equals(entry.getKey());
                         }))
-                .sorted(Map.Entry.comparingByKey(Comparator.comparing(UUID::toString)))
+                .sorted(Comparator.comparing(entry -> entry.getKey().toString()))
                 .forEach(entry -> {
                     MachineExecutionTask task = TASKS.get(entry.getKey());
                     if (task == null || task.state() != MachineExecutionTask.State.COMPLETED) return;

@@ -340,7 +340,7 @@ public final class RecursiveCraft {
 
     private void onPlayerLoggedOut(PlayerEvent.PlayerLoggedOutEvent event) {
         if (event.getEntity() instanceof net.minecraft.server.level.ServerPlayer player) {
-            com.slvniubi1.recursivecraft.autocraft.MachineExecutionTaskManager.savePlayerTasks(player);
+            // World-level SavedData captures task and escrow state after server ticks.
             com.slvniubi1.recursivecraft.network.TreeService.clearBatchPreview(player);
             com.slvniubi1.recursivecraft.network.TreeService.clearMachinePlan(player);
         }
@@ -354,7 +354,7 @@ public final class RecursiveCraft {
         if (!(event.getEntity() instanceof net.minecraft.server.level.ServerPlayer player)) return;
         var server = player.getServer();
         if (server == null) return;
-        com.slvniubi1.recursivecraft.autocraft.MachineExecutionTaskManager.restorePlayerTasks(player);
+        // Machine tasks are restored once from the overworld SavedData root.
         for (var station : new java.util.ArrayList<>(
                 com.slvniubi1.recursivecraft.plan.BoundWorkstationStore.get(player))) {
             var level = server.getLevel(net.minecraft.resources.ResourceKey.create(
