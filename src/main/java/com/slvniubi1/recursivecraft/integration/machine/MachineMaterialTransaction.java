@@ -247,7 +247,19 @@ public final class MachineMaterialTransaction {
             if (accepted > 0 && sameItemAndComponents(remainder, wanted.get(i))) {
                 ItemStack acceptedStack = wanted.get(i).copy();
                 acceptedStack.setCount(accepted);
-                ItemStack removed = safeCopy(destinations.get(i).remove(acceptedStack));
+                ItemStack removed;
+                try {
+                    removed = safeCopy(destinations.get(i).remove(acceptedStack.copy()));
+                } catch (Throwable error) {
+                    // The destination may have removed an unknown portion
+                    // before throwing. Only the known unaccepted remainder
+                    // can be restored automatically.
+                    loose.add(remainder);
+                    extracted.set(i, ItemStack.EMPTY);
+                    return rollbackBatch(source, destinations, extracted, insertedIndexes,
+                            "第 " + (i + 1) + " 个输入位置撤回时发生异常；目标槽状态未知",
+                            loose, true);
+                }
                 if (!sameExactStack(removed, acceptedStack)) {
                     if (!removed.isEmpty()) loose.add(removed);
                     loose.add(remainder);
@@ -618,7 +630,7 @@ public final class MachineMaterialTransaction {
         Result removeThrow = transferAll(removeThrowSource,
                 List.of(removeThrowFirst, removeThrowSecond), List.of(iron, iron));
         boolean removeThrowRequiresRecovery = removeThrow.status() == Status.RECOVERY_REQUIRED
-                && removeThrowSecond.count > 0;
+                && removeThrowSecond.count == 4 && removeThrowSource.count == 12;
 
         return comparisons && successOk && partialExtractionRolledBack
                 && partialInsertionRolledBack && recoveryRequired && blockedBeforeExtraction
