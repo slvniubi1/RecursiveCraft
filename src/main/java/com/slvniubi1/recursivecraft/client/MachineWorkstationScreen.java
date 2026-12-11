@@ -5,6 +5,7 @@ import com.slvniubi1.recursivecraft.network.MachineWorkstationListPayload;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Button;
+import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
 import net.neoforged.neoforge.network.PacketDistributor;
@@ -18,6 +19,9 @@ public final class MachineWorkstationScreen extends RcScreen {
     private final Screen parent;
     private List<MachineWorkstationListPayload.Entry> entries = List.of();
     private String selected = "";
+    private String searchQuery = "";
+    private String capabilityFilter = "全部";
+    private EditBox searchBox;
     private int left, top, scroll;
 
     private MachineWorkstationScreen(Screen parent) {
@@ -47,9 +51,29 @@ public final class MachineWorkstationScreen extends RcScreen {
 
     private void rebuild() {
         clearWidgets();
-        int visible = Math.min(8, Math.max(0, entries.size() - scroll));
+        List<MachineWorkstationListPayload.Entry> filtered = filteredEntries();
+        int visible = Math.min(8, Math.max(0, filtered.size() - scroll));
+        searchBox = new EditBox(font, left + 10, top + 29, 154, 18, Component.literal("搜索机器"));
+        searchBox.setMaxLength(32);
+        searchBox.setHint(Component.literal("名称 / 方块 ID"));
+        searchBox.setValue(searchQuery);
+        searchBox.setResponder(value -> {
+            searchQuery = value;
+            scroll = 0;
+        });
+        addRenderableWidget(searchBox);
+        addRenderableWidget(Button.builder(Component.literal("能力：" + capabilityFilter), b -> {
+            capabilityFilter = switch (capabilityFilter) {
+                case "全部" -> "可执行";
+                case "可执行" -> "远程GUI";
+                case "远程GUI" -> "可读配方";
+                default -> "全部";
+            };
+            scroll = 0;
+            rebuild();
+        }).bounds(left + 170, top + 29, 94, 18).build());
         for (int i = 0; i < visible; i++) {
-            var entry = entries.get(scroll + i);
+            var entry = filtered.get(scroll + i);
             int y = top + 55 + i * 25;
             Button openButton = Button.builder(Component.literal("打开"), b ->
                     PacketDistributor.sendToServer(new MachineWorkstationActionPayload("open", entry.name())))
@@ -82,12 +106,14 @@ public final class MachineWorkstationScreen extends RcScreen {
         g.fill(left - 1, top - 1, left + 361, top + 301, 0xFF080808);
         g.fill(left, top, left + 360, top + 300, 0xF01B1B1B);
         g.drawCenteredString(font, "模组机器管理", width / 2, top + 10, 0xFFFFFF);
-        g.drawString(font, "已绑定 " + entries.size() + " / 32    Shift + 右键机器可绑定",
-                left + 10, top + 31, 0xA0A0A0, false);
-        g.drawString(font, "机器（点击行选中 · Enter 打开/查看 · ↑↓ 切换 · F5 刷新）", left + 12, top + 47, 0x80DDB0, false);
+        List<MachineWorkstationListPayload.Entry> filtered = filteredEntries();
+        g.drawString(font, "已绑定 " + entries.size() + " / 32 · 显示 " + filtered.size()
+                        + "    Shift + 右键绑定", left + 270, top + 33, 0xA0A0A0, false);
+        g.drawString(font, "点击选中 · Enter 打开/查看 · ↑↓ 切换 · F5 刷新",
+                left + 12, top + 49, 0x80DDB0, false);
         g.drawString(font, "只读：配方/状态    远程GUI：可打开    执行：可自动加工", left + 12, top + 265, 0x909090, false);
-        for (int i = 0; i < Math.min(8, Math.max(0, entries.size() - scroll)); i++) {
-            var entry = entries.get(scroll + i);
+        for (int i = 0; i < Math.min(8, Math.max(0, filtered.size() - scroll)); i++) {
+            var entry = filtered.get(scroll + i);
             int y = top + 55 + i * 25;
             boolean current = entry.name().equalsIgnoreCase(selected);
             g.fill(left + 8, y, left + 178, y + 21, current ? 0xFF244638 : 0xFF252525);
@@ -99,15 +125,15 @@ public final class MachineWorkstationScreen extends RcScreen {
             g.drawString(font, capabilities, left + 14, y + 12,
                     entry.execution() ? 0x80DDB0 : 0x909090, false);
         }
-        g.drawString(font, "滚动 " + (entries.isEmpty() ? 0 : scroll + 1) + "-"
-                        + Math.min(entries.size(), scroll + 8) + " / " + entries.size(),
+        g.drawString(font, "滚动 " + (filtered.isEmpty() ? 0 : scroll + 1) + "-"
+                        + Math.min(filtered.size(), scroll + 8) + " / " + filtered.size(),
                 left + 100, top + 274, 0xA0A0A0, false);
         super.render(g, mouseX, mouseY, partialTick);
     }
 
     @Override
     public boolean mouseScrolled(double mouseX, double mouseY, double deltaX, double deltaY) {
-        int max = Math.max(0, entries.size() - 8);
+        int max = Math.max(0, filteredEntries().size() - 8);
         int next = Math.max(0, Math.min(max, scroll + (deltaY < 0 ? 1 : -1)));
         if (next != scroll) {
             scroll = next;
@@ -116,16 +142,34 @@ public final class MachineWorkstationScreen extends RcScreen {
         return true;
     }
 
+    private List<MachineWorkstationListPayload.Entry> filteredEntries() {
+        String query = searchQuery == null ? "" : searchQuery.trim().toLowerCase(java.util.Locale.ROOT);
+        return entries.stream().filter(entry -> {
+            boolean matchesQuery = query.isEmpty()
+                    || entry.name().toLowerCase(java.util.Locale.ROOT).contains(query)
+                    || entry.blockId().toLowerCase(java.util.Locale.ROOT).contains(query);
+            boolean matchesCapability = switch (capabilityFilter) {
+                case "可执行" -> entry.execution();
+                case "远程GUI" -> entry.remoteGui();
+                case "可读配方" -> entry.recipeRead();
+                default -> true;
+            };
+            return matchesQuery && matchesCapability;
+        }).toList();
+    }
+
     private int selectedIndex() {
-        for (int i = 0; i < entries.size(); i++) {
-            if (entries.get(i).name().equalsIgnoreCase(selected)) return i;
+        List<MachineWorkstationListPayload.Entry> filtered = filteredEntries();
+        for (int i = 0; i < filtered.size(); i++) {
+            if (filtered.get(i).name().equalsIgnoreCase(selected)) return i;
         }
         return -1;
     }
 
     private void selectEntry(int index) {
-        if (index < 0 || index >= entries.size()) return;
-        selected = entries.get(index).name();
+        List<MachineWorkstationListPayload.Entry> filtered = filteredEntries();
+        if (index < 0 || index >= filtered.size()) return;
+        selected = filtered.get(index).name();
         if (index < scroll) scroll = index;
         if (index >= scroll + 8) scroll = index - 7;
         rebuild();
@@ -148,7 +192,7 @@ public final class MachineWorkstationScreen extends RcScreen {
         if (button == 0 && mouseX >= left + 8 && mouseX <= left + 178) {
             int row = (int) ((mouseY - top - 55) / 25);
             int index = scroll + row;
-            if (row >= 0 && row < 8 && index < entries.size()
+            if (row >= 0 && row < 8 && index < filteredEntries().size()
                     && mouseY >= top + 55 && mouseY < top + 55 + 8 * 25) {
                 selectEntry(index);
                 return true;
@@ -168,9 +212,9 @@ public final class MachineWorkstationScreen extends RcScreen {
             return true;
         }
         if (keyCode == GLFW.GLFW_KEY_UP || keyCode == GLFW.GLFW_KEY_DOWN) {
-            if (entries.isEmpty()) return true;
+            if (filteredEntries().isEmpty()) return true;
             int current = selectedIndex();
-            int next = current < 0 ? 0 : Math.max(0, Math.min(entries.size() - 1,
+            int next = current < 0 ? 0 : Math.max(0, Math.min(filteredEntries().size() - 1,
                     current + (keyCode == GLFW.GLFW_KEY_DOWN ? 1 : -1)));
             selectEntry(next);
             return true;
