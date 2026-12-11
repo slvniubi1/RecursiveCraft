@@ -741,7 +741,8 @@ public final class MachineMaterialTransaction {
         };
         Result mixedBatchSuccess = transferAll(mixedBatchSource,
                 List.of(mixedFirstDestination, mixedSecondDestination), List.of(iron, gold));
-        boolean mixedBatchSuccessOk = mixedBatchSuccess.status() == Status.SUCCESS
+                    + ", batchSuccess=" + batchSuccessOk + ", mixedBatchSuccess=" + mixedBatchSuccessOk
+                    + ", mixedBatchRollback=" + mixedBatchRollbackOk
                 && mixedBatchIronSource.count == 0 && mixedBatchGoldSource.count == 0
                 && sameExactStack(mixedFirstSlot[0], iron) && sameExactStack(mixedSecondSlot[0], gold);
 
