@@ -7,11 +7,11 @@ import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import java.util.List;
 
 /**
- * Read-only preflight for a single native furnace batch.
+ * Read-only preflight for a native furnace batch.
  *
  * <p>This class never extracts, inserts, shrinks, or replaces an ItemStack.
- * It intentionally rejects split/multi-slot requests; a later execution
- * adapter must stage those through a separate transactional material source.</p>
+ * It rejects split/multi-slot requests and requires an empty output slot so
+ * the lifecycle adapter starts with an unambiguous output ownership baseline.</p>
  */
 public final class VanillaFurnacePreflight {
     public enum Status {
@@ -98,8 +98,14 @@ public final class VanillaFurnacePreflight {
         }
 
         ItemStack currentOutput = furnace.getItem(2);
+        // Require an empty output slot so every later output-stack delta has a
+        // clean task baseline. A pre-existing matching stack is indistinguishable
+        // from items produced by this task if the slot is externally modified.
+        if (!currentOutput.isEmpty()) {
+            return result(Status.OUTPUT_BLOCKED, "产物槽必须为空，避免将已有物品误认成本任务产物");
+        }
         if (!canFitOutput(currentOutput, plannedOutput)) {
-            return result(Status.OUTPUT_BLOCKED, "产物槽已有不兼容物品或剩余空间不足");
+            return result(Status.OUTPUT_BLOCKED, "计划产物无法完整放入空输出槽");
         }
         return result(Status.READY, "配方、原料、燃料和产物槽预检通过；尚未移动任何物品");
     }
