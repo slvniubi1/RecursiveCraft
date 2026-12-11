@@ -473,6 +473,26 @@ public final class MachineExecutionTaskManager {
         return remaining.stream().allMatch(ItemStack::isEmpty);
     }
 
+    /** 无头 CI：验证机器回报产物必须与计划的物品、组件和总数量完全一致。 */
+    public static boolean outputMatchingSelfTest() {
+        ItemStack expected = new ItemStack(net.minecraft.world.item.Items.IRON_INGOT, 5);
+        boolean splitAndMerged = matchesExpectedOutputs(
+                List.of(expected),
+                List.of(new ItemStack(net.minecraft.world.item.Items.IRON_INGOT, 2),
+                        new ItemStack(net.minecraft.world.item.Items.IRON_INGOT, 3)));
+        boolean rejectsShort = !matchesExpectedOutputs(List.of(expected),
+                List.of(new ItemStack(net.minecraft.world.item.Items.IRON_INGOT, 4)));
+        boolean rejectsExcess = !matchesExpectedOutputs(List.of(expected),
+                List.of(new ItemStack(net.minecraft.world.item.Items.IRON_INGOT, 6)));
+        boolean rejectsWrongItem = !matchesExpectedOutputs(List.of(expected),
+                List.of(new ItemStack(net.minecraft.world.item.Items.GOLD_INGOT, 5)));
+        boolean rejectsMissing = !matchesExpectedOutputs(List.of(expected), List.of());
+        boolean rejectsUnexpected = !matchesExpectedOutputs(List.of(expected),
+                List.of(expected.copy(), new ItemStack(net.minecraft.world.item.Items.STICK)));
+        return splitAndMerged && rejectsShort && rejectsExcess && rejectsWrongItem
+                && rejectsMissing && rejectsUnexpected;
+    }
+
     /** Server shutdown hook; active tasks are discarded rather than falsely resumed. */
     public static void clear() {
         TASKS.clear();
