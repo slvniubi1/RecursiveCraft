@@ -366,7 +366,7 @@ public final class RefinedStorageAutocrafting {
                 // state PreviewProvider returns an empty preview, which otherwise gets
                 // translated into the misleading generic "no recipe" message.
                 Grid grid = gridOf(menu);
-                if (grid == null || !grid.isGridActive()) {
+                if (grid != null && !grid.isGridActive()) {
                     callback.accept(AutocraftPreview.of(AutocraftPreview.Type.NO_NETWORK));
                     return;
                 }
