@@ -31,6 +31,10 @@ public final class MachineExecutionTaskManager {
     private record PendingOperation(RecipeStep step,
                                     MachineExecutionAdapterRegistry.Request request) {}
     private static final ConcurrentMap<UUID, PendingOperation> OPERATIONS = new ConcurrentHashMap<>();
+    private record ActiveOperation(MachineExecutionAdapterRegistry.LifecycleAdapter adapter,
+                                    MachineExecutionAdapterRegistry.PreparedOperation prepared) {}
+    /** Live adapter sessions are server-thread-owned and never exposed to clients. */
+    private static final ConcurrentMap<UUID, ActiveOperation> ACTIVE_OPERATIONS = new ConcurrentHashMap<>();
     /** Verified outputs retained for the next dependency stage; never inferred from the plan. */
     private static final ConcurrentMap<UUID, List<ItemStack>> COMPLETED_OUTPUTS = new ConcurrentHashMap<>();
 
@@ -195,6 +199,7 @@ public final class MachineExecutionTaskManager {
             expired.forEach(id -> {
                 TASKS.remove(id);
                 OPERATIONS.remove(id);
+                ACTIVE_OPERATIONS.remove(id);
                 COMPLETED_OUTPUTS.remove(id);
             });
             return expired.size();
@@ -202,14 +207,71 @@ public final class MachineExecutionTaskManager {
     }
 
     /**
-     * Advance at most one queued machine task per server tick. The adapter contract is
-     * synchronous and server-thread-only; unsupported machines fail explicitly instead
-     * of being marked as running or completed without changing the world.
+     * Advance one machine task per server tick. Synchronous adapters retain their
+     * atomic commit path; lifecycle adapters are started once and polled over later ticks.
      */
     public static int tick(MinecraftServer server) {
         if (server == null || !server.isSameThread()) return 0;
         long now = server.overworld().getGameTime();
         prune(now);
+
+        // Poll an already-running native machine before starting another operation.
+        for (MachineExecutionTask task : TASKS.values().stream()
+                .filter(candidate -> candidate.state() == MachineExecutionTask.State.RUNNING
+                        && ACTIVE_OPERATIONS.containsKey(candidate.id()))
+                .sorted(Comparator.comparingLong(MachineExecutionTask::createdTick)
+                        .thenComparing(candidate -> candidate.id().toString()))
+                .toList()) {
+            ServerPlayer player = server.getPlayerList().getPlayer(task.owner());
+            if (player == null) continue;
+            PendingOperation pending = OPERATIONS.get(task.id());
+            ActiveOperation active = ACTIVE_OPERATIONS.get(task.id());
+            if (pending == null || active == null) {
+                fail(task.id(), now, "机器执行会话丢失，无法安全确认产物");
+                return 1;
+            }
+            var validation = com.slvniubi1.recursivecraft.integration.machine.MachineTargetValidator
+                    .validate(player, pending.step().machineTarget());
+            if (!validation.valid()) {
+                fail(task.id(), now, "加工期间机器目标失效：" + validation.status());
+                return 1;
+            }
+            MachineExecutionAdapterRegistry.TickResult tick;
+            try {
+                tick = active.adapter().tick(player, validation.level(), task.position(),
+                        validation.blockEntity(), pending.request(), active.prepared());
+            } catch (RuntimeException exception) {
+                fail(task.id(), now, "机器进度检查异常：" + exception.getClass().getSimpleName());
+                return 1;
+            }
+            if (tick == null) {
+                fail(task.id(), now, "机器适配器未返回进度状态");
+                return 1;
+            }
+            if (tick.phase() == MachineExecutionAdapterRegistry.TickResult.Phase.FAILED) {
+                fail(task.id(), now, tick.message().isBlank() ? "机器加工失败" : tick.message());
+                return 1;
+            }
+            if (tick.phase() == MachineExecutionAdapterRegistry.TickResult.Phase.RUNNING) {
+                progress(task.id(), Math.min(task.totalCrafts(), tick.completedCrafts()), now,
+                        tick.message().isBlank() ? "机器正在原生加工" : tick.message());
+                return 1;
+            }
+            boolean verified = matchesExpectedOutputs(
+                    pending.request().expectedOutputs(), tick.outputs());
+            if (!verified) {
+                fail(task.id(), now, "机器实际产物与计划不一致，已阻止下游使用");
+            } else {
+                COMPLETED_OUTPUTS.put(task.id(), copyStacks(tick.outputs()));
+                transition(task.id(), MachineExecutionTask.State.COMPLETED, now,
+                        tick.message().isBlank() ? "机器加工完成，产物已核验" : tick.message());
+                cleanupOperation(task.id());
+                player.displayClientMessage(net.minecraft.network.chat.Component.literal(
+                        "机器工序已完成"), true);
+            }
+            return 1;
+        }
+
         for (MachineExecutionTask task : TASKS.values().stream()
                 .filter(candidate -> candidate.state() == MachineExecutionTask.State.QUEUED)
                 .sorted(Comparator.comparingLong(MachineExecutionTask::createdTick)
@@ -217,29 +279,31 @@ public final class MachineExecutionTaskManager {
                 .toList()) {
             PendingOperation operation = OPERATIONS.get(task.id());
             if (operation == null) {
-                transition(task.id(), MachineExecutionTask.State.FAILED, now,
-                        "任务执行上下文已丢失，请重新计算合成树");
+                fail(task.id(), now, "任务执行上下文已丢失，请重新计算合成树");
                 return 1;
             }
             ServerPlayer player = server.getPlayerList().getPlayer(task.owner());
             if (player == null) continue;
             if (!MachineExecutionAdapterRegistry.supports(task.blockId())) {
-                transition(task.id(), MachineExecutionTask.State.FAILED, now,
-                        "该机器尚无真实执行适配器；当前只支持只读检查和任务排队");
-                OPERATIONS.remove(task.id());
+                fail(task.id(), now, "该机器尚无真实执行适配器；当前只支持只读检查和任务排队");
                 player.displayClientMessage(net.minecraft.network.chat.Component.literal(
                         "机器任务未执行：该机器尚无执行适配器"), true);
                 return 1;
             }
             if (transition(task.id(), MachineExecutionTask.State.PREPARING, now,
                     "正在重新验证机器与配方").isEmpty()) return 1;
+
+            var lifecycle = MachineExecutionAdapterRegistry.lifecycleAdapter(task.blockId());
+            if (lifecycle != null) {
+                startLifecycle(task, player, operation, lifecycle, now);
+                return 1;
+            }
+
             MachineExecutionAdapterRegistry.ExecutionResult result =
                     MachineExecutionAdapterRegistry.execute(player, operation.step(), operation.request());
             boolean outputsVerified = result.successful()
                     && matchesExpectedOutputs(operation.request().expectedOutputs(), result.outputs());
             if (outputsVerified) {
-                // RUNNING is entered only after the adapter has completed its atomic
-                // commit. Preserve only outputs actually reported by that adapter.
                 if (transition(task.id(), MachineExecutionTask.State.RUNNING, now,
                         "机器操作已提交，正在登记实际产物").isEmpty()) return 1;
                 COMPLETED_OUTPUTS.put(task.id(), copyStacks(result.outputs()));
@@ -249,15 +313,64 @@ public final class MachineExecutionTaskManager {
                 String failure = result.successful()
                         ? "执行器返回的实际产物与计划产物不一致，已阻止下游使用"
                         : (result.message().isBlank() ? result.status().name() : result.message());
-                transition(task.id(), MachineExecutionTask.State.FAILED, now, failure);
+                fail(task.id(), now, failure);
             }
-            OPERATIONS.remove(task.id());
+            cleanupOperation(task.id());
             player.displayClientMessage(net.minecraft.network.chat.Component.literal(
                     outputsVerified ? "机器工序已完成" : "机器工序执行失败："
                             + (result.successful() ? "实际产物校验未通过" : result.message())), true);
             return 1;
         }
         return 0;
+    }
+
+    private static void startLifecycle(MachineExecutionTask task, ServerPlayer player,
+                                       PendingOperation pending,
+                                       MachineExecutionAdapterRegistry.LifecycleAdapter adapter,
+                                       long now) {
+        var validation = com.slvniubi1.recursivecraft.integration.machine.MachineTargetValidator
+                .validate(player, pending.step().machineTarget());
+        if (!validation.valid()) {
+            fail(task.id(), now, "机器预检前目标失效：" + validation.status());
+            return;
+        }
+        try {
+            var prepared = adapter.prepare(player, validation.level(), task.position(),
+                    validation.blockEntity(), pending.request());
+            if (prepared == null || !prepared.ready()) {
+                fail(task.id(), now, prepared == null || prepared.message().isBlank()
+                        ? "机器预检未通过" : prepared.message());
+                return;
+            }
+            var commitValidation = com.slvniubi1.recursivecraft.integration.machine.MachineTargetValidator
+                    .validate(player, pending.step().machineTarget());
+            if (!commitValidation.valid()) {
+                fail(task.id(), now, "机器启动前目标失效：" + commitValidation.status());
+                return;
+            }
+            var started = adapter.start(player, commitValidation.level(), task.position(),
+                    commitValidation.blockEntity(), pending.request(), prepared.operation());
+            if (started == null || !started.started()) {
+                fail(task.id(), now, started == null || started.message().isBlank()
+                        ? "机器未能开始加工" : started.message());
+                return;
+            }
+            ACTIVE_OPERATIONS.put(task.id(), new ActiveOperation(adapter, prepared.operation()));
+            transition(task.id(), MachineExecutionTask.State.RUNNING, now,
+                    started.message().isBlank() ? "已投料，等待机器原生加工" : started.message());
+        } catch (RuntimeException exception) {
+            fail(task.id(), now, "机器启动异常：" + exception.getClass().getSimpleName());
+        }
+    }
+
+    private static void fail(UUID taskId, long now, String message) {
+        transition(taskId, MachineExecutionTask.State.FAILED, now, message);
+        cleanupOperation(taskId);
+    }
+
+    private static void cleanupOperation(UUID taskId) {
+        OPERATIONS.remove(taskId);
+        ACTIVE_OPERATIONS.remove(taskId);
     }
 
     /**
@@ -285,6 +398,7 @@ public final class MachineExecutionTaskManager {
     public static void clear() {
         TASKS.clear();
         OPERATIONS.clear();
+        ACTIVE_OPERATIONS.clear();
         COMPLETED_OUTPUTS.clear();
     }
 }
