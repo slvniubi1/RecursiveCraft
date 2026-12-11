@@ -274,9 +274,33 @@ public final class MachineExecutionDependencyGraph {
                         .equals(List.of(stableB, stableC));
         boolean isolatedRemoval = graph.withoutTask(b).taskIds().equals(Set.of(a, c))
                 && graph.taskIds().size() == 3;
+        MachineExecutionDependencyGraph bounded = empty();
+        boolean taskLimitAccepted = true;
+        for (int i = 0; i < MAX_TASKS; i++) {
+            bounded = bounded.withTask(UUID.fromString(String.format(
+                    "00000000-0000-0000-0000-%012d", i + 1)));
+        }
+        try {
+            bounded.withTask(UUID.randomUUID());
+            taskLimitAccepted = false;
+        } catch (IllegalArgumentException expected) { }
+        boolean dependencyLimitAccepted = true;
+        UUID boundRoot = UUID.randomUUID();
+        MachineExecutionDependencyGraph dependencyBound = empty().withTask(boundRoot);
+        for (int i = 0; i < MAX_DEPENDENCIES_PER_TASK; i++) {
+            UUID child = UUID.randomUUID();
+            dependencyBound = dependencyBound.withTask(child).withDependency(boundRoot, child);
+        }
+        UUID extraChild = UUID.randomUUID();
+        dependencyBound = dependencyBound.withTask(extraChild);
+        try {
+            dependencyBound.withDependency(boundRoot, extraChild);
+            dependencyLimitAccepted = false;
+        } catch (IllegalArgumentException expected) { }
         return gated && ordered && duplicateRejected && unknownRejected && cycleRejected
                 && graph.prerequisitesOf(c).equals(Set.of(b)) && allPrerequisitesRequired
                 && failedPrerequisiteBlocks && descendantsComplete && isolatedRemoval
-                && transitivePrerequisites && stableIteration && stableFanIn && stableDescendants;
+                && transitivePrerequisites && stableIteration && stableFanIn && stableDescendants
+                && taskLimitAccepted && dependencyLimitAccepted;
     }
 }

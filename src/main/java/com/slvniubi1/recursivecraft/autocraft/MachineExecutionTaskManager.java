@@ -799,8 +799,7 @@ public final class MachineExecutionTaskManager {
                 cleanupOperation(id);
                 TASKS.remove(id);
                 COMPLETED_OUTPUTS.remove(id);
-                UUID claimToken = OUTPUT_CLAIMS.remove(id);
-                if (claimToken != null) CLAIM_TOKENS.remove(claimToken);
+                clearOutputClaimsForTask(id);
                 DEPENDENCIES = DEPENDENCIES.withoutTask(id);
             });
             return expired.size();
@@ -1122,8 +1121,7 @@ public final class MachineExecutionTaskManager {
             }
             cleanupOperation(taskId);
             COMPLETED_OUTPUTS.remove(taskId);
-            OUTPUT_CLAIMS.remove(taskId);
-            CLAIM_TOKENS.entrySet().removeIf(entry -> entry.getValue().taskId().equals(taskId));
+            clearOutputClaimsForTask(taskId);
 
             List<UUID> descendants = DEPENDENCIES.descendantsOf(taskId).stream()
                     .sorted(Comparator.comparing(UUID::toString)).toList();
@@ -1144,15 +1142,30 @@ public final class MachineExecutionTaskManager {
                 persistOwner(failedDescendant.owner());
                 cleanupOperation(descendantId);
                 COMPLETED_OUTPUTS.remove(descendantId);
-                OUTPUT_CLAIMS.remove(descendantId);
-                CLAIM_TOKENS.entrySet().removeIf(entry ->
-                        entry.getValue().taskId().equals(descendantId));
+                clearOutputClaimsForTask(descendantId);
             }
         }
     }
 
     private static String machineKey(MachineExecutionTask task) {
         return task.dimension().toString() + "@" + task.position().asLong();
+    }
+
+    /** Remove every reservation record for a task, including recovery locks. */
+    private static void clearOutputClaimsForTask(UUID taskId) {
+        if (taskId == null) return;
+        UUID activeToken = OUTPUT_CLAIMS.remove(taskId);
+        if (activeToken != null) {
+            CLAIM_TOKENS.remove(activeToken);
+            RECOVERY_HELD_CLAIMS.remove(activeToken);
+        }
+        List<UUID> orphanedTokens = CLAIM_TOKENS.values().stream()
+                .filter(claim -> taskId.equals(claim.taskId()))
+                .map(OutputClaim::token).toList();
+        for (UUID token : orphanedTokens) {
+            CLAIM_TOKENS.remove(token);
+            RECOVERY_HELD_CLAIMS.remove(token);
+        }
     }
 
     private static void cleanupOperation(UUID taskId) {

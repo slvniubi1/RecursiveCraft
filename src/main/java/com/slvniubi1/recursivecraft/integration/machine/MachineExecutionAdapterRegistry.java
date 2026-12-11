@@ -319,6 +319,7 @@ public final class MachineExecutionAdapterRegistry {
             throw new IllegalArgumentException("adapter arguments");
         }
         ADAPTERS.put(blockId, adapter);
+        LIFECYCLE_ADAPTERS.remove(blockId);
     }
 
     public static boolean supports(ResourceLocation blockId) {

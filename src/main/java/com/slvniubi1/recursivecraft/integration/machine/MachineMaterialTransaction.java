@@ -745,6 +745,14 @@ public final class MachineMaterialTransaction {
         Result nullRestoreResult = transfer(nullRestoreSource, new TestDestination(), iron);
         boolean nullRestoreRequiresRecovery = nullRestoreResult.status() == Status.RECOVERY_REQUIRED
                 && !nullRestoreResult.safeToContinue();
+        TestSource batchNullRestoreSource = new TestSource(iron, 16);
+        batchNullRestoreSource.partialExtract = true;
+        batchNullRestoreSource.nullRestore = true;
+        Result batchNullRestoreResult = transferAll(batchNullRestoreSource,
+                List.of(new TestDestination(), new TestDestination()), List.of(iron, iron));
+        boolean batchNullRestoreRequiresRecovery =
+                batchNullRestoreResult.status() == Status.RECOVERY_REQUIRED
+                && !batchNullRestoreResult.safeToContinue();
 
         TestSource blockedSource = new TestSource(iron, 8);
         TestDestination blockedDestination = new TestDestination();
@@ -1096,7 +1104,8 @@ public final class MachineMaterialTransaction {
                 && wrongRemoveRequiresRecovery && wrongRestoreRequiresRecovery
                 && excessiveRestoreRequiresRecovery && restoreThrowRequiresRecovery
                 && removeThrowRequiresRecovery && partialMutationRemoveRequiresRecovery
-                && destinationPreflightThrowSafe && nullRestoreRequiresRecovery;
+                && destinationPreflightThrowSafe && nullRestoreRequiresRecovery
+                && batchNullRestoreRequiresRecovery;
         if (!allChecks) {
             System.out.println("[RCC] machine material transaction checks: "
                     + "comparisons=" + comparisons + ", success=" + successOk
@@ -1125,7 +1134,8 @@ public final class MachineMaterialTransaction {
                     + ", removeThrow=" + removeThrowRequiresRecovery
                     + ", partialMutationRemove=" + partialMutationRemoveRequiresRecovery
                     + ", destinationPreflightThrow=" + destinationPreflightThrowSafe
-                    + ", nullRestore=" + nullRestoreRequiresRecovery);
+                    + ", nullRestore=" + nullRestoreRequiresRecovery
+                    + ", batchNullRestore=" + batchNullRestoreRequiresRecovery);
         }
         return allChecks;
 

@@ -222,10 +222,8 @@ public final class MachineTasksScreen extends RcScreen {
                     textX, y + 26, 0xFF8A96A3, true);
             g.fill(barX, y + 27, barX + barW, y + 31, 0xFF0C0F13);
             g.fill(barX, y + 27, barX + (int) (barW * percent(task) / 100.0), y + 31, color);
-            if (!task.message().isEmpty()) {
-                String message = font.plainSubstrByWidth(task.message(), detailWidth);
-                g.drawString(font, message, barX - font.width(message) - 8, y + 4,
-                        0xFFB8C2CC, true);
+            if (hovered && !task.message().isEmpty()) {
+                g.renderTooltip(font, Component.literal(task.message()), mouseX, mouseY);
             }
         }
 

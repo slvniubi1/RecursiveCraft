@@ -140,7 +140,8 @@ public record MachineExecutionTask(
                 || !tag.contains("recipe") || !tag.contains("state")
                 || !tag.contains("totalCrafts") || !tag.contains("completedCrafts")
                 || !tag.contains("createdTick") || !tag.contains("updatedTick")
-                || !tag.contains("x") || !tag.contains("y") || !tag.contains("z")) {
+                || !tag.contains("x") || !tag.contains("y") || !tag.contains("z")
+                || !tag.contains("message", Tag.TAG_STRING)) {
             return Optional.empty();
         }
         try {
@@ -212,11 +213,14 @@ public record MachineExecutionTask(
         net.minecraft.nbt.CompoundTag oversizedMessage = snapshot.saveSnapshot();
         oversizedMessage.putString("message", "x".repeat(513));
         boolean oversizedMessageRejected = loadSnapshot(oversizedMessage).isEmpty();
+        net.minecraft.nbt.CompoundTag malformedMessage = snapshot.saveSnapshot();
+        malformedMessage.putInt("message", 7);
+        boolean malformedMessageRejected = loadSnapshot(malformedMessage).isEmpty();
         return forwardTransitions && completionFillsTotal && terminalCannotRestart
                 && progressCannotRegress && tickCannotMoveBackwards && snapshotRoundTrip
                 && invalidStateRejected && invalidProgressRejected && invalidSchemaRejected
                 && missingRequiredFieldRejected && malformedIdentifierRejected
-                && missingPositionRejected && oversizedMessageRejected;
+                && missingPositionRejected && oversizedMessageRejected && malformedMessageRejected;
     }
 
     private static boolean canTransition(State current, State next) {
