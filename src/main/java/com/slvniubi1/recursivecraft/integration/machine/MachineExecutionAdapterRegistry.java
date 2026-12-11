@@ -6,6 +6,7 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.Container;
 import net.minecraft.world.level.block.entity.BlockEntity;
 
 import java.util.List;
@@ -127,6 +128,36 @@ public final class MachineExecutionAdapterRegistry {
                                     List<MachineMaterialTransaction.Destination> destinations) {
         public MaterialInputPlan {
             destinations = destinations == null ? List.of() : List.copyOf(destinations);
+            java.util.Set<MachineMaterialTransaction.Destination> identities =
+                    java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
+            for (MachineMaterialTransaction.Destination destination : destinations) {
+                if (destination == null || !identities.add(destination)) {
+                    throw new IllegalArgumentException("输入槽目标为空或重复");
+                }
+            }
+        }
+
+        /**
+         * Build one destination per real Container slot. The slot indices must
+         * be distinct; callers must pass the machine's actual ingredient slots,
+         * never output, fuel, or result slots.
+         */
+        public static MaterialInputPlan containerSlots(MachineMaterialTransaction.Source source,
+                                                       Container container, int... slots) {
+            if (source == null || container == null || slots == null
+                    || slots.length == 0 || slots.length > 64) {
+                throw new IllegalArgumentException("容器投料映射参数无效");
+            }
+            java.util.Set<Integer> uniqueSlots = new java.util.HashSet<>();
+            java.util.List<MachineMaterialTransaction.Destination> destinations =
+                    new java.util.ArrayList<>(slots.length);
+            for (int slot : slots) {
+                if (slot < 0 || slot >= container.getContainerSize() || !uniqueSlots.add(slot)) {
+                    throw new IllegalArgumentException("机器输入槽索引越界或重复");
+                }
+                destinations.add(new ContainerMachineInputDestination(container, slot));
+            }
+            return new MaterialInputPlan(source, destinations);
         }
     }
 
