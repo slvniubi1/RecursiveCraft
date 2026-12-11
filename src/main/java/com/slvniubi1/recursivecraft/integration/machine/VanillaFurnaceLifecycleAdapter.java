@@ -182,9 +182,32 @@ public final class VanillaFurnaceLifecycleAdapter
         if (currentInput.isEmpty() && produced == expected) {
             ItemStack actual = prepared.output();
             actual.setCount(produced);
+
+            RefinedStorageMachineMaterialSource outputNetwork =
+                    RefinedStorageMachineMaterialSource.nearby(level, pos);
+            if (outputNetwork == null) {
+                return failed("加工已完成，但附近 RS 网络不可用或存在歧义；产物保留在熔炉");
+            }
+
+            // Remove only the verified output delta; any pre-existing output
+            // stack remains untouched in slot 2.
+            ItemStack removed = furnace.removeItem(2, produced);
+            furnace.setChanged();
+            if (!sameExact(removed, actual)) {
+                restoreOutput(furnace, removed);
+                return failed("产物槽变化导致无法精确提取本任务产物；已尝试放回");
+            }
+
+            ItemStack remainder = outputNetwork.insert(removed);
+            if (!remainder.isEmpty()) {
+                boolean restored = restoreOutput(furnace, remainder);
+                return failed(restored
+                        ? "RS 网络仅接收了部分产物；未接收部分已放回熔炉，请检查库存空间后重试"
+                        : "RS 网络仅接收了部分产物，且未接收部分无法安全放回；需要人工恢复");
+            }
             return new MachineExecutionAdapterRegistry.TickResult(
                     MachineExecutionAdapterRegistry.TickResult.Phase.COMPLETED,
-                    1, List.of(actual), "原版机器加工完成，产物增量已核验");
+                    1, List.of(actual), "原版加工完成，真实产物已核验并存入 RS 网络");
         }
 
         if (level.getGameTime() - prepared.preparedAt > MAX_PROCESSING_TICKS) {
@@ -195,6 +218,30 @@ public final class VanillaFurnaceLifecycleAdapter
                 0, List.of(), currentInput.isEmpty()
                         ? "原料已消耗，等待核对原版产物"
                         : "原版机器正在加工");
+    }
+
+    /**
+     * Restore a remainder only when the output slot is empty or contains the
+     * exact same item/components and has enough capacity. Never overwrite a
+     * different stack.
+     */
+    private static boolean restoreOutput(AbstractFurnaceBlockEntity furnace, ItemStack remainder) {
+        if (remainder == null || remainder.isEmpty()) return true;
+        ItemStack current = furnace.getItem(2);
+        if (current.isEmpty()) {
+            furnace.setItem(2, remainder.copy());
+            furnace.setChanged();
+            return true;
+        }
+        if (!sameItemAndComponents(current, remainder)
+                || current.getCount() + remainder.getCount() > current.getMaxStackSize()) {
+            return false;
+        }
+        ItemStack restored = current.copy();
+        restored.grow(remainder.getCount());
+        furnace.setItem(2, restored);
+        furnace.setChanged();
+        return true;
     }
 
     private static AbstractFurnaceBlockEntity furnace(BlockEntity blockEntity) {
