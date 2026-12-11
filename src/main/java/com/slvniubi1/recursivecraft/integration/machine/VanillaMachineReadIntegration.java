@@ -101,11 +101,28 @@ public final class VanillaMachineReadIntegration {
         if (!hasLitProperty) {
             details.add("该机器未公开通用运行状态，状态显示为未知。");
         }
+        if (block == Blocks.FURNACE || block == Blocks.BLAST_FURNACE || block == Blocks.SMOKER) {
+            if (container.getContainerSize() >= 3) {
+                details.add(describeSlot("输入槽", 0, container.getItem(0)));
+                details.add(describeSlot("燃料槽", 1, container.getItem(1)));
+                details.add(describeSlot("产物槽", 2, container.getItem(2)));
+            } else {
+                details.add("熔炉容器槽位不足 3 个；无法安全识别输入、燃料和产物槽。");
+            }
+        }
         if (recipeMode == RECIPES_NONE) {
             details.add("酿造瓶槽同时承担输入与输出；当前按原始槽位读取，不推断药水变化。");
         }
         return new MachineRecipeAdapterRegistry.MachineSnapshot(
                 inputs, outputs, 0, 0, active, recipes, details, activity);
+    }
+
+    private static String describeSlot(String role, int slot, ItemStack stack) {
+        if (stack == null || stack.isEmpty()) {
+            return role + "(" + slot + ")：空";
+        }
+        ResourceLocation itemId = BuiltInRegistries.ITEM.getKey(stack.getItem());
+        return role + "(" + slot + ")：" + itemId + " ×" + stack.getCount();
     }
 
     private static boolean isOutputSlot(Block block, int slot) {
