@@ -443,7 +443,10 @@ public final class MachineExecutionTaskManager {
                     RECOVERY_HELD_CLAIMS.add(claims.get(i).token());
                 }
             }
-        } else if (result != null && result.status() == MachineMaterialTransaction.Status.ROLLED_BACK) {
+        } else if (result != null
+                && result.status() != MachineMaterialTransaction.Status.RECOVERY_REQUIRED) {
+            // Validation and extraction failures either happened before mutation
+            // or were fully rolled back by transferAll; do not strand reservations.
             for (OutputClaim claim : claims) rollbackOutputClaim(player, claim.token());
         } else {
             for (OutputClaim claim : claims) RECOVERY_HELD_CLAIMS.add(claim.token());
