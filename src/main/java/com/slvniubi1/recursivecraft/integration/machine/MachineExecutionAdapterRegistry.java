@@ -310,7 +310,7 @@ public final class MachineExecutionAdapterRegistry {
         }
 
         RecipeStep.MachineTarget target = step.machineTarget();
-        MachineTargetValidator.Result validation = MachineTargetValidator.validate(player, target);
+        MachineTargetValidator.Result validation = MachineTargetValidator.validateForExecution(player, target);
         if (!validation.valid()) {
             return result(Status.TARGET_INVALID, "机器目标校验失败：" + validation.status());
         }
@@ -336,7 +336,7 @@ public final class MachineExecutionAdapterRegistry {
 
             // Revalidate after preflight and immediately before the commit phase.
             MachineTargetValidator.Result commitValidation =
-                    MachineTargetValidator.validate(player, target);
+                    MachineTargetValidator.validateForExecution(player, target);
             if (!commitValidation.valid()) {
                 return result(Status.TARGET_INVALID,
                         "提交前机器目标校验失败：" + commitValidation.status());
