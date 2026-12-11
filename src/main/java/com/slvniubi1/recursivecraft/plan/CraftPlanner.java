@@ -334,6 +334,10 @@ public final class CraftPlanner {
         usedStep.clear();
         expandInputs.clear();
         cyclicItems.clear();
+        // reset() 也负责复位可复用的 DFS 工作区，确保同一规划器实例
+        // 在配方对比等连续多轮规划场景下完全隔离。
+        cycleCheckVisited.clear();
+        cycleCheckPending.clear();
         forcedRecipes.clear();
         String label = plan.stockLabel;
         int kinds = plan.stockKinds;
