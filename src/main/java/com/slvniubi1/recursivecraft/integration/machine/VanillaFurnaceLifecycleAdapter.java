@@ -33,18 +33,20 @@ public final class VanillaFurnaceLifecycleAdapter
         private final ItemStack input;
         private final ItemStack output;
         private final ItemStack initialOutput;
-        private final long preparedAt;
+        private long startedAt = -1L;
 
         private Prepared(ItemStack input, ItemStack output, ItemStack initialOutput, long preparedAt) {
             this.input = input.copy();
             this.output = output.copy();
             this.initialOutput = initialOutput.copy();
-            this.preparedAt = preparedAt;
+            // Start the timeout only after the real input transfer succeeds.
         }
 
         private ItemStack input() { return input.copy(); }
         private ItemStack output() { return output.copy(); }
         private ItemStack initialOutput() { return initialOutput.copy(); }
+        private long startedAt() { return startedAt; }
+        private void markStarted(long gameTime) { startedAt = gameTime; }
     }
 
     @Override
@@ -140,6 +142,7 @@ public final class VanillaFurnaceLifecycleAdapter
             }
             return new MachineExecutionAdapterRegistry.StartResult(false, detail);
         }
+        prepared.markStarted(level.getGameTime());
         return new MachineExecutionAdapterRegistry.StartResult(true,
                 "已从 RS 提取真实原料并投入原版机器，等待原生加工");
     }
@@ -216,7 +219,10 @@ public final class VanillaFurnaceLifecycleAdapter
                     1, List.of(actual), "原版加工完成，真实产物已核验并存入 RS 网络");
         }
 
-        if (level.getGameTime() - prepared.preparedAt > MAX_PROCESSING_TICKS) {
+        if (prepared.startedAt() < 0L) {
+            return failed("机器会话尚未记录实际投料时间；拒绝使用未初始化的超时计时器");
+        }
+        if (level.getGameTime() - prepared.startedAt() > MAX_PROCESSING_TICKS) {
             return failed("等待原版机器加工超时；保留机器现状，不自动取走物品");
         }
         return new MachineExecutionAdapterRegistry.TickResult(
