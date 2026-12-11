@@ -141,6 +141,137 @@ public final class MachineMaterialTransaction {
         return restoreToSource(source, toRestore, "机器未能完整接收原料，已尝试回滚");
     }
 
+    /**
+     * Transfer several exact stacks as one logical transaction. Each stack is
+     * paired with its own destination (for example, distinct machine input
+     * slots). Every source extraction is simulated before any real extraction.
+     * If a later extraction or insertion fails, earlier destination writes are
+     * removed in reverse order and all recovered items are returned to storage.
+     */
+    public static Result transferAll(Source source, List<? extends Destination> destinations,
+                                     List<ItemStack> requestedStacks) {
+        if (source == null || destinations == null || requestedStacks == null
+                || requestedStacks.isEmpty() || destinations.size() != requestedStacks.size()) {
+            return result(Status.INVALID_REQUEST, List.of(), "多堆栈投料请求无效");
+        }
+
+        List<ItemStack> wanted = new ArrayList<>(requestedStacks.size());
+        for (int i = 0; i < requestedStacks.size(); i++) {
+            ItemStack stack = requestedStacks.get(i);
+            Destination destination = destinations.get(i);
+            if (destination == null || stack == null || stack.isEmpty()
+                    || stack.getCount() > stack.getMaxStackSize()) {
+                return result(Status.INVALID_REQUEST, List.of(), "多堆栈投料包含无效项目");
+            }
+            ItemStack copy = stack.copy();
+            if (!sameExactStack(safeCopy(source.simulateExtract(copy.copy())), copy)) {
+                return result(Status.SOURCE_UNAVAILABLE, List.of(),
+                        "外部库存无法完整提供第 " + (i + 1) + " 组原料");
+            }
+            if (!destination.canAccept(copy.copy())) {
+                return result(Status.DESTINATION_BLOCKED, List.of(),
+                        "机器无法预留第 " + (i + 1) + " 个输入位置");
+            }
+            wanted.add(copy);
+        }
+
+        List<ItemStack> extracted = new ArrayList<>(wanted.size());
+        for (int i = 0; i < wanted.size(); i++) {
+            ItemStack actual = safeCopy(source.extract(wanted.get(i).copy()));
+            if (!sameExactStack(actual, wanted.get(i))) {
+                if (!actual.isEmpty()) extracted.add(actual);
+                return rollbackBatch(source, destinations, extracted, List.of(),
+                        "第 " + (i + 1) + " 组原料实际提取异常");
+            }
+            extracted.add(actual);
+        }
+
+        List<Integer> insertedIndexes = new ArrayList<>();
+        for (int i = 0; i < extracted.size(); i++) {
+            ItemStack remainder;
+            try {
+                remainder = safeCopy(destinations.get(i).insert(extracted.get(i).copy()));
+            } catch (Throwable error) {
+                remainder = extracted.get(i).copy();
+            }
+            if (remainder.isEmpty()) {
+                insertedIndexes.add(i);
+                continue;
+            }
+
+            List<ItemStack> loose = new ArrayList<>();
+            int accepted = wanted.get(i).getCount() - remainder.getCount();
+            if (accepted > 0 && sameItemAndComponents(remainder, wanted.get(i))) {
+                ItemStack acceptedStack = wanted.get(i).copy();
+                acceptedStack.setCount(accepted);
+                ItemStack removed = safeCopy(destinations.get(i).remove(acceptedStack));
+                if (!sameExactStack(removed, acceptedStack)) {
+                    if (!removed.isEmpty()) loose.add(removed);
+                    loose.add(remainder);
+                    return rollbackBatch(source, destinations, extracted, insertedIndexes,
+                            "第 " + (i + 1) + " 个输入位置部分写入且无法完整撤销", loose);
+                }
+                loose.add(remainder);
+            } else {
+                loose.add(remainder);
+            }
+            return rollbackBatch(source, destinations, extracted, insertedIndexes,
+                    "第 " + (i + 1) + " 个输入位置未能完整接收原料", loose);
+        }
+        return result(Status.SUCCESS, List.of(), "全部原料堆栈已完整转入机器");
+    }
+
+    private static Result rollbackBatch(Source source, List<? extends Destination> destinations,
+                                        List<ItemStack> extracted, List<Integer> insertedIndexes,
+                                        String reason) {
+        return rollbackBatch(source, destinations, extracted, insertedIndexes, reason, List.of());
+    }
+
+    private static Result rollbackBatch(Source source, List<? extends Destination> destinations,
+                                        List<ItemStack> extracted, List<Integer> insertedIndexes,
+                                        String reason, List<ItemStack> additionalItems) {
+        List<ItemStack> toRestore = new ArrayList<>();
+        for (ItemStack stack : additionalItems) {
+            if (stack != null && !stack.isEmpty()) toRestore.add(stack.copy());
+        }
+        java.util.Set<Integer> inserted = new java.util.HashSet<>(insertedIndexes);
+        for (int i = extracted.size() - 1; i >= 0; i--) {
+            if (!inserted.contains(i)) continue;
+            ItemStack expected = extracted.get(i);
+            ItemStack removed;
+            try {
+                removed = safeCopy(destinations.get(i).remove(expected.copy()));
+            } catch (Throwable error) {
+                removed = ItemStack.EMPTY;
+            }
+            if (!sameExactStack(removed, expected)) {
+                if (!removed.isEmpty()) toRestore.add(removed);
+                toRestore.add(expected.copy());
+            } else {
+                toRestore.add(removed);
+            }
+        }
+        for (int i = 0; i < extracted.size(); i++) {
+            if (!inserted.contains(i)) toRestore.add(extracted.get(i).copy());
+        }
+
+        List<ItemStack> recovery = new ArrayList<>();
+        for (ItemStack stack : toRestore) {
+            ItemStack remainder;
+            try {
+                remainder = safeCopy(source.restore(stack.copy()));
+            } catch (Throwable error) {
+                remainder = stack.copy();
+            }
+            if (!remainder.isEmpty()) recovery.add(remainder);
+        }
+        if (recovery.isEmpty()) {
+            return result(Status.ROLLED_BACK, List.of(), reason + "；所有已提取原料均已回滚");
+        }
+        return result(Status.RECOVERY_REQUIRED, recovery,
+                reason + "；部分原料无法安全回滚，必须停止任务并人工恢复");
+    }
+
     private static Result restoreToSource(Source source, ItemStack stack, String reason) {
         if (stack == null || stack.isEmpty()) {
             return result(Status.ROLLED_BACK, List.of(), reason + "；没有遗留物品");
