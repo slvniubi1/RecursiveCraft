@@ -345,6 +345,18 @@ public final class MachineExecutionTaskManager {
             ServerPlayer player, UUID downstreamTaskId,
             List<? extends MachineMaterialTransaction.Destination> destinations,
             List<ItemStack> requestedStacks) {
+        return transferPrerequisiteOutputs(player, downstreamTaskId, destinations, requestedStacks, null);
+    }
+
+    /**
+     * Same multi-prerequisite transaction with an external-storage fallback.
+     * Verified prerequisite outputs are consumed first; only shortages are
+     * extracted from the adapter's real storage source.
+     */
+    public static Optional<MachineMaterialTransaction.Result> transferPrerequisiteOutputs(
+            ServerPlayer player, UUID downstreamTaskId,
+            List<? extends MachineMaterialTransaction.Destination> destinations,
+            List<ItemStack> requestedStacks, MachineMaterialTransaction.Source fallbackSource) {
         if (player == null || downstreamTaskId == null || destinations == null
                 || requestedStacks == null || player.getServer() == null
                 || !player.getServer().isSameThread()) return Optional.empty();
@@ -377,11 +389,18 @@ public final class MachineExecutionTaskManager {
                     for (ItemStack stack : available) {
                         if (ItemStack.isSameItemSameComponents(stack, requested)) {
                             count += stack.getCount();
-                            if (count >= requested.getCount()) return requested.copy();
                         }
                     }
                 }
-                return ItemStack.EMPTY;
+                if (fallbackSource != null && count < requested.getCount()) {
+                    ItemStack shortage = requested.copy();
+                    shortage.setCount((int) Math.min(Integer.MAX_VALUE, requested.getCount() - count));
+                    ItemStack simulated = fallbackSource.simulateExtract(shortage);
+                    if (simulated != null && ItemStack.isSameItemSameComponents(simulated, requested)) {
+                        count += simulated.getCount();
+                    }
+                }
+                return count >= requested.getCount() ? requested.copy() : ItemStack.EMPTY;
             }
 
             @Override
@@ -402,6 +421,17 @@ public final class MachineExecutionTaskManager {
                     }
                     available.removeIf(ItemStack::isEmpty);
                 }
+                if (remaining > 0 && fallbackSource != null) {
+                    ItemStack shortage = requested.copy();
+                    shortage.setCount(remaining);
+                    ItemStack extracted = fallbackSource.extract(shortage);
+                    if (extracted != null && !extracted.isEmpty()
+                            && ItemStack.isSameItemSameComponents(extracted, requested)
+                            && extracted.getCount() <= remaining) {
+                        allocations.add(new Allocation(-1, extracted.copy()));
+                        remaining -= extracted.getCount();
+                    }
+                }
                 int extractedCount = requested.getCount() - remaining;
                 if (extractedCount <= 0) return ItemStack.EMPTY;
                 ItemStack actual = requested.copy();
@@ -421,9 +451,18 @@ public final class MachineExecutionTaskManager {
                     int moved = Math.min(remaining, allocated.getCount());
                     ItemStack restored = allocated.copy();
                     restored.setCount(moved);
-                    availableByClaim.get(allocation.sourceIndex()).add(restored);
-                    allocated.shrink(moved);
-                    remaining -= moved;
+                    if (allocation.sourceIndex() >= 0) {
+                        availableByClaim.get(allocation.sourceIndex()).add(restored);
+                        allocated.shrink(moved);
+                        remaining -= moved;
+                    } else if (fallbackSource != null) {
+                        ItemStack unaccepted = fallbackSource.restore(restored);
+                        int restoredCount = moved - (unaccepted == null ? 0 : unaccepted.getCount());
+                        if (restoredCount > 0) {
+                            allocated.shrink(restoredCount);
+                            remaining -= restoredCount;
+                        }
+                    }
                 }
                 allocations.removeIf(allocation -> allocation.stack().isEmpty());
                 if (remaining == 0) return ItemStack.EMPTY;
