@@ -503,10 +503,25 @@ public final class CraftPlanner {
         graph.put(a, List.of(b));
         graph.put(b, List.of(d));
         graph.put(d, List.of(a));
-        // 验证从环中任意节点都能沿依赖边回到起点，并确保无环图不会误判。
-        return hasDependencyPath(List.of(d), a, graph)
-                && hasDependencyPath(List.of(a), d, graph)
-                && !hasDependencyPath(List.of(a), d, Map.of(a, List.of(b)));
+        // 静态自检使用独立工作区，避免依赖某个游戏世界中的规划器实例。
+        return hasDependencyPathForTest(List.of(d), a, graph)
+                && hasDependencyPathForTest(List.of(a), d, graph)
+                && !hasDependencyPathForTest(List.of(a), d, Map.of(a, List.of(b)));
+    }
+
+    private static boolean hasDependencyPathForTest(List<Item> starts, Item target,
+                                                     Map<Item, List<Item>> graph) {
+        Set<Item> visited = new HashSet<>();
+        ArrayDeque<Item> pending = new ArrayDeque<>(starts);
+        while (!pending.isEmpty()) {
+            Item current = pending.removeLast();
+            if (current == target) return true;
+            if (!visited.add(current)) continue;
+            for (Item dependency : graph.getOrDefault(current, List.of())) {
+                if (!visited.contains(dependency)) pending.addLast(dependency);
+            }
+        }
+        return false;
     }
 
     private static ItemStack withCount(ItemStack stack, long count) {
