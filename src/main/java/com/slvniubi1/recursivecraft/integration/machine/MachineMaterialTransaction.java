@@ -163,16 +163,47 @@ public final class MachineMaterialTransaction {
                     || stack.getCount() > stack.getMaxStackSize()) {
                 return result(Status.INVALID_REQUEST, List.of(), "多堆栈投料包含无效项目");
             }
-            ItemStack copy = stack.copy();
-            if (!sameExactStack(safeCopy(source.simulateExtract(copy.copy())), copy)) {
-                return result(Status.SOURCE_UNAVAILABLE, List.of(),
-                        "外部库存无法完整提供第 " + (i + 1) + " 组原料");
+            wanted.add(stack.copy());
+        }
+
+        // Aggregate identical item+component requests before asking storage.
+        // Repeated per-stack simulations can each report the same available
+        // stock and falsely approve a combined request larger than inventory.
+        List<ItemStack> aggregateRequests = new ArrayList<>();
+        for (ItemStack stack : wanted) {
+            ItemStack aggregate = null;
+            for (ItemStack candidate : aggregateRequests) {
+                if (sameItemAndComponents(candidate, stack)) {
+                    aggregate = candidate;
+                    break;
+                }
             }
-            if (!destination.canAccept(copy.copy())) {
-                return result(Status.DESTINATION_BLOCKED, List.of(),
-                        "机器无法预留第 " + (i + 1) + " 个输入位置");
+            if (aggregate == null) {
+                aggregateRequests.add(stack.copy());
+            } else {
+                long combined = (long) aggregate.getCount() + stack.getCount();
+                if (combined > Integer.MAX_VALUE) {
+                    return result(Status.INVALID_REQUEST, List.of(), "同类原料累计数量超出支持范围");
+                }
+                aggregate.setCount((int) combined);
             }
-            wanted.add(copy);
+        }
+        try {
+            for (ItemStack aggregate : aggregateRequests) {
+                if (!sameExactStack(safeCopy(source.simulateExtract(aggregate.copy())), aggregate)) {
+                    return result(Status.SOURCE_UNAVAILABLE, List.of(),
+                            "外部库存无法完整提供累计原料数量");
+                }
+            }
+            for (int i = 0; i < wanted.size(); i++) {
+                if (!destinations.get(i).canAccept(wanted.get(i).copy())) {
+                    return result(Status.DESTINATION_BLOCKED, List.of(),
+                            "机器无法预留第 " + (i + 1) + " 个输入位置");
+                }
+            }
+        } catch (Throwable error) {
+            return result(Status.SOURCE_UNAVAILABLE, List.of(),
+                    "批量投料预检接口异常，未提取任何原料");
         }
 
         List<ItemStack> extracted = new ArrayList<>(wanted.size());
@@ -255,8 +286,16 @@ public final class MachineMaterialTransaction {
                 removed = ItemStack.EMPTY;
             }
             if (!sameExactStack(removed, expected)) {
+                // Only return items that the destination confirms it removed.
+                // The remainder may still be inside the machine; adding the
+                // expected stack here could duplicate those items.
                 if (!removed.isEmpty()) toRestore.add(removed);
-                toRestore.add(expected.copy());
+                if (!expected.isEmpty()) {
+                    // Preserve an explicit recovery signal even when no
+                    // confirmed loose stack exists; the caller must inspect
+                    // the destination before continuing.
+                    toRestore.add(ItemStack.EMPTY);
+                }
             } else {
                 toRestore.add(removed);
             }
