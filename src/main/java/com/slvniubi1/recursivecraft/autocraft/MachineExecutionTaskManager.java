@@ -549,9 +549,18 @@ public final class MachineExecutionTaskManager {
     }
 
     private static List<ItemStack> copyStacks(List<ItemStack> stacks) {
-        return stacks == null ? List.of()
-                : stacks.stream().filter(stack -> stack != null && !stack.isEmpty())
-                        .limit(64).map(ItemStack::copy).toList();
+        if (stacks == null || stacks.isEmpty()) return List.of();
+        if (stacks.size() > 64) {
+            throw new IllegalArgumentException("机器产物堆栈超过 64 项，拒绝静默截断");
+        }
+        List<ItemStack> copied = new ArrayList<>(stacks.size());
+        for (ItemStack stack : stacks) {
+            if (stack == null) {
+                throw new IllegalArgumentException("机器产物列表包含 null 堆栈");
+            }
+            if (!stack.isEmpty()) copied.add(stack.copy());
+        }
+        return List.copyOf(copied);
     }
 
     /**
@@ -856,8 +865,7 @@ public final class MachineExecutionTaskManager {
                 return 1;
             }
 
-            UUID syncLease = MACHINE_LEASES.putIfAbsent(machineKey(task), task.id());
-            if (syncLease != null && !syncLease.equals(task.id())) continue;
+            if (!acquireMachineLease(task)) continue;
             MachineExecutionAdapterRegistry.ExecutionResult result =
                     MachineExecutionAdapterRegistry.execute(player, operation.step(), operation.request());
             boolean outputsVerified = result.successful()
@@ -907,9 +915,7 @@ public final class MachineExecutionTaskManager {
                 fail(task.id(), now, "机器启动前目标失效：" + commitValidation.status());
                 return;
             }
-            String key = machineKey(task);
-            UUID leaseOwner = MACHINE_LEASES.putIfAbsent(key, task.id());
-            if (leaseOwner != null && !leaseOwner.equals(task.id())) {
+            if (!acquireMachineLease(task)) {
                 fail(task.id(), now, "目标机器已被另一个执行任务占用");
                 return;
             }
@@ -1018,7 +1024,38 @@ public final class MachineExecutionTaskManager {
         OPERATIONS.remove(taskId);
         ACTIVE_OPERATIONS.remove(taskId);
         MachineExecutionTask task = TASKS.get(taskId);
-        if (task != null) MACHINE_LEASES.remove(machineKey(task), taskId);
+        if (task != null) releaseMachineLease(MACHINE_LEASES, machineKey(task), taskId);
+    }
+
+    private static boolean acquireMachineLease(MachineExecutionTask task) {
+        return task != null && acquireMachineLease(MACHINE_LEASES, machineKey(task), task.id());
+    }
+
+    private static boolean acquireMachineLease(Map<String, UUID> leases, String key, UUID taskId) {
+        if (leases == null || key == null || key.isBlank() || taskId == null) return false;
+        UUID existing = leases.putIfAbsent(key, taskId);
+        return existing == null || existing.equals(taskId);
+    }
+
+    private static boolean releaseMachineLease(Map<String, UUID> leases, String key, UUID taskId) {
+        return leases != null && key != null && taskId != null && leases.remove(key, taskId);
+    }
+
+    /** Verify exclusive acquisition, idempotence and owner-only release semantics. */
+    public static boolean machineLeaseSelfTest() {
+        Map<String, UUID> leases = new HashMap<>();
+        UUID first = UUID.randomUUID();
+        UUID second = UUID.randomUUID();
+        boolean firstAcquires = acquireMachineLease(leases, "overworld@1", first);
+        boolean sameOwnerIsIdempotent = acquireMachineLease(leases, "overworld@1", first);
+        boolean competingOwnerRejected = !acquireMachineLease(leases, "overworld@1", second);
+        boolean wrongOwnerCannotRelease = !releaseMachineLease(leases, "overworld@1", second)
+                && first.equals(leases.get("overworld@1"));
+        boolean ownerReleases = releaseMachineLease(leases, "overworld@1", first)
+                && !leases.containsKey("overworld@1");
+        boolean secondCanAcquireAfterRelease = acquireMachineLease(leases, "overworld@1", second);
+        return firstAcquires && sameOwnerIsIdempotent && competingOwnerRejected
+                && wrongOwnerCannotRelease && ownerReleases && secondCanAcquireAfterRelease;
     }
 
     /**
@@ -1092,7 +1129,22 @@ public final class MachineExecutionTaskManager {
         boolean returnedIsolated = stored.get(0).getCount() == 3;
 
         List<ItemStack> emptyFiltered = copyStacks(List.of(ItemStack.EMPTY));
-        return sourceIsolated && returnedIsolated && emptyFiltered.isEmpty();
+        boolean oversizedRejected = false;
+        List<ItemStack> oversized = new ArrayList<>();
+        for (int i = 0; i < 65; i++) oversized.add(new ItemStack(net.minecraft.world.item.Items.IRON_INGOT));
+        try {
+            copyStacks(oversized);
+        } catch (IllegalArgumentException expected) {
+            oversizedRejected = true;
+        }
+        boolean nullRejected = false;
+        try {
+            copyStacks(java.util.Arrays.asList(source, null));
+        } catch (IllegalArgumentException expected) {
+            nullRejected = true;
+        }
+        return sourceIsolated && returnedIsolated && emptyFiltered.isEmpty()
+                && oversizedRejected && nullRejected;
     }
 
     /** Verify reservation, rollback, commit, owner checks and single active claim semantics. */
