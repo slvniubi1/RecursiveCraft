@@ -214,7 +214,16 @@ public final class VanillaFurnaceLifecycleAdapter
         int currentCount = currentOutput.isEmpty() ? 0 : currentOutput.getCount();
         int baselineCount = baseline.isEmpty() ? 0 : baseline.getCount();
         int produced = currentCount - baselineCount;
+        int consumedInput = prepared.input().getCount()
+                - (currentInput.isEmpty() ? 0 : currentInput.getCount());
+        long outputImpliedByInput = (long) consumedInput * prepared.outputPerCraft();
         int expected = prepared.output().getCount();
+        if (consumedInput < 0 || outputImpliedByInput != produced) {
+            long previouslyVerified = Math.min(prepared.crafts(),
+                    prepared.highestObservedProduced() / prepared.outputPerCraft());
+            return failed("输入消耗量与原版产物增量不一致，无法确认产物属于本任务；已停止自动提交",
+                    previouslyVerified);
+        }
         if (produced < 0 || produced > expected) {
             long previouslyVerified = Math.min(prepared.crafts(),
                     prepared.highestObservedProduced() / prepared.outputPerCraft());
