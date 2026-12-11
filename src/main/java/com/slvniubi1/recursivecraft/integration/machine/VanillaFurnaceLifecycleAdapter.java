@@ -1,0 +1,242 @@
+package com.slvniubi1.recursivecraft.integration.machine;
+
+import com.slvniubi1.recursivecraft.integration.RefinedStorageMachineMaterialSource;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.level.block.entity.AbstractFurnaceBlockEntity;
+import net.minecraft.world.level.block.entity.BlockEntity;
+
+import java.util.List;
+
+/**
+ * Single-craft lifecycle adapter for vanilla furnace-family machines.
+ *
+ * <p>Materials are withdrawn from exactly one nearby RS network through the
+ * transactional source, inserted into an empty native input slot, and then
+ * processed only by Minecraft's normal furnace tick. This adapter never writes
+ * to the output slot or manufactures an output.</p>
+ *
+ * <p>The first implementation intentionally limits each task to one recipe
+ * operation. Multi-craft batching and automatic fuel withdrawal are separate
+ * follow-up stages.</p>
+ */
+public final class VanillaFurnaceLifecycleAdapter
+        implements MachineExecutionAdapterRegistry.LifecycleAdapter {
+
+    private static final long MAX_PROCESSING_TICKS = 12_000L;
+
+    private static final class Prepared implements MachineExecutionAdapterRegistry.PreparedOperation {
+        private final ItemStack input;
+        private final ItemStack output;
+        private final ItemStack initialOutput;
+        private final long preparedAt;
+
+        private Prepared(ItemStack input, ItemStack output, ItemStack initialOutput, long preparedAt) {
+            this.input = input.copy();
+            this.output = output.copy();
+            this.initialOutput = initialOutput.copy();
+            this.preparedAt = preparedAt;
+        }
+
+        private ItemStack input() { return input.copy(); }
+        private ItemStack output() { return output.copy(); }
+        private ItemStack initialOutput() { return initialOutput.copy(); }
+    }
+
+    @Override
+    public MachineExecutionAdapterRegistry.Preparation prepare(
+            ServerPlayer player, ServerLevel level, BlockPos pos, BlockEntity blockEntity,
+            MachineExecutionAdapterRegistry.Request request) {
+        AbstractFurnaceBlockEntity furnace = furnace(blockEntity);
+        if (furnace == null || request == null) {
+            return rejected(MachineExecutionAdapterRegistry.Status.TARGET_INVALID,
+                    "目标不是原版熔炉、高炉或烟熏炉");
+        }
+        List<ItemStack> inputs = request.expectedInputs();
+        List<ItemStack> outputs = request.expectedOutputs();
+        if (inputs.size() != 1 || outputs.size() != 1
+                || inputs.get(0).getCount() != 1) {
+            return rejected(MachineExecutionAdapterRegistry.Status.RECIPE_UNAVAILABLE,
+                    "当前原版机器执行阶段仅支持单次、单原料、单产物配方");
+        }
+
+        ResourceLocation blockId = BuiltInRegistries.BLOCK.getKey(furnace.getBlockState().getBlock());
+        var snapshot = MachineRecipeAdapterRegistry.inspect(player, level, pos, blockId, furnace);
+        if (snapshot == null) {
+            return rejected(MachineExecutionAdapterRegistry.Status.ADAPTER_UNAVAILABLE,
+                    "未找到该机器的只读配方目录");
+        }
+        VanillaFurnacePreflight.Result preflight = VanillaFurnacePreflight.inspect(
+                furnace, request, snapshot.availableRecipes());
+        if (!preflight.ready()) {
+            return rejected(mapStatus(preflight.status()), preflight.message());
+        }
+
+        MachineRecipeAdapterRegistry.Recipe recipe = snapshot.availableRecipes().stream()
+                .filter(candidate -> candidate.id().equals(request.recipeId()))
+                .findFirst().orElse(null);
+        if (recipe == null || recipe.ingredients().size() != 1
+                || recipe.results().size() != 1
+                || recipe.ingredients().get(0).count() != inputs.get(0).getCount()
+                || recipe.results().get(0).getCount() != outputs.get(0).getCount()) {
+            return rejected(MachineExecutionAdapterRegistry.Status.RECIPE_UNAVAILABLE,
+                    "当前任务数量与原版机器配方的单次产出不一致");
+        }
+
+        RefinedStorageMachineMaterialSource source =
+                RefinedStorageMachineMaterialSource.nearby(level, pos);
+        if (source == null) {
+            return rejected(MachineExecutionAdapterRegistry.Status.INPUTS_UNAVAILABLE,
+                    "机器附近必须恰好存在一个已加载的 RS 网络；未找到或网络存在歧义");
+        }
+        if (!sameExact(source.simulateExtract(inputs.get(0)), inputs.get(0))) {
+            return rejected(MachineExecutionAdapterRegistry.Status.INPUTS_UNAVAILABLE,
+                    "RS 网络无法提供完整且组件完全匹配的原料");
+        }
+
+        return new MachineExecutionAdapterRegistry.Preparation(
+                MachineExecutionAdapterRegistry.Status.SUCCESS,
+                new Prepared(inputs.get(0), outputs.get(0), furnace.getItem(2), level.getGameTime()),
+                "原料、配方、燃料、产物空间及唯一 RS 网络预检通过");
+    }
+
+    @Override
+    public MachineExecutionAdapterRegistry.StartResult start(
+            ServerPlayer player, ServerLevel level, BlockPos pos, BlockEntity blockEntity,
+            MachineExecutionAdapterRegistry.Request request,
+            MachineExecutionAdapterRegistry.PreparedOperation operation) {
+        AbstractFurnaceBlockEntity furnace = furnace(blockEntity);
+        if (furnace == null || !(operation instanceof Prepared prepared)) {
+            return new MachineExecutionAdapterRegistry.StartResult(false, "熔炉执行上下文无效");
+        }
+
+        // Repeat all volatile destination checks immediately before extraction.
+        if (!furnace.getItem(0).isEmpty()
+                || !furnace.canPlaceItem(0, prepared.input())
+                || !AbstractFurnaceBlockEntity.isFuel(furnace.getItem(1))
+                || !outputStillMatches(furnace.getItem(2), prepared.initialOutput(), prepared.output())) {
+            return new MachineExecutionAdapterRegistry.StartResult(false,
+                    "投料前机器槽位发生变化，未提取 RS 原料");
+        }
+
+        RefinedStorageMachineMaterialSource source =
+                RefinedStorageMachineMaterialSource.nearby(level, pos);
+        if (source == null) {
+            return new MachineExecutionAdapterRegistry.StartResult(false,
+                    "投料时 RS 网络不可用或存在歧义");
+        }
+
+        MachineMaterialTransaction.Result transfer = MachineMaterialTransaction.transfer(
+                source, new VanillaFurnaceInputDestination(furnace), prepared.input());
+        if (!transfer.successful()) {
+            String detail = transfer.message();
+            if (!transfer.recoveryItems().isEmpty()) {
+                detail += "；存在待恢复物品 " + transfer.recoveryItems().stream()
+                        .mapToInt(ItemStack::getCount).sum() + " 个，必须人工核对";
+            }
+            return new MachineExecutionAdapterRegistry.StartResult(false, detail);
+        }
+        return new MachineExecutionAdapterRegistry.StartResult(true,
+                "已从 RS 提取真实原料并投入原版机器，等待原生加工");
+    }
+
+    @Override
+    public MachineExecutionAdapterRegistry.TickResult tick(
+            ServerPlayer player, ServerLevel level, BlockPos pos, BlockEntity blockEntity,
+            MachineExecutionAdapterRegistry.Request request,
+            MachineExecutionAdapterRegistry.PreparedOperation operation) {
+        AbstractFurnaceBlockEntity furnace = furnace(blockEntity);
+        if (furnace == null || !(operation instanceof Prepared prepared)) {
+            return failed("熔炉执行会话无效");
+        }
+
+        ItemStack currentInput = furnace.getItem(0);
+        if (!currentInput.isEmpty() && !sameExact(currentInput, prepared.input())) {
+            return failed("加工期间输入槽被外部修改，已停止自动认领产物");
+        }
+
+        ItemStack currentOutput = furnace.getItem(2);
+        ItemStack baseline = prepared.initialOutput();
+        if (!baseline.isEmpty()) {
+            if (!sameItemAndComponents(currentOutput, baseline)
+                    || currentOutput.getCount() < baseline.getCount()) {
+                return failed("加工期间产物槽被外部修改，无法证明产物归属");
+            }
+        } else if (!currentOutput.isEmpty()
+                && !sameItemAndComponents(currentOutput, prepared.output())) {
+            return failed("加工期间产物槽出现非预期物品");
+        }
+
+        int currentCount = currentOutput.isEmpty() ? 0 : currentOutput.getCount();
+        int baselineCount = baseline.isEmpty() ? 0 : baseline.getCount();
+        int produced = currentCount - baselineCount;
+        int expected = prepared.output().getCount();
+        if (produced < 0 || produced > expected) {
+            return failed("原版机器实际产物数量超出本任务预期");
+        }
+
+        if (currentInput.isEmpty() && produced == expected) {
+            ItemStack actual = prepared.output();
+            actual.setCount(produced);
+            return new MachineExecutionAdapterRegistry.TickResult(
+                    MachineExecutionAdapterRegistry.TickResult.Phase.COMPLETED,
+                    1, List.of(actual), "原版机器加工完成，产物增量已核验");
+        }
+
+        if (level.getGameTime() - prepared.preparedAt > MAX_PROCESSING_TICKS) {
+            return failed("等待原版机器加工超时；保留机器现状，不自动取走物品");
+        }
+        return new MachineExecutionAdapterRegistry.TickResult(
+                MachineExecutionAdapterRegistry.TickResult.Phase.RUNNING,
+                0, List.of(), currentInput.isEmpty()
+                        ? "原料已消耗，等待核对原版产物"
+                        : "原版机器正在加工");
+    }
+
+    private static AbstractFurnaceBlockEntity furnace(BlockEntity blockEntity) {
+        return blockEntity instanceof AbstractFurnaceBlockEntity value ? value : null;
+    }
+
+    private static boolean outputStillMatches(ItemStack current, ItemStack baseline, ItemStack expected) {
+        if (baseline.isEmpty()) {
+            return current.isEmpty() || sameItemAndComponents(current, expected);
+        }
+        return sameItemAndComponents(current, baseline)
+                && current.getCount() >= baseline.getCount();
+    }
+
+    private static boolean sameExact(ItemStack first, ItemStack second) {
+        return sameItemAndComponents(first, second) && first.getCount() == second.getCount();
+    }
+
+    private static boolean sameItemAndComponents(ItemStack first, ItemStack second) {
+        return first != null && second != null && !first.isEmpty() && !second.isEmpty()
+                && ItemStack.isSameItemSameComponents(first, second);
+    }
+
+    private static MachineExecutionAdapterRegistry.Preparation rejected(
+            MachineExecutionAdapterRegistry.Status status, String message) {
+        return new MachineExecutionAdapterRegistry.Preparation(status, null, message);
+    }
+
+    private static MachineExecutionAdapterRegistry.Status mapStatus(VanillaFurnacePreflight.Status status) {
+        return switch (status) {
+            case MACHINE_BUSY -> MachineExecutionAdapterRegistry.Status.MACHINE_BUSY;
+            case INPUT_INSUFFICIENT, INPUT_MISMATCH, FUEL_MISSING, FUEL_INVALID ->
+                    MachineExecutionAdapterRegistry.Status.INPUTS_UNAVAILABLE;
+            case OUTPUT_BLOCKED -> MachineExecutionAdapterRegistry.Status.OUTPUT_BLOCKED;
+            case RECIPE_MISMATCH, UNSUPPORTED_BATCH ->
+                    MachineExecutionAdapterRegistry.Status.RECIPE_UNAVAILABLE;
+            default -> MachineExecutionAdapterRegistry.Status.PREPARATION_FAILED;
+        };
+    }
+
+    private static MachineExecutionAdapterRegistry.TickResult failed(String message) {
+        return new MachineExecutionAdapterRegistry.TickResult(
+                MachineExecutionAdapterRegistry.TickResult.Phase.FAILED, 0, List.of(), message);
+    }
+}
