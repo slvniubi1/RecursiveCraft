@@ -262,6 +262,13 @@ public final class MachineExecutionTaskManager {
             var validation = com.slvniubi1.recursivecraft.integration.machine.MachineTargetValidator
                     .validateForExecution(player, pending.step().machineTarget());
             if (!validation.valid()) {
+                // A chunk unloading is not proof that the native machine operation
+                // failed. Keep its live adapter session and resume polling when the
+                // already-loaded target becomes available again; never force-load it.
+                if (validation.status()
+                        == com.slvniubi1.recursivecraft.integration.machine.MachineTargetValidator.Status.CHUNK_UNLOADED) {
+                    continue;
+                }
                 fail(task.id(), now, "加工期间机器目标失效：" + validation.status());
                 return 1;
             }
