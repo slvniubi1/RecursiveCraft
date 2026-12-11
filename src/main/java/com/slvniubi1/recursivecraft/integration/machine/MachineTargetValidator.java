@@ -37,7 +37,25 @@ public final class MachineTargetValidator {
 
     private MachineTargetValidator() {}
 
+    /**
+     * Validate a target for a newly requested operation. The player must still be
+     * in the machine's dimension when initially enqueueing work.
+     */
     public static Result validate(ServerPlayer player, RecipeStep.MachineTarget target) {
+        return validate(player, target, true);
+    }
+
+    /**
+     * Validate an already-authorized bound machine independently of the player's
+     * current dimension. Native machine work may continue after the owner walks
+     * away or travels; binding, loaded-chunk and block-identity checks still apply.
+     */
+    public static Result validateForExecution(ServerPlayer player, RecipeStep.MachineTarget target) {
+        return validate(player, target, false);
+    }
+
+    private static Result validate(ServerPlayer player, RecipeStep.MachineTarget target,
+                                   boolean requirePlayerDimension) {
         if (player == null || target == null || target.name() == null
                 || target.dimension() == null || target.pos() == null || target.blockId() == null) {
             return new Result(Status.INVALID_TARGET, null, null);
@@ -50,7 +68,8 @@ public final class MachineTargetValidator {
                         && machine.blockId().equals(target.blockId()));
         if (!stillBound) return new Result(Status.BINDING_MISSING, null, null);
 
-        if (!player.level().dimension().location().equals(target.dimension())) {
+        if (requirePlayerDimension
+                && !player.level().dimension().location().equals(target.dimension())) {
             return new Result(Status.WRONG_DIMENSION, null, null);
         }
 
