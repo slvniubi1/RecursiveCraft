@@ -112,7 +112,59 @@ public final class MachineExecutionAdapterRegistry {
                                 PreparedOperation prepared);
     }
 
+    /**
+     * Multi-tick contract for machines whose native processing takes time.
+     * Implementations must move real ingredients into the machine in start(),
+     * then observe native machine progress in tick(); they must not synthesize
+     * outputs or advance progress themselves.
+     */
+    public interface LifecycleAdapter {
+        Preparation prepare(ServerPlayer player, ServerLevel level, BlockPos pos,
+                            BlockEntity blockEntity, Request request);
+
+        StartResult start(ServerPlayer player, ServerLevel level, BlockPos pos,
+                          BlockEntity blockEntity, Request request,
+                          PreparedOperation prepared);
+
+        TickResult tick(ServerPlayer player, ServerLevel level, BlockPos pos,
+                        BlockEntity blockEntity, Request request,
+                        PreparedOperation prepared);
+
+        default void cancel(ServerPlayer player, ServerLevel level, BlockPos pos,
+                            BlockEntity blockEntity, Request request,
+                            PreparedOperation prepared) {
+            // Cancellation is opt-in. A default no-op never removes items from a machine.
+        }
+    }
+
+    public record StartResult(boolean started, String message) {
+        public StartResult {
+            message = message == null ? "" : message;
+        }
+    }
+
+    public record TickResult(Phase phase, long completedCrafts,
+                             List<ItemStack> outputs, String message) {
+        public enum Phase { RUNNING, COMPLETED, FAILED }
+
+        public TickResult {
+            if (phase == null) phase = Phase.FAILED;
+            if (completedCrafts < 0 || completedCrafts > 99_999) {
+                throw new IllegalArgumentException("completedCrafts outside supported bounds");
+            }
+            outputs = copy(outputs);
+            message = message == null ? "" : message;
+        }
+
+        @Override
+        public List<ItemStack> outputs() {
+            return copy(outputs);
+        }
+    }
+
     private static final Map<ResourceLocation, Adapter> ADAPTERS = new ConcurrentHashMap<>();
+    private static final Map<ResourceLocation, LifecycleAdapter> LIFECYCLE_ADAPTERS =
+            new ConcurrentHashMap<>();
 
     private MachineExecutionAdapterRegistry() {}
 
@@ -124,7 +176,25 @@ public final class MachineExecutionAdapterRegistry {
     }
 
     public static boolean supports(ResourceLocation blockId) {
-        return blockId != null && ADAPTERS.containsKey(blockId);
+        return blockId != null && (ADAPTERS.containsKey(blockId)
+                || LIFECYCLE_ADAPTERS.containsKey(blockId));
+    }
+
+    /** Register a native multi-tick adapter without changing synchronous adapters. */
+    public static void registerLifecycle(ResourceLocation blockId, LifecycleAdapter adapter) {
+        if (blockId == null || adapter == null) {
+            throw new IllegalArgumentException("lifecycle adapter arguments");
+        }
+        LIFECYCLE_ADAPTERS.put(blockId, adapter);
+        ADAPTERS.remove(blockId);
+    }
+
+    public static boolean supportsLifecycle(ResourceLocation blockId) {
+        return blockId != null && LIFECYCLE_ADAPTERS.containsKey(blockId);
+    }
+
+    public static LifecycleAdapter lifecycleAdapter(ResourceLocation blockId) {
+        return blockId == null ? null : LIFECYCLE_ADAPTERS.get(blockId);
     }
 
     /** Convert a machine row from CraftPlanner directly into an execution request. */
