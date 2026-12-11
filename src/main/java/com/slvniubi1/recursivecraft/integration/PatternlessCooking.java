@@ -48,7 +48,7 @@ final class PatternlessCooking {
                 plan.available, Math.max(0, crafts - plan.available), crafts));
         return AutocraftPreview.of(crafts <= plan.maxCrafts
                 ? AutocraftPreview.Type.SUCCESS : AutocraftPreview.Type.MISSING,
-                entries, safeAdd(current, plan.maxCrafts * (long) plan.output.getCount()));
+                entries, safeAdd(current, safeMultiply(plan.maxCrafts, plan.output.getCount())));
     }
 
     static AutocraftResult submit(Network network, ServerLevel level, Item target,
@@ -113,39 +113,43 @@ final class PatternlessCooking {
             }
         }
         long current = stock.getOrDefault(target, 0L);
-        Plan plan;
-        plan = find(level, target, stock, current, RecipeType.SMELTING);
-        if (plan != null) return plan;
-        plan = find(level, target, stock, current, RecipeType.BLASTING);
-        if (plan != null) return plan;
-        plan = find(level, target, stock, current, RecipeType.SMOKING);
-        if (plan != null) return plan;
-        plan = find(level, target, stock, current, RecipeType.CAMPFIRE_COOKING);
-        if (plan != null) return plan;
-        return find(level, target, stock, current, RecipeType.STONECUTTING);
+        Plan best = null;
+        best = betterPlan(best, find(level, target, stock, current, RecipeType.SMELTING));
+        best = betterPlan(best, find(level, target, stock, current, RecipeType.BLASTING));
+        best = betterPlan(best, find(level, target, stock, current, RecipeType.SMOKING));
+        best = betterPlan(best, find(level, target, stock, current, RecipeType.CAMPFIRE_COOKING));
+        best = betterPlan(best, find(level, target, stock, current, RecipeType.STONECUTTING));
+        return best;
     }
 
     private static <T extends Recipe<SingleRecipeInput>> Plan find(
             ServerLevel level, Item target, Map<Item, Long> stock, long current, RecipeType<T> type) {
+        Plan best = null;
         for (RecipeHolder<T> holder : level.getRecipeManager().getAllRecipesFor(type)) {
             T recipe = holder.value();
             ItemStack result = recipe.getResultItem(level.registryAccess());
             if (result.isEmpty() || result.getItem() != target) continue;
             List<Ingredient> ingredients = recipe.getIngredients();
-            if (ingredients.isEmpty()) continue;
+            if (ingredients.size() != 1) continue;
             Ingredient ingredient = ingredients.get(0);
             for (ItemStack candidate : ingredient.getItems()) {
                 if (candidate.isEmpty()) continue;
                 long available = stock.getOrDefault(candidate.getItem(), 0L);
-                if (available <= 0) continue;
-                SingleRecipeInput input = new SingleRecipeInput(new ItemStack(candidate.getItem()));
+                if (available <= 0 || (best != null && available <= best.available)) continue;
+                SingleRecipeInput input = new SingleRecipeInput(candidate.copyWithCount(1));
                 if (!recipe.matches(input, level)) continue;
                 ItemStack assembled = recipe.assemble(input, level.registryAccess());
                 if (assembled.isEmpty() || assembled.getItem() != target) continue;
-                return new Plan(candidate.getItem(), assembled.copy(), current, available, available);
+                best = new Plan(candidate.getItem(), assembled.copy(), current, available, available);
             }
         }
-        return null;
+        return best;
+    }
+
+    private static Plan betterPlan(Plan current, Plan candidate) {
+        if (candidate == null) return current;
+        if (current == null || candidate.available > current.available) return candidate;
+        return current;
     }
 
     private static long stored(Network network, Item target) {
@@ -160,5 +164,9 @@ final class PatternlessCooking {
 
     private static long safeAdd(long a, long b) {
         return b > 0 && a > Long.MAX_VALUE - b ? Long.MAX_VALUE : a + b;
+    }
+
+    private static long safeMultiply(long a, long b) {
+        return a <= 0 || b <= 0 ? 0 : a > Long.MAX_VALUE / b ? Long.MAX_VALUE : a * b;
     }
 }
