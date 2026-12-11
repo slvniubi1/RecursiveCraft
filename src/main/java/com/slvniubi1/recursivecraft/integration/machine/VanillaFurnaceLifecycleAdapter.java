@@ -35,7 +35,7 @@ public final class VanillaFurnaceLifecycleAdapter
         private final ItemStack initialOutput;
         private long startedAt = -1L;
 
-        private Prepared(ItemStack input, ItemStack output, ItemStack initialOutput, long preparedAt) {
+        private Prepared(ItemStack input, ItemStack output, ItemStack initialOutput) {
             this.input = input.copy();
             this.output = output.copy();
             this.initialOutput = initialOutput.copy();
@@ -102,7 +102,7 @@ public final class VanillaFurnaceLifecycleAdapter
 
         return new MachineExecutionAdapterRegistry.Preparation(
                 MachineExecutionAdapterRegistry.Status.SUCCESS,
-                new Prepared(inputs.get(0), outputs.get(0), furnace.getItem(2), level.getGameTime()),
+                new Prepared(inputs.get(0), outputs.get(0), furnace.getItem(2)),
                 "原料、配方、燃料、产物空间及唯一 RS 网络预检通过");
     }
 
