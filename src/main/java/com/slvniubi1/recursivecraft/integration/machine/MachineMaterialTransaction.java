@@ -112,13 +112,18 @@ public final class MachineMaterialTransaction {
                 return result(Status.SOURCE_UNAVAILABLE, List.of(),
                         "外部库存无法按请求数量提供完全匹配的原料");
             }
+        } catch (Throwable error) {
+            return result(Status.SOURCE_UNAVAILABLE, List.of(),
+                    "单批库存预检接口异常，未执行真实提取");
+        }
+        try {
             if (!destination.canAccept(wanted.copy())) {
                 return result(Status.DESTINATION_BLOCKED, List.of(),
                         "机器输入槽无法完整接收本批原料");
             }
         } catch (Throwable error) {
-            return result(Status.SOURCE_UNAVAILABLE, List.of(),
-                    "单批投料预检接口异常，未执行真实提取");
+            return result(Status.DESTINATION_BLOCKED, List.of(),
+                    "机器输入槽预检接口异常，未执行真实提取");
         }
 
         ItemStack extracted;
@@ -258,6 +263,11 @@ public final class MachineMaterialTransaction {
                             "外部库存无法完整提供累计原料数量");
                 }
             }
+        } catch (Throwable error) {
+            return result(Status.SOURCE_UNAVAILABLE, List.of(),
+                    "批量库存预检接口异常，未提取任何原料");
+        }
+        try {
             for (int i = 0; i < wanted.size(); i++) {
                 if (!destinations.get(i).canAccept(wanted.get(i).copy())) {
                     return result(Status.DESTINATION_BLOCKED, List.of(),
@@ -265,8 +275,8 @@ public final class MachineMaterialTransaction {
                 }
             }
         } catch (Throwable error) {
-            return result(Status.SOURCE_UNAVAILABLE, List.of(),
-                    "批量投料预检接口异常，未提取任何原料");
+            return result(Status.DESTINATION_BLOCKED, List.of(),
+                    "批量机器输入槽预检接口异常，未提取任何原料");
         }
 
         List<ItemStack> extracted = new ArrayList<>(wanted.size());

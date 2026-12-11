@@ -131,7 +131,15 @@ public record MachineExecutionTask(
 
     /** Reject unknown schemas, malformed identifiers, states and invalid counters. */
     public static Optional<MachineExecutionTask> loadSnapshot(CompoundTag tag) {
-        if (tag == null || tag.getInt("schema") != 1) return Optional.empty();
+        if (tag == null || tag.getInt("schema") != 1
+                || !tag.contains("id") || !tag.contains("owner")
+                || !tag.contains("dimension") || !tag.contains("block")
+                || !tag.contains("recipe") || !tag.contains("state")
+                || !tag.contains("totalCrafts") || !tag.contains("completedCrafts")
+                || !tag.contains("createdTick") || !tag.contains("updatedTick")
+                || !tag.contains("x") || !tag.contains("y") || !tag.contains("z")) {
+            return Optional.empty();
+        }
         try {
             UUID id = UUID.fromString(tag.getString("id"));
             UUID owner = UUID.fromString(tag.getString("owner"));

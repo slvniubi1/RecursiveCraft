@@ -64,17 +64,17 @@ public final class MachineExecutionTaskManager {
     public static void savePlayerTasks(ServerPlayer player) {
         if (player == null || player.getServer() == null || !player.getServer().isSameThread()) return;
         ListTag snapshots = new ListTag();
-        TASKS.values().stream()
+        List<MachineExecutionTask> owned = TASKS.values().stream()
                 .filter(task -> task.owner().equals(player.getUUID()))
                 .sorted(Comparator.comparingLong(MachineExecutionTask::createdTick)
                         .thenComparing(task -> task.id().toString()))
-                .skip(Math.max(0, TASKS.values().stream()
-                        .filter(task -> task.owner().equals(player.getUUID())).count() - MAX_TASKS))
-                .forEach(task -> {
-                    CompoundTag entry = new CompoundTag();
-                    entry.put("snapshot", task.saveSnapshot());
-                    snapshots.add(entry);
-                });
+                .toList();
+        int firstRetained = Math.max(0, owned.size() - MAX_TASKS);
+        for (int index = firstRetained; index < owned.size(); index++) {
+            CompoundTag entry = new CompoundTag();
+            entry.put("snapshot", owned.get(index).saveSnapshot());
+            snapshots.add(entry);
+        }
         player.getPersistentData().put(PERSISTED_TASKS_KEY, snapshots);
     }
 
@@ -88,6 +88,7 @@ public final class MachineExecutionTaskManager {
         ListTag snapshots = player.getPersistentData().getList(PERSISTED_TASKS_KEY, Tag.TAG_COMPOUND);
         long now = Math.max(0, player.serverLevel().getGameTime());
         int restored = 0;
+        java.util.Set<UUID> seenTaskIds = new java.util.HashSet<>();
         for (int i = 0; i < snapshots.size() && restored < MAX_TASKS_PER_OWNER * 8; i++) {
             CompoundTag entry = snapshots.getCompound(i);
             if (!entry.contains("snapshot", Tag.TAG_COMPOUND)) continue;
@@ -95,7 +96,7 @@ public final class MachineExecutionTaskManager {
                     MachineExecutionTask.loadSnapshot(entry.getCompound("snapshot"));
             if (decoded.isEmpty()) continue;
             MachineExecutionTask task = decoded.get();
-            if (!task.owner().equals(player.getUUID())) continue;
+            if (!task.owner().equals(player.getUUID()) || !seenTaskIds.add(task.id())) continue;
             if (!task.terminal() || task.state() == MachineExecutionTask.State.COMPLETED) {
                 task = new MachineExecutionTask(task.id(), task.owner(), task.dimension(),
                         task.position(), task.blockId(), task.recipeId(), task.totalCrafts(),

@@ -154,9 +154,11 @@ public final class MachineExecutionAdapterRegistry {
         public boolean matchesInputs(List<ItemStack> expectedInputs) {
             if (expectedInputs == null || expectedInputs.isEmpty()
                     || destinations.size() != expectedInputs.size()) return false;
-            for (ItemStack stack : expectedInputs) {
+            for (int index = 0; index < expectedInputs.size(); index++) {
+                ItemStack stack = expectedInputs.get(index);
                 if (stack == null || stack.isEmpty()
-                        || stack.getCount() > stack.getMaxStackSize()) return false;
+                        || stack.getCount() > stack.getMaxStackSize()
+                        || destinations.get(index) == null) return false;
             }
             return true;
         }

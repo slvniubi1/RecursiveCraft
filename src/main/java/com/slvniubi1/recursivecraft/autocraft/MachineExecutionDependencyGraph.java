@@ -2,6 +2,8 @@ package com.slvniubi1.recursivecraft.autocraft;
 
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -34,8 +36,14 @@ public final class MachineExecutionDependencyGraph {
 
     private MachineExecutionDependencyGraph(Map<UUID, Set<UUID>> source) {
         Map<UUID, Set<UUID>> copy = new LinkedHashMap<>();
-        source.forEach((task, deps) -> copy.put(task, Set.copyOf(deps)));
-        this.prerequisites = Map.copyOf(copy);
+        source.keySet().stream().sorted(Comparator.comparing(UUID::toString)).forEach(task -> {
+            Set<UUID> orderedDependencies = new LinkedHashSet<>();
+            source.getOrDefault(task, Set.of()).stream()
+                    .sorted(Comparator.comparing(UUID::toString))
+                    .forEach(orderedDependencies::add);
+            copy.put(task, Collections.unmodifiableSet(orderedDependencies));
+        });
+        this.prerequisites = Collections.unmodifiableMap(copy);
     }
 
     public static MachineExecutionDependencyGraph empty() {
@@ -78,7 +86,7 @@ public final class MachineExecutionDependencyGraph {
             if (!visited.add(current)) continue;
             pending.addAll(prerequisitesOf(current));
         }
-        return Set.copyOf(visited);
+        return Collections.unmodifiableSet(new LinkedHashSet<>(visited));
     }
 
     /** Return every direct downstream task in stable insertion-independent order. */
@@ -88,7 +96,7 @@ public final class MachineExecutionDependencyGraph {
         prerequisites.forEach((downstream, upstreams) -> {
             if (upstreams.contains(taskId)) result.add(downstream);
         });
-        return Set.copyOf(result);
+        return Collections.unmodifiableSet(new LinkedHashSet<>(result));
     }
 
     /** Return all descendants breadth-first; bounded by MAX_TASKS. */
@@ -101,7 +109,7 @@ public final class MachineExecutionDependencyGraph {
             if (!visited.add(current)) continue;
             pending.addAll(dependantsOf(current));
         }
-        return Set.copyOf(visited);
+        return Collections.unmodifiableSet(new LinkedHashSet<>(visited));
     }
 
     /** Remove a terminal task only after callers have handled its descendants. */
