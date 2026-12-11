@@ -397,6 +397,8 @@ public final class MachineMaterialTransaction {
         private boolean partialExtract;
         private boolean refuseRestore;
         private boolean throwOnExtract;
+        private int extractsBeforeThrow = -1;
+        private boolean throwOnRestore;
 
         private TestSource(ItemStack template, int count) {
             this.template = template.copy();
@@ -412,7 +414,7 @@ public final class MachineMaterialTransaction {
 
         @Override
         public ItemStack extract(ItemStack requested) {
-            if (throwOnExtract) {
+            if (throwOnExtract || (extractsBeforeThrow >= 0 && extractsBeforeThrow-- == 0)) {
                 if (count > 0) count--;
                 throw new IllegalStateException("simulated extraction failure");
             }
@@ -426,6 +428,7 @@ public final class MachineMaterialTransaction {
 
         @Override
         public ItemStack restore(ItemStack stack) {
+            if (throwOnRestore) throw new IllegalStateException("simulated restore failure");
             if (refuseRestore) return stack.copy();
             count += stack.getCount();
             return ItemStack.EMPTY;
@@ -438,6 +441,8 @@ public final class MachineMaterialTransaction {
         private boolean partialInsert;
         private boolean throwOnInsert;
         private boolean partialRemove;
+        private boolean wrongRemove;
+        private boolean throwOnRemove;
 
         @Override
         public boolean canAccept(ItemStack stack) {
@@ -460,11 +465,13 @@ public final class MachineMaterialTransaction {
 
         @Override
         public ItemStack remove(ItemStack expected) {
+            if (throwOnRemove) throw new IllegalStateException("simulated removal failure");
             int removed = Math.min(count, expected.getCount());
             if (partialRemove && removed > 1) removed--;
             count -= removed;
             ItemStack result = expected.copy();
             result.setCount(removed);
+            if (wrongRemove) result = new ItemStack(net.minecraft.world.item.Items.GOLD_INGOT, removed);
             return result;
         }
     }
@@ -575,10 +582,50 @@ public final class MachineMaterialTransaction {
         boolean partialRemoveRequiresRecovery = partialRemove.status() == Status.RECOVERY_REQUIRED
                 && partialRemoveSource.count == 15 && partialRemoveSecond.count == 1;
 
+
+        TestSource secondExtractThrowSource = new TestSource(iron, 16);
+        secondExtractThrowSource.extractsBeforeThrow = 1;
+        Result secondExtractThrow = transferAll(secondExtractThrowSource,
+                List.of(new TestDestination(), new TestDestination()), List.of(iron, iron));
+        boolean secondExtractThrowSafe = secondExtractThrow.status() == Status.RECOVERY_REQUIRED
+                && secondExtractThrowSource.count == 15;
+
+        TestSource wrongRemoveSource = new TestSource(iron, 16);
+        TestDestination wrongRemoveFirst = new TestDestination();
+        TestDestination wrongRemoveSecond = new TestDestination();
+        wrongRemoveSecond.partialInsert = true;
+        wrongRemoveSecond.wrongRemove = true;
+        Result wrongRemove = transferAll(wrongRemoveSource,
+                List.of(wrongRemoveFirst, wrongRemoveSecond), List.of(iron, iron));
+        boolean wrongRemoveRequiresRecovery = wrongRemove.status() == Status.RECOVERY_REQUIRED
+                && wrongRemoveSource.count == 15;
+
+        TestSource restoreThrowSource = new TestSource(iron, 16);
+        TestDestination restoreThrowFirst = new TestDestination();
+        TestDestination restoreThrowSecond = new TestDestination();
+        restoreThrowSecond.partialInsert = true;
+        restoreThrowSource.throwOnRestore = true;
+        Result restoreThrow = transferAll(restoreThrowSource,
+                List.of(restoreThrowFirst, restoreThrowSecond), List.of(iron, iron));
+        boolean restoreThrowRequiresRecovery = restoreThrow.status() == Status.RECOVERY_REQUIRED
+                && !restoreThrow.recoveryItems().isEmpty();
+
+        TestSource removeThrowSource = new TestSource(iron, 16);
+        TestDestination removeThrowFirst = new TestDestination();
+        TestDestination removeThrowSecond = new TestDestination();
+        removeThrowSecond.partialInsert = true;
+        removeThrowSecond.throwOnRemove = true;
+        Result removeThrow = transferAll(removeThrowSource,
+                List.of(removeThrowFirst, removeThrowSecond), List.of(iron, iron));
+        boolean removeThrowRequiresRecovery = removeThrow.status() == Status.RECOVERY_REQUIRED
+                && removeThrowSecond.count > 0;
+
         return comparisons && successOk && partialExtractionRolledBack
                 && partialInsertionRolledBack && recoveryRequired && blockedBeforeExtraction
                 && batchSuccessOk && batchRollbackOk && batchPreflightOk
                 && aggregateShortRejected && extractThrowSafe && insertThrowSafe
-                && partialRemoveRequiresRecovery;
+                && partialRemoveRequiresRecovery && secondExtractThrowSafe
+                && wrongRemoveRequiresRecovery && restoreThrowRequiresRecovery
+                && removeThrowRequiresRecovery;
     }
 }
