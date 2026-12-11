@@ -402,7 +402,11 @@ public final class MachineExecutionTaskManager {
                     }
                     available.removeIf(ItemStack::isEmpty);
                 }
-                return remaining == 0 ? requested.copy() : ItemStack.EMPTY;
+                int extractedCount = requested.getCount() - remaining;
+                if (extractedCount <= 0) return ItemStack.EMPTY;
+                ItemStack actual = requested.copy();
+                actual.setCount(extractedCount);
+                return actual;
             }
 
             @Override
