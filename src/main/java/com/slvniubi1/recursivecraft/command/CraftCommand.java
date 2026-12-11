@@ -405,6 +405,14 @@ public final class CraftCommand {
                 source.sendSuccess(() -> Component.literal("   用 /rccraft tasks 查看进度")
                         .withStyle(ChatFormatting.DARK_GRAY), false);
             }
+            case ALREADY_SATISFIED -> {
+                long stored = 0L;
+                try { stored = Long.parseLong(result.detail()); } catch (NumberFormatException ignored) { }
+                final long available = stored;
+                source.sendSuccess(() -> Component.literal("✓ 网络已有 " + name + " ×" + available
+                                + "，满足请求 ×" + count + "，无需合成")
+                        .withStyle(ChatFormatting.GREEN), false);
+            }
             case ALREADY_RUNNING -> {
                 source.sendSuccess(() -> Component.literal("○ 已有同类任务在运行，RS 会合并数量")
                         .withStyle(ChatFormatting.YELLOW), false);
