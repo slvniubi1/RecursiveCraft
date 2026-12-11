@@ -314,7 +314,9 @@ public final class MachineExecutionTaskManager {
         try {
             result = MachineMaterialTransaction.transferAll(source, destinations, requestedStacks);
         } catch (RuntimeException failure) {
-            rollbackOutputClaim(player, claim.token());
+            // The transaction may have mutated a destination before throwing.
+            // Keep the source claim locked rather than risk making those items claimable twice.
+            RECOVERY_HELD_CLAIMS.add(claim.token());
             return Optional.empty();
         }
         if (result.status() == MachineMaterialTransaction.Status.SUCCESS) {
@@ -400,6 +402,7 @@ public final class MachineExecutionTaskManager {
                 TASKS.put(taskId, task.transition(MachineExecutionTask.State.CANCELLED,
                         tick, "玩家取消"));
                 cleanupOperation(taskId);
+                fail(taskId, tick, "上游任务已取消，依赖链已安全终止");
                 return true;
             }
             if (task.state() != MachineExecutionTask.State.RUNNING) return false;
@@ -421,6 +424,7 @@ public final class MachineExecutionTaskManager {
                         tick, "玩家取消，机器已安全停止"));
                 cleanupOperation(taskId);
                 COMPLETED_OUTPUTS.remove(taskId);
+                fail(taskId, tick, "上游机器任务已安全取消，依赖链已终止");
                 return true;
             } catch (RuntimeException ignored) {
                 return false;
@@ -431,6 +435,11 @@ public final class MachineExecutionTaskManager {
     public static Optional<MachineExecutionTask> transition(
             UUID taskId, MachineExecutionTask.State next, long gameTick, String message) {
         if (taskId == null || next == null) return Optional.empty();
+        if (next == MachineExecutionTask.State.FAILED
+                || next == MachineExecutionTask.State.CANCELLED) {
+            fail(taskId, gameTick, message);
+            return Optional.ofNullable(TASKS.get(taskId));
+        }
         synchronized (TASKS) {
             MachineExecutionTask task = TASKS.get(taskId);
             if (task == null) return Optional.empty();
