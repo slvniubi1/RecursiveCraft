@@ -29,6 +29,7 @@ public final class RecursiveCraft {
         NeoForge.EVENT_BUS.addListener(this::onPlayerLoggedOut);
         NeoForge.EVENT_BUS.addListener(this::onPlayerLoggedIn);
         NeoForge.EVENT_BUS.addListener(this::onMachineTaskTick);
+        NeoForge.EVENT_BUS.addListener(this::onServerStartedPersistence);
         NeoForge.EVENT_BUS.addListener(this::onBindWorkstationBySneakUse);
         com.slvniubi1.recursivecraft.integration.machine.VanillaMachineReadIntegration.register();
         com.slvniubi1.recursivecraft.integration.machine.VanillaRemoteGuiIntegration.register();
@@ -260,6 +261,8 @@ public final class RecursiveCraft {
                 .MachineExecutionDependencyGraph.selfTest();
         boolean dependencyGraphPersistenceOk = com.slvniubi1.recursivecraft.autocraft
                 .MachineExecutionTaskManager.dependencyGraphPersistenceBoundarySelfTest();
+        boolean worldSnapshotBoundaryOk = com.slvniubi1.recursivecraft.autocraft
+                .MachineExecutionTaskManager.worldSnapshotBoundarySelfTest(server.registryAccess());
         boolean taskLifecycleOk = com.slvniubi1.recursivecraft.autocraft
                 .MachineExecutionTask.lifecycleSelfTest();
         boolean taskSnapshotRoundTripOk = taskLifecycleOk;
@@ -268,7 +271,7 @@ public final class RecursiveCraft {
         ok &= planRequestOk && lineRequestOk && invalidInputRejected && invalidCountRejected
                 && outputMatchingOk && outputCopyIsolationOk && outputClaimOk && outputClaimExpiryOk
                 && machineLeaseOk && dependencyGraphOk && dependencyGraphPersistenceOk
-                && taskLifecycleOk && schedulerCapacityOk;
+                && worldSnapshotBoundaryOk && taskLifecycleOk && schedulerCapacityOk;
         System.out.println("[RCC] machine execution boundary selftest: "
                 + (ok ? "OK" : "MISMATCH") + " planRequest=" + planRequestOk + " lineRequest=" + lineRequestOk
                 + " invalidInput=" + invalidInputRejected + " invalidCount=" + invalidCountRejected
@@ -279,6 +282,7 @@ public final class RecursiveCraft {
                 + " machineLease=" + machineLeaseOk
                 + " dependencyGraph=" + dependencyGraphOk
                 + " dependencyGraphPersistenceBoundary=" + dependencyGraphPersistenceOk
+                + " worldSnapshotBoundary=" + worldSnapshotBoundaryOk
                 + " taskLifecycle=" + taskLifecycleOk
                 + " taskSnapshotRoundTrip=" + taskSnapshotRoundTripOk
                 + " schedulerCapacity=" + schedulerCapacityOk
@@ -322,7 +326,16 @@ public final class RecursiveCraft {
     }
 
     private void onMachineTaskTick(net.neoforged.neoforge.event.tick.ServerTickEvent.Post event) {
-        com.slvniubi1.recursivecraft.autocraft.MachineExecutionTaskManager.tick(event.getServer());
+        var server = event.getServer();
+        var worldData = com.slvniubi1.recursivecraft.autocraft.MachineExecutionWorldData.get(server);
+        worldData.restoreOnce(server);
+        com.slvniubi1.recursivecraft.autocraft.MachineExecutionTaskManager.tick(server);
+        worldData.capture(server);
+    }
+
+    private void onServerStartedPersistence(ServerStartedEvent event) {
+        var server = event.getServer();
+        com.slvniubi1.recursivecraft.autocraft.MachineExecutionWorldData.get(server).restoreOnce(server);
     }
 
     private void onPlayerLoggedOut(PlayerEvent.PlayerLoggedOutEvent event) {

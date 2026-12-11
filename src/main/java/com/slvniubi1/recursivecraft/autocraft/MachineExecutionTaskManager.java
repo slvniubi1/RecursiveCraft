@@ -7,6 +7,7 @@ import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.Tag;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.core.HolderLookup;
 import com.slvniubi1.recursivecraft.integration.machine.MachineExecutionAdapterRegistry;
 import com.slvniubi1.recursivecraft.integration.machine.MachineMaterialTransaction;
 
@@ -97,6 +98,184 @@ public final class MachineExecutionTaskManager {
         malformed.putString("schema", "1");
         boolean malformedRejected = MachineExecutionDependencyGraph.loadSnapshot(malformed).isEmpty();
         return roundTrip && malformedRejected;
+    }
+
+    /**
+     * Create one bounded world-level snapshot. Runtime adapter handles and in-flight
+     * output claims are deliberately excluded: claimed outputs are omitted so a crash
+     * between machine insertion and claim commit cannot replay the same items.
+     */
+    public static CompoundTag saveWorldSnapshot(HolderLookup.Provider registries) {
+        CompoundTag root = new CompoundTag();
+        root.putInt("schema", 1);
+        ListTag tasks = new ListTag();
+        TASKS.values().stream()
+                .sorted(Comparator.comparing(task -> task.id().toString()))
+                .forEach(task -> {
+                    CompoundTag entry = new CompoundTag();
+                    entry.put("snapshot", task.saveSnapshot());
+                    tasks.add(entry);
+                });
+        root.put("tasks", tasks);
+        root.put("dependencies", DEPENDENCIES.saveSnapshot());
+
+        ListTag outputs = new ListTag();
+        COMPLETED_OUTPUTS.entrySet().stream()
+                .filter(entry -> !OUTPUT_CLAIMS.containsKey(entry.getKey())
+                        && RECOVERY_HELD_CLAIMS.stream().noneMatch(token -> {
+                            OutputClaim claim = CLAIM_TOKENS.get(token);
+                            return claim != null && claim.taskId().equals(entry.getKey());
+                        }))
+                .sorted(Map.Entry.comparingByKey(Comparator.comparing(UUID::toString)))
+                .forEach(entry -> {
+                    MachineExecutionTask task = TASKS.get(entry.getKey());
+                    if (task == null || task.state() != MachineExecutionTask.State.COMPLETED) return;
+                    CompoundTag outputEntry = new CompoundTag();
+                    outputEntry.putString("task", entry.getKey().toString());
+                    ListTag stacks = new ListTag();
+                    for (ItemStack stack : entry.getValue()) {
+                        if (stack == null || stack.isEmpty()) continue;
+                        stacks.add(stack.save(registries));
+                    }
+                    if (!stacks.isEmpty()) {
+                        outputEntry.put("stacks", stacks);
+                        outputs.add(outputEntry);
+                    }
+                });
+        root.put("outputs", outputs);
+        return root;
+    }
+
+    /**
+     * Restore the complete durable boundary atomically. Tasks which were queued or
+     * running are failed closed because adapter sessions and machine-side escrow are
+     * not serializable. Only unclaimed, previously verified output snapshots survive.
+     */
+    public static boolean restoreWorldSnapshot(CompoundTag root,
+            HolderLookup.Provider registries, long now) {
+        if (root == null || registries == null || now < 0
+                || !root.contains("schema", Tag.TAG_INT) || root.getInt("schema") != 1
+                || !root.contains("tasks", Tag.TAG_LIST)
+                || !root.contains("dependencies", Tag.TAG_COMPOUND)
+                || !root.contains("outputs", Tag.TAG_LIST)) return false;
+        Tag rawTasks = root.get("tasks");
+        Tag rawOutputs = root.get("outputs");
+        if (!(rawTasks instanceof ListTag taskList)
+                || (taskList.size() > 0 && taskList.getElementType() != Tag.TAG_COMPOUND)
+                || taskList.size() > MAX_TASKS
+                || !(rawOutputs instanceof ListTag outputList)
+                || (outputList.size() > 0 && outputList.getElementType() != Tag.TAG_COMPOUND)
+                || outputList.size() > MAX_TASKS) return false;
+
+        Optional<MachineExecutionDependencyGraph> graph =
+                MachineExecutionDependencyGraph.loadSnapshot(root.getCompound("dependencies"));
+        if (graph.isEmpty()) return false;
+
+        Map<UUID, MachineExecutionTask> restoredTasks = new HashMap<>();
+        try {
+            for (int i = 0; i < taskList.size(); i++) {
+                CompoundTag entry = taskList.getCompound(i);
+                if (!entry.contains("snapshot", Tag.TAG_COMPOUND)) return false;
+                Optional<MachineExecutionTask> decoded =
+                        MachineExecutionTask.loadSnapshot(entry.getCompound("snapshot"));
+                if (decoded.isEmpty()) return false;
+                MachineExecutionTask task = decoded.get();
+                if (restoredTasks.putIfAbsent(task.id(), task) != null) return false;
+            }
+            if (!graph.get().taskIds().equals(restoredTasks.keySet())) return false;
+
+            Map<UUID, List<ItemStack>> restoredOutputs = new HashMap<>();
+            for (int i = 0; i < outputList.size(); i++) {
+                CompoundTag entry = outputList.getCompound(i);
+                if (!entry.contains("task", Tag.TAG_STRING)
+                        || !entry.contains("stacks", Tag.TAG_LIST)) return false;
+                UUID taskId = UUID.fromString(entry.getString("task"));
+                MachineExecutionTask task = restoredTasks.get(taskId);
+                Tag rawStacks = entry.get("stacks");
+                if (task == null || task.state() != MachineExecutionTask.State.COMPLETED
+                        || !(rawStacks instanceof ListTag stacks)
+                        || stacks.isEmpty() || stacks.size() > 64
+                        || stacks.getElementType() != Tag.TAG_COMPOUND
+                        || restoredOutputs.containsKey(taskId)) return false;
+                List<ItemStack> decodedStacks = new ArrayList<>();
+                for (int j = 0; j < stacks.size(); j++) {
+                    Optional<ItemStack> decodedStack = ItemStack.parse(registries, stacks.getCompound(j));
+                    if (decodedStack.isEmpty() || decodedStack.get().isEmpty()) return false;
+                    decodedStacks.add(decodedStack.get().copy());
+                }
+                restoredOutputs.put(taskId, List.copyOf(decodedStacks));
+            }
+
+            Map<UUID, MachineExecutionTask> safeTasks = new HashMap<>();
+            for (MachineExecutionTask task : restoredTasks.values()) {
+                boolean interrupted = !task.terminal();
+                String message = task.message();
+                if (interrupted) {
+                    message = "服务器重启后未恢复机器执行会话；任务已安全终止，请重新规划";
+                }
+                MachineExecutionTask safe = interrupted
+                        ? new MachineExecutionTask(task.id(), task.owner(), task.dimension(),
+                                task.position(), task.blockId(), task.recipeId(), task.totalCrafts(),
+                                task.completedCrafts(), MachineExecutionTask.State.FAILED,
+                                task.createdTick(), Math.max(task.updatedTick(), now), message)
+                        : task;
+                safeTasks.put(safe.id(), safe);
+            }
+
+            synchronized (TASKS) {
+                TASKS.clear();
+                TASKS.putAll(safeTasks);
+                DEPENDENCIES = graph.get();
+                COMPLETED_OUTPUTS.clear();
+                restoredOutputs.forEach((id, stacks) -> COMPLETED_OUTPUTS.put(id, copyStacks(stacks)));
+                OPERATIONS.clear();
+                ACTIVE_OPERATIONS.clear();
+                MACHINE_LEASES.clear();
+                OUTPUT_CLAIMS.clear();
+                CLAIM_TOKENS.clear();
+                RECOVERY_HELD_CLAIMS.clear();
+                // Any queued descendant of an interrupted or failed prerequisite is
+                // also terminalized before the scheduler can observe this snapshot.
+                for (UUID id : graph.get().topologicalOrder()) {
+                    MachineExecutionTask task = TASKS.get(id);
+                    if (task == null || task.terminal()) continue;
+                    boolean blocked = graph.get().prerequisitesOf(id).stream().anyMatch(dep -> {
+                        MachineExecutionTask prerequisite = TASKS.get(dep);
+                        return prerequisite == null || prerequisite.state() != MachineExecutionTask.State.COMPLETED
+                                || !COMPLETED_OUTPUTS.containsKey(dep);
+                    });
+                    if (blocked) {
+                        TASKS.put(id, new MachineExecutionTask(task.id(), task.owner(), task.dimension(),
+                                task.position(), task.blockId(), task.recipeId(), task.totalCrafts(),
+                                task.completedCrafts(), MachineExecutionTask.State.FAILED,
+                                task.createdTick(), Math.max(task.updatedTick(), now),
+                                "上游任务未能安全恢复，依赖链已终止"));
+                    }
+                }
+            }
+            return true;
+        } catch (RuntimeException invalid) {
+            return false;
+        }
+    }
+
+    /** Pure schema and graph consistency checks for the world-level persistence codec. */
+    public static boolean worldSnapshotBoundarySelfTest(HolderLookup.Provider registries) {
+        if (registries == null) return false;
+        CompoundTag malformed = new CompoundTag();
+        malformed.putInt("schema", 1);
+        malformed.put("tasks", new ListTag());
+        malformed.put("dependencies", MachineExecutionDependencyGraph.empty().saveSnapshot());
+        malformed.put("outputs", new ListTag());
+        CompoundTag wrongTasks = malformed.copy();
+        ListTag invalid = new ListTag();
+        invalid.add(net.minecraft.nbt.StringTag.valueOf("not-a-task"));
+        wrongTasks.put("tasks", invalid);
+        boolean wrongListRejected = !restoreWorldSnapshot(wrongTasks, registries, 0);
+        CompoundTag wrongGraph = malformed.copy();
+        wrongGraph.putString("dependencies", "invalid");
+        boolean wrongGraphRejected = !restoreWorldSnapshot(wrongGraph, registries, 0);
+        return wrongListRejected && wrongGraphRejected;
     }
 
     /**
