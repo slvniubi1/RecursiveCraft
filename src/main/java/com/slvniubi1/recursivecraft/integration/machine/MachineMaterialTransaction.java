@@ -667,7 +667,7 @@ public final class MachineMaterialTransaction {
                     + ", extractThrow=" + extractThrowSafe + ", insertThrow=" + insertThrowSafe
                     + ", partialRemove=" + partialRemoveRequiresRecovery
                     + ", secondExtractThrow=" + secondExtractThrowSafe
-                    + ", wrongRemove=" + wrongRemoveRequiresRecovery
+                    + ", wrongRemove=" + wrongRemoveRequiresRecovery + "(status=" + wrongRemove.status() + ", source=" + wrongRemoveSource.count + ", first=" + wrongRemoveFirst.count + ", second=" + wrongRemoveSecond.count + ")"
                     + ", restoreThrow=" + restoreThrowRequiresRecovery
                     + ", removeThrow=" + removeThrowRequiresRecovery
                     + ", partialMutationRemove=" + partialMutationRemoveRequiresRecovery);
