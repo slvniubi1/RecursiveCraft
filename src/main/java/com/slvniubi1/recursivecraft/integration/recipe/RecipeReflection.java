@@ -40,6 +40,32 @@ final class RecipeReflection {
         }
     }
 
+    static Object invokeStatic(String className, String name, Class<?> parameterType, Object argument) {
+        try {
+            Class<?> type = Class.forName(className);
+            Method method = type.getDeclaredMethod(name, parameterType);
+            method.setAccessible(true);
+            return method.invoke(null, argument);
+        } catch (ReflectiveOperationException | RuntimeException | LinkageError ignored) {
+            return null;
+        }
+    }
+
+    static Object field(Object target, String name) {
+        if (target == null) return null;
+        Class<?> current = target.getClass();
+        while (current != null && current != Object.class) {
+            try {
+                java.lang.reflect.Field field = current.getDeclaredField(name);
+                field.setAccessible(true);
+                return field.get(target);
+            } catch (ReflectiveOperationException | RuntimeException ignored) {
+                current = current.getSuperclass();
+            }
+        }
+        return null;
+    }
+
     static Object invokeWith(Object target, String name, Class<?> parameterType, Object argument) {
         if (target == null) return null;
         Method method = method(target.getClass(), name, parameterType);
