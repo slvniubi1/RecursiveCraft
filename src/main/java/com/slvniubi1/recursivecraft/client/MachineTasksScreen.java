@@ -30,6 +30,9 @@ public final class MachineTasksScreen extends RcScreen {
     private boolean awaitingUpdate, activeOnly;
     private Button refreshButton;
     private Button cancelButton;
+    private List<PrerequisiteHit> prerequisiteHits = List.of();
+
+    private record PrerequisiteHit(UUID taskId, int left, int top, int right, int bottom) {}
 
     private MachineTasksScreen(Screen parent) {
         super(Component.literal("Recursive Craft · 运行监控"));
@@ -255,6 +258,7 @@ public final class MachineTasksScreen extends RcScreen {
                     left + PAD + 8, bodyBottom - 13, 0xFF82988C, false);
         }
 
+        prerequisiteHits = List.of();
         var task = findSelected();
         if (task == null) {
             drawEmptyCenter(g, centerX, bodyTop, centerW);
@@ -339,12 +343,14 @@ public final class MachineTasksScreen extends RcScreen {
         int rowHeight = 29;
         int maxRows = Math.max(0, Math.min(8, (bottom - stageY - 70) / rowHeight));
         int rows = Math.min(maxRows, task.prerequisites().size());
+        List<PrerequisiteHit> hits = new java.util.ArrayList<>();
         for (int i = 0; i < rows; i++) {
             UUID prerequisiteId = task.prerequisites().get(i);
             MachineTasksPayload.Entry prerequisite = tasks.stream().filter(candidate -> candidate.id().equals(prerequisiteId)).findFirst().orElse(null);
             String label = prerequisite == null ? "前置任务 · " + prerequisiteId.toString().substring(0, 8)
                     : shortId(prerequisite.recipeId()) + " · " + stateLabel(prerequisite.state());
             int rowY = stageY + i * rowHeight;
+            if (prerequisite != null) hits.add(new PrerequisiteHit(prerequisiteId, innerX, rowY, innerX + innerW, rowY + 24));
             int rowColor = prerequisite == null ? 0xFF899B90 : stateColor(prerequisite.state());
             g.fill(innerX, rowY, innerX + innerW, rowY + 24, 0xFF17271F);
             g.fill(innerX, rowY, innerX + 3, rowY + 24, rowColor);
@@ -352,7 +358,8 @@ public final class MachineTasksScreen extends RcScreen {
         }
         if (task.prerequisites().isEmpty()) g.drawString(font, "无前置机器任务", innerX + 8, stageY + 8, 0xFF81968A, false);
         else if (task.prerequisites().size() > rows) g.drawString(font, "另有 " + (task.prerequisites().size() - rows) + " 个前置步骤未显示", innerX, stageY + rows * rowHeight + 4, 0xFF81968A, false);
-        int infoY = Math.min(bottom - 64, stageY + 5 * 30 + 4);
+        prerequisiteHits = List.copyOf(hits);
+        int infoY = Math.min(bottom - 64, stageY + rows * rowHeight + 16);
         g.drawString(font, "诊断", innerX, infoY, 0xFFBFD4C8, true);
         String message = task.message().isBlank()
                 ? (terminal(task.state()) ? "当前任务已结束。" : "暂无异常；任务状态以服务端快照为准。")
@@ -387,6 +394,16 @@ public final class MachineTasksScreen extends RcScreen {
 
     @Override
     public boolean mouseClicked(double mouseX, double mouseY, int button) {
+        if (button == 0) {
+            for (PrerequisiteHit hit : prerequisiteHits) {
+                if (mouseX >= hit.left() && mouseX <= hit.right()
+                        && mouseY >= hit.top() && mouseY <= hit.bottom()) {
+                    selectedId = hit.taskId();
+                    rebuild();
+                    return true;
+                }
+            }
+        }
         int sideW = Math.max(116, Math.min(178, panelW / 5));
         if (button == 0 && mouseX >= left + PAD && mouseX <= left + PAD + sideW) {
             int row = (int) ((mouseY - listTop) / ROW);
