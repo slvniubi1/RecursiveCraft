@@ -54,6 +54,8 @@ public final class MaterialOverviewScreen extends RcScreen {
     private int contentHeight;
 
     private EditBox searchBox;
+    private Button sourceButton;
+    private Button machineButton;
     private String filter = "";
     private List<Line> lines = List.of();
     private int shortageCount;
@@ -97,6 +99,16 @@ public final class MaterialOverviewScreen extends RcScreen {
         int by = top + panelH - 32;
         addRenderableWidget(Button.builder(Component.literal("返回合成树"), b -> onClose())
                 .bounds(left + PAD, by, 86, 20).build());
+        sourceButton = Button.builder(Component.literal(sourceButtonLabel()), b -> parent.toggleStockAggregateFromOverview())
+                .bounds(left + PAD + 92, by, 78, 20)
+                .tooltip(Tooltip.create(Component.literal("切换当前 RS 网络 / 聚合附近网络，然后重算计划")))
+                .build();
+        addRenderableWidget(sourceButton);
+        machineButton = Button.builder(Component.literal("机器管理"), b -> MachineWorkstationScreen.open(this))
+                .bounds(left + PAD + 176, by, 78, 20)
+                .tooltip(Tooltip.create(Component.literal("打开绑定机器列表，选中机器后返回刷新计划")))
+                .build();
+        addRenderableWidget(machineButton);
         addRenderableWidget(Button.builder(Component.literal("提交计划"), b -> parent.requestSubmit())
                 .bounds(left + panelW - SIDEBAR + 4, by, 88, 20)
                 .tooltip(Tooltip.create(Component.literal("打开执行前确认页，再提交到 RS 网络")))
@@ -198,6 +210,10 @@ public final class MaterialOverviewScreen extends RcScreen {
         super.render(g, mouseX, mouseY, partialTick);
     }
 
+    private String sourceButtonLabel() {
+        return ClientTreeHook.stockAggregate() ? "来源：聚合" : "来源：单网";
+    }
+
     private String titleText() {
         if (data.list()) return "合成清单 · " + data.targets().size() + " 项目标";
         return data.target().getHoverName().getString() + " × " + count;
@@ -297,10 +313,32 @@ public final class MaterialOverviewScreen extends RcScreen {
         g.drawString(font, machineSteps() > 0 ? "已接入计划 · 可排队" : "当前无机器步骤",
                 x, y, MUTED, true);
 
-        if (data.truncated()) {
-            g.drawString(font, "计划已截断", x, bodyBottom - 82, WARN, true);
+        y += 20;
+        g.drawString(font, "条件与提示", x, y, ACCENT, true);
+        y += 16;
+        List<String> warnings = warnings();
+        for (int i = 0; i < warnings.size() && y + 10 < bodyBottom - 18; i++) {
+            g.drawString(font, font.plainSubstrByWidth("· " + warnings.get(i), SIDEBAR - 16),
+                    x, y, i == 0 && warnings.size() > 1 ? WARN : MUTED, true);
+            y += 14;
         }
-        g.drawString(font, "材料总览不修改配方", x, bodyBottom - 66, MUTED, true);
+        g.drawString(font, "材料总览不修改配方", x, bodyBottom - 8, MUTED, true);
+    }
+
+    private List<String> warnings() {
+        List<String> warnings = new ArrayList<>();
+        if (data.truncated()) warnings.add("计划过长，只显示了部分节点");
+        if (missingTotal > 0) warnings.add("缺 " + missingTotal + " 件基础材料");
+        int noPattern = 0;
+        for (CraftTreePayload.Entry entry : data.entries()) {
+            if (entry.kind() == CraftPlanner.Kind.CRAFT.ordinal()
+                    && entry.pattern() == CraftTreePayload.PATTERN_NONE) noPattern++;
+        }
+        if (noPattern > 0) warnings.add(noPattern + " 个步骤没有 RS 样板");
+        if (machineSteps() > 0) warnings.add("机器工序由服务端校验输入槽");
+        if (data.aggregated()) warnings.add("聚合来源只影响规划");
+        if (warnings.isEmpty()) warnings.add("无阻断告警");
+        return warnings;
     }
 
     private void drawStat(GuiGraphics g, int x, int y, String label, String value, int color) {

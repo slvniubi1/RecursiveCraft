@@ -4,7 +4,7 @@ plugins {
 }
 
 group = 'com.slvniubi1.recursivecraft'
-version = '0.36.0'
+version = '0.37.0'
 
 base { archivesName = 'RecursiveCraft' }
 
@@ -26,6 +26,7 @@ dependencies {
     runtimeOnly 'maven.modrinth:KDvYkUg3:lHHiI26k'
     // Optional JEI recipe-page button; compileOnly so the jar has no JEI dependency.
     compileOnly('mezz.jei:jei-1.21.1-neoforge:19.76.1.484') { transitive = false }
+    // EMI is optional and accessed through a guarded client overlay; no compile dependency.
 }
 
 java {

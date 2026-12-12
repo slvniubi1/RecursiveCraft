@@ -745,6 +745,11 @@ public final class CraftTreeScreen extends RcScreen {
         submit();
     }
 
+    /** 材料总览页切换库存来源；重算完成后服务端会回传新的树。 */
+    public void toggleStockAggregateFromOverview() {
+        toggleAggregate();
+    }
+
     /** 0.35：材料总览分栏，纯客户端展示，不改变服务端规划。 */
     private void openOverview() {
         if (minecraft != null) {
