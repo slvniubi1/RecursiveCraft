@@ -294,6 +294,13 @@ public final class CraftTreeScreen extends RcScreen {
         boolean wide = panelW >= 340;
         int right = left + panelW - 8;
 
+        if (panelW >= 520) {
+            right -= 44;
+            addRenderableWidget(Button.builder(Component.literal("总览"), b -> openOverview())
+                    .bounds(right, top + 40, 40, 18)
+                    .tooltip(Tooltip.create(Component.literal("材料总览：缺料、待加工、库存消耗分栏查看")))
+                    .build());
+        }
         right -= 18;
         if (ClientTreeHook.canGoBack()) {
             addRenderableWidget(Button.builder(Component.literal("←"), b -> ClientTreeHook.goBack())
@@ -731,6 +738,18 @@ public final class CraftTreeScreen extends RcScreen {
     private void submit() {
         if (submitting || submitButton == null || !submitButton.active || minecraft == null) return;
         minecraft.setScreen(new ConfirmCraftScreen(this, data, effectiveCount()));
+    }
+
+    /** 材料总览页的“提交计划”入口，沿用同一套执行前确认。 */
+    public void requestSubmit() {
+        submit();
+    }
+
+    /** 0.35：材料总览分栏，纯客户端展示，不改变服务端规划。 */
+    private void openOverview() {
+        if (minecraft != null) {
+            minecraft.setScreen(new MaterialOverviewScreen(this, data, effectiveCount()));
+        }
     }
 
     /** 由确认页调用：真正把任务发给服务端。 */
