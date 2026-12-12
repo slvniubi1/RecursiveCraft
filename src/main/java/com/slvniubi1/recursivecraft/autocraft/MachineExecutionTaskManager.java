@@ -204,18 +204,46 @@ public final class MachineExecutionTaskManager {
                     }
                 });
         root.put("outputs", outputs);
-        ListTag recovery = new ListTag();
-        MATERIAL_RECOVERY.values().stream().sorted(Comparator.comparing(record -> record.taskId().toString())).forEach(record -> {
-            CompoundTag entry = new CompoundTag();
-            entry.putString("task", record.taskId().toString());
-            entry.putString("status", record.status());
-            entry.putString("message", record.message());
-            entry.putLong("tick", record.recordedTick());
-            ListTag items = new ListTag();
-            for (ItemStack stack : record.items()) items.add(stack.save(registries));
-            entry.put("items", items);
-            recovery.add(entry);
+        // A save may occur after outputs are reserved but before downstream
+        // insertion commits. Preserve those stacks for manual recovery instead
+        // of serializing them as freely claimable outputs or silently dropping them.
+        Map<UUID, MaterialRecoveryRecord> recoveryToSave = new HashMap<>(MATERIAL_RECOVERY);
+        OUTPUT_CLAIMS.forEach((taskId, token) -> {
+            if (recoveryToSave.containsKey(taskId)) return;
+            OutputClaim claim = CLAIM_TOKENS.get(token);
+            MachineExecutionTask task = TASKS.get(taskId);
+            if (claim == null || task == null || claim.outputs().isEmpty()) return;
+            long tick = activeServer == null
+                    ? Math.max(0, task.updatedTick())
+                    : Math.max(0, activeServer.overworld().getGameTime());
+            recoveryToSave.put(taskId, new MaterialRecoveryRecord(taskId,
+                    "RECOVERY_REQUIRED",
+                    "世界保存时存在尚未提交的产物交接；产物已锁定并转入人工核对，避免重复领取",
+                    claim.outputs(), tick));
         });
+        ListTag recovery = new ListTag();
+        recoveryToSave.values().stream()
+                .sorted(Comparator
+                        .comparing((MaterialRecoveryRecord record) ->
+                                !OUTPUT_CLAIMS.containsKey(record.taskId()))
+                        .thenComparingLong(MaterialRecoveryRecord::recordedTick)
+                        .thenComparing(record -> record.taskId().toString()))
+                .limit(MAX_TASKS)
+                .forEach(record -> {
+                    CompoundTag entry = new CompoundTag();
+                    entry.putString("task", record.taskId().toString());
+                    entry.putString("status", record.status());
+                    entry.putString("message", record.message());
+                    entry.putLong("tick", record.recordedTick());
+                    ListTag items = new ListTag();
+                    for (ItemStack stack : record.items()) {
+                        if (stack != null && !stack.isEmpty()) items.add(stack.save(registries));
+                    }
+                    if (!items.isEmpty()) {
+                        entry.put("items", items);
+                        recovery.add(entry);
+                    }
+                });
         root.put("material_recovery", recovery);
 
         return root;
