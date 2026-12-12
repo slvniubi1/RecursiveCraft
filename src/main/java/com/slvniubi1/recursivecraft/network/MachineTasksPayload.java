@@ -21,8 +21,8 @@ public record MachineTasksPayload(List<Entry> tasks) implements CustomPacketPayl
     public record Entry(UUID id, String dimension, int x, int y, int z,
                         String blockId, String recipeId, long totalCrafts,
                         long completedCrafts, String state, String message,
-                        List<UUID> prerequisites) {
-        public Entry { prerequisites = prerequisites == null ? List.of() : List.copyOf(prerequisites); }
+                        List<UUID> prerequisites, List<String> recoveryItems) {
+        public Entry { prerequisites = prerequisites == null ? List.of() : List.copyOf(prerequisites); recoveryItems = recoveryItems == null ? List.of() : List.copyOf(recoveryItems); }
     }
 
     public static final Type<MachineTasksPayload> TYPE =
@@ -40,7 +40,7 @@ public record MachineTasksPayload(List<Entry> tasks) implements CustomPacketPayl
                 new Entry(task.id(), task.dimension().toString(), task.position().getX(),
                         task.position().getY(), task.position().getZ(), task.blockId().toString(),
                         task.recipeId().toString(), task.totalCrafts(), task.completedCrafts(),
-                        task.state().name(), task.message(), MachineExecutionTaskManager.prerequisites(player, task.id()))).toList());
+                        task.state().name(), task.message(), MachineExecutionTaskManager.prerequisites(player, task.id()), MachineExecutionTaskManager.materialRecoveryRecords(player).stream().filter(record -> record.taskId().equals(task.id())).flatMap(record -> record.items().stream()).limit(16).map(stack -> stack.getHoverName().getString() + " ×" + stack.getCount()).toList())).toList());
     }
 
     private static void encode(RegistryFriendlyByteBuf buf, MachineTasksPayload payload) {
@@ -57,6 +57,8 @@ public record MachineTasksPayload(List<Entry> tasks) implements CustomPacketPayl
             buf.writeUtf(e.message(), 256);
             buf.writeVarInt(e.prerequisites().size());
             for (UUID prerequisite : e.prerequisites()) buf.writeUUID(prerequisite);
+            buf.writeVarInt(e.recoveryItems().size());
+            for (String item : e.recoveryItems()) buf.writeUtf(item, 128);
         }
     }
 
@@ -75,11 +77,15 @@ public record MachineTasksPayload(List<Entry> tasks) implements CustomPacketPayl
             if (prerequisiteCount < 0 || prerequisiteCount > 32) throw new DecoderException("Invalid prerequisite count: " + prerequisiteCount);
             List<UUID> prerequisites = new ArrayList<>(prerequisiteCount);
             for (int j = 0; j < prerequisiteCount; j++) prerequisites.add(buf.readUUID());
+            int recoveryCount = buf.readVarInt();
+            if (recoveryCount < 0 || recoveryCount > 16) throw new DecoderException("Invalid recovery item count: " + recoveryCount);
+            List<String> recoveryItems = new ArrayList<>(recoveryCount);
+            for (int j = 0; j < recoveryCount; j++) recoveryItems.add(buf.readUtf(128));
             if (total < 1 || total > 99_999 || completed < 0 || completed > total) {
                 throw new DecoderException("Invalid machine task progress");
             }
             entries.add(new Entry(id, dimension, x, y, z, blockId, recipeId,
-                    total, completed, state, message, prerequisites));
+                    total, completed, state, message, prerequisites, recoveryItems));
         }
         return new MachineTasksPayload(entries);
     }

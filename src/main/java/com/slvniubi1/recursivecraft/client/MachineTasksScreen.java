@@ -367,6 +367,20 @@ public final class MachineTasksScreen extends RcScreen {
         g.drawString(font, font.plainSubstrByWidth(message, innerW - 4),
                 innerX, infoY + 16, "FAILED".equalsIgnoreCase(task.state())
                         ? 0xFFE58D8D : 0xFF9DB5A8, false);
+        if (!task.recoveryItems().isEmpty()) {
+            int recoveryY = Math.min(bottom - 42, infoY + 34);
+            g.fill(innerX, recoveryY - 4, innerX + innerW, bottom - 8, 0xFF332622);
+            g.fill(innerX, recoveryY - 4, innerX + 3, bottom - 8, 0xFFE58D8D);
+            g.drawString(font, "待核对物品 · " + task.recoveryItems().size(), innerX + 8,
+                    recoveryY, 0xFFFFB3A7, true);
+            int lineY = recoveryY + 14;
+            for (String item : task.recoveryItems()) {
+                if (lineY + 10 > bottom - 10) break;
+                g.drawString(font, font.plainSubstrByWidth(item, innerW - 18),
+                        innerX + 8, lineY, 0xFFE7D2C9, false);
+                lineY += 11;
+            }
+        }
     }
 
     private void drawEmptyCenter(GuiGraphics g, int x, int y, int w) {
