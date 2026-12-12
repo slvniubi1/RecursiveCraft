@@ -268,10 +268,13 @@ public final class RecursiveCraft {
         boolean taskSnapshotRoundTripOk = taskLifecycleOk;
         boolean schedulerCapacityOk = com.slvniubi1.recursivecraft.autocraft
                 .MachineExecutionTaskManager.schedulerCapacitySelfTest();
+        boolean cancellationPropagationOk = com.slvniubi1.recursivecraft.autocraft
+                .MachineExecutionTaskManager.cancellationPropagationSelfTest();
         ok &= planRequestOk && lineRequestOk && invalidInputRejected && invalidCountRejected
                 && outputMatchingOk && outputCopyIsolationOk && outputClaimOk && outputClaimExpiryOk
                 && machineLeaseOk && dependencyGraphOk && dependencyGraphPersistenceOk
-                && worldSnapshotBoundaryOk && taskLifecycleOk && schedulerCapacityOk;
+                && worldSnapshotBoundaryOk && taskLifecycleOk && schedulerCapacityOk
+                && cancellationPropagationOk;
         System.out.println("[RCC] machine execution boundary selftest: "
                 + (ok ? "OK" : "MISMATCH") + " planRequest=" + planRequestOk + " lineRequest=" + lineRequestOk
                 + " invalidInput=" + invalidInputRejected + " invalidCount=" + invalidCountRejected
@@ -286,6 +289,7 @@ public final class RecursiveCraft {
                 + " taskLifecycle=" + taskLifecycleOk
                 + " taskSnapshotRoundTrip=" + taskSnapshotRoundTripOk
                 + " schedulerCapacity=" + schedulerCapacityOk
+                + " cancellationPropagation=" + cancellationPropagationOk
                 + " oversizedRequest=" + oversizedRequestRejected + " oversizedResult=" + oversizedResultRejected
                 + " nullEntry=" + nullEntryRejected);
     }
