@@ -1381,21 +1381,66 @@ public final class MachineExecutionTaskManager {
      * descendant explicitly, under the same task lock as the parent transition.
      */
     private static void failQueuedDescendants(UUID taskId, long now) {
-        List<UUID> descendants = DEPENDENCIES.descendantsOf(taskId).stream()
-                .sorted(Comparator.comparing(UUID::toString)).toList();
-        for (UUID descendantId : descendants) {
+        List<UUID> failed = propagateQueuedDescendants(taskId, now, TASKS, DEPENDENCIES);
+        for (UUID descendantId : failed) {
             MachineExecutionTask descendant = TASKS.get(descendantId);
-            if (descendant == null || descendant.terminal()
-                    || descendant.state() != MachineExecutionTask.State.QUEUED) continue;
-            MachineExecutionTask failedDescendant = descendant.transition(
-                    MachineExecutionTask.State.FAILED, Math.max(now, descendant.updatedTick()),
-                    "上游机器任务失败或取消，依赖链已安全终止");
-            TASKS.put(descendantId, failedDescendant);
-            persistOwner(failedDescendant.owner());
+            if (descendant == null) continue;
+            persistOwner(descendant.owner());
             cleanupOperation(descendantId);
             COMPLETED_OUTPUTS.remove(descendantId);
             clearOutputClaimsForTask(descendantId);
         }
+    }
+
+    /** Pure state transition used by production and the regression test. */
+    private static List<UUID> propagateQueuedDescendants(UUID taskId, long now,
+            Map<UUID, MachineExecutionTask> tasks, MachineExecutionDependencyGraph graph) {
+        if (taskId == null || now < 0 || tasks == null || graph == null) return List.of();
+        List<UUID> failed = new ArrayList<>();
+        for (UUID descendantId : graph.descendantsOf(taskId).stream()
+                .sorted(Comparator.comparing(UUID::toString)).toList()) {
+            MachineExecutionTask descendant = tasks.get(descendantId);
+            if (descendant == null || descendant.terminal()
+                    || descendant.state() != MachineExecutionTask.State.QUEUED) continue;
+            MachineExecutionTask updated = descendant.transition(
+                    MachineExecutionTask.State.FAILED, Math.max(now, descendant.updatedTick()),
+                    "上游机器任务失败或取消，依赖链已安全终止");
+            tasks.put(descendantId, updated);
+            failed.add(descendantId);
+        }
+        return List.copyOf(failed);
+    }
+
+    /** Regression: cancellation in a diamond chain fails every queued descendant only. */
+    public static boolean cancellationPropagationSelfTest() {
+        UUID owner = UUID.fromString("00000000-0000-0000-0000-000000000101");
+        UUID root = UUID.fromString("00000000-0000-0000-0000-000000000102");
+        UUID left = UUID.fromString("00000000-0000-0000-0000-000000000103");
+        UUID right = UUID.fromString("00000000-0000-0000-0000-000000000104");
+        UUID join = UUID.fromString("00000000-0000-0000-0000-000000000105");
+        UUID unrelated = UUID.fromString("00000000-0000-0000-0000-000000000106");
+        var dimension = net.minecraft.resources.ResourceLocation.parse("minecraft:overworld");
+        var block = net.minecraft.resources.ResourceLocation.parse("minecraft:furnace");
+        var recipe = net.minecraft.resources.ResourceLocation.parse("minecraft:iron_ingot");
+        Map<UUID, MachineExecutionTask> tasks = new HashMap<>();
+        tasks.put(root, new MachineExecutionTask(root, owner, dimension,
+                net.minecraft.core.BlockPos.ZERO, block, recipe, 1, 0,
+                MachineExecutionTask.State.CANCELLED, 0, 5, "玩家取消"));
+        for (UUID id : List.of(left, right, join, unrelated)) {
+            tasks.put(id, MachineExecutionTask.queued(owner, dimension,
+                    net.minecraft.core.BlockPos.ZERO, block, recipe, 1, 0));
+        }
+        MachineExecutionDependencyGraph graph = MachineExecutionDependencyGraph.empty()
+                .withTask(root).withTask(left).withTask(right).withTask(join).withTask(unrelated)
+                .withDependency(root, left).withDependency(root, right)
+                .withDependency(left, join).withDependency(right, join);
+        List<UUID> failed = propagateQueuedDescendants(root, 5, tasks, graph);
+        return failed.size() == 3
+                && tasks.get(left).state() == MachineExecutionTask.State.FAILED
+                && tasks.get(right).state() == MachineExecutionTask.State.FAILED
+                && tasks.get(join).state() == MachineExecutionTask.State.FAILED
+                && tasks.get(unrelated).state() == MachineExecutionTask.State.QUEUED
+                && tasks.get(root).state() == MachineExecutionTask.State.CANCELLED;
     }
 
     private static String machineKey(MachineExecutionTask task) {
