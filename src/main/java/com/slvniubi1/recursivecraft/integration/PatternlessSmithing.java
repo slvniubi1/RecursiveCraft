@@ -36,33 +36,29 @@ final class PatternlessSmithing {
         Plan plan = findPlan(network, level, target);
         if (plan == null) return AutocraftPreview.error("没有匹配的原版锻造台配方");
         long crafts = ceilDiv(Math.max(0, amount - current), plan.output.getCount());
-        Map<Item, Long> requiredPerCraft = new HashMap<>();
-        for (Item item : plan.inputs) requiredPerCraft.merge(item, 1L, PatternlessSmithing::safeAdd);
         List<AutocraftPreview.Entry> entries = new ArrayList<>();
-        for (Map.Entry<Item, Long> requirement : requiredPerCraft.entrySet()) {
-            Item item = requirement.getKey();
-            long required = safeMultiply(crafts, requirement.getValue());
-            long available = plan.stock.getOrDefault(item, 0L);
+        for (int i = 0; i < plan.inputs.size(); i++) {
+            Item item = plan.inputs.get(i);
             entries.add(new AutocraftPreview.Entry(
                     new ItemStack(item).getHoverName().getString(),
-                    available, Math.max(0, required - available), required));
+                    plan.stock.getOrDefault(item, 0L),
+                    Math.max(0, crafts - plan.stock.getOrDefault(item, 0L)),
+                    crafts));
         }
-        long supportedCrafts = Math.min(MAX_CRAFTS, plan.maxCrafts);
-        return AutocraftPreview.of(crafts <= MAX_CRAFTS && crafts <= plan.maxCrafts
+        return AutocraftPreview.of(crafts <= plan.maxCrafts
                 ? AutocraftPreview.Type.SUCCESS : AutocraftPreview.Type.MISSING,
-                entries, safeAdd(current, safeMultiply(supportedCrafts, plan.output.getCount())));
+                entries, safeAdd(current, plan.maxCrafts * (long) plan.output.getCount()));
     }
 
     static AutocraftResult submit(Network network, ServerLevel level, Item target,
                                   long amount, Actor actor) {
-        long current = stored(network, target);
-        if (current >= Math.max(1, amount)) {
-            return AutocraftResult.satisfied(current);
+        if (stored(network, target) >= Math.max(1, amount)) {
+            return AutocraftResult.of(AutocraftResult.Status.ALREADY_RUNNING, 0, 0);
         }
         Plan plan = findPlan(network, level, target);
         if (plan == null) return AutocraftResult.error("没有匹配的原版锻造台配方");
         long crafts = ceilDiv(Math.max(0, amount - plan.current), plan.output.getCount());
-        if (crafts <= 0) return AutocraftResult.satisfied(plan.current);
+        if (crafts <= 0) return AutocraftResult.of(AutocraftResult.Status.ALREADY_RUNNING, 0, 0);
         if (crafts > MAX_CRAFTS || crafts > plan.maxCrafts) {
             return AutocraftResult.of(AutocraftResult.Status.MISSING_RESOURCES, 0, 0);
         }
@@ -91,11 +87,7 @@ final class PatternlessSmithing {
 
         long inserted = storage.insert(output, outputCount, Action.EXECUTE, actor);
         if (inserted != outputCount) {
-            boolean outputRemoved = inserted == 0
-                    || storage.extract(output, inserted, Action.EXECUTE, actor) == inserted;
-            if (!outputRemoved) {
-                return AutocraftResult.error("产物写入失败且部分产物无法撤回；为避免重复物品，未恢复材料，请检查网络库存");
-            }
+            if (inserted > 0) storage.extract(output, inserted, Action.EXECUTE, actor);
             return restore(storage, extracted, actor)
                     ? AutocraftResult.error("产物写入失败，材料已回滚")
                     : AutocraftResult.error("产物写入失败，材料回滚不完整；请检查网络库存");
@@ -117,21 +109,20 @@ final class PatternlessSmithing {
             }
         }
         long current = stock.getOrDefault(target, 0L);
-        Plan best = null;
         for (RecipeHolder<SmithingRecipe> holder :
                 level.getRecipeManager().getAllRecipesFor(RecipeType.SMITHING)) {
             SmithingRecipe recipe = holder.value();
             List<Ingredient> ingredients = recipe.getIngredients();
             if (ingredients.size() != 3) continue;
             ItemStack[] selected = new ItemStack[3];
-            Plan found = choose(level, target, recipe, ingredients, stock, current,
+            Plan found = choose(network, level, target, recipe, ingredients, stock, current,
                     selected, 0);
-            best = better(best, found);
+            if (found != null) return found;
         }
-        return best;
+        return null;
     }
 
-    private static Plan choose(ServerLevel level, Item target,
+    private static Plan choose(Network network, ServerLevel level, Item target,
                                SmithingRecipe recipe, List<Ingredient> ingredients,
                                Map<Item, Long> stock, long current,
                                ItemStack[] selected, int slot) {
@@ -151,28 +142,14 @@ final class PatternlessSmithing {
             if (max <= 0) return null;
             return new Plan(items, output.copy(), current, max, Map.copyOf(stock));
         }
-        Plan best = null;
         for (ItemStack candidate : ingredients.get(slot).getItems()) {
-            if (!PatternlessItemSupport.isRepresentableByItemResource(candidate)) continue;
-            Item candidateItem = candidate.getItem();
-            // Keep recipe candidates even when the current stock cannot satisfy
-            // one craft. Preview still needs the matched recipe's full ingredient
-            // requirements so it can report the exact missing amount instead of
-            // falling through to a generic "no matching recipe" error.
-            selected[slot] = new ItemStack(candidateItem);
-            Plan found = choose(level, target, recipe, ingredients, stock,
+            if (candidate.isEmpty() || stock.getOrDefault(candidate.getItem(), 0L) <= 0) continue;
+            selected[slot] = new ItemStack(candidate.getItem());
+            Plan found = choose(network, level, target, recipe, ingredients, stock,
                     current, selected, slot + 1);
-            best = better(best, found);
+            if (found != null) return found;
         }
-        selected[slot] = null;
-        return best;
-    }
-
-    /** Prefer the combination that can satisfy the largest number of crafts. */
-    private static Plan better(Plan best, Plan candidate) {
-        if (candidate == null) return best;
-        if (best == null || candidate.maxCrafts > best.maxCrafts) return candidate;
-        return best;
+        return null;
     }
 
     /**
@@ -201,10 +178,5 @@ final class PatternlessSmithing {
 
     private static long safeAdd(long a, long b) {
         return b > 0 && a > Long.MAX_VALUE - b ? Long.MAX_VALUE : a + b;
-    }
-
-    private static long safeMultiply(long a, long b) {
-        if (a <= 0 || b <= 0) return 0;
-        return a > Long.MAX_VALUE / b ? Long.MAX_VALUE : a * b;
     }
 }

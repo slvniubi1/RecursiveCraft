@@ -46,22 +46,20 @@ final class PatternlessCooking {
         List<AutocraftPreview.Entry> entries = List.of(new AutocraftPreview.Entry(
                 new ItemStack(plan.input).getHoverName().getString(),
                 plan.available, Math.max(0, crafts - plan.available), crafts));
-        long supportedCrafts = Math.min(MAX_CRAFTS, plan.maxCrafts);
-        return AutocraftPreview.of(crafts <= MAX_CRAFTS && crafts <= plan.maxCrafts
+        return AutocraftPreview.of(crafts <= plan.maxCrafts
                 ? AutocraftPreview.Type.SUCCESS : AutocraftPreview.Type.MISSING,
-                entries, safeAdd(current, safeMultiply(supportedCrafts, plan.output.getCount())));
+                entries, safeAdd(current, safeMultiply(plan.maxCrafts, plan.output.getCount())));
     }
 
     static AutocraftResult submit(Network network, ServerLevel level, Item target,
                                   long amount, Actor actor) {
-        long current = stored(network, target);
-        if (current >= Math.max(1, amount)) {
-            return AutocraftResult.satisfied(current);
+        if (stored(network, target) >= Math.max(1, amount)) {
+            return AutocraftResult.of(AutocraftResult.Status.ALREADY_RUNNING, 0, 0);
         }
         Plan plan = findPlan(network, level, target);
         if (plan == null) return AutocraftResult.error("没有匹配的原版单输入配方");
         long crafts = ceilDiv(Math.max(0, amount - plan.current), plan.output.getCount());
-        if (crafts <= 0) return AutocraftResult.satisfied(plan.current);
+        if (crafts <= 0) return AutocraftResult.of(AutocraftResult.Status.ALREADY_RUNNING, 0, 0);
         if (crafts > MAX_CRAFTS || crafts > plan.maxCrafts) {
             return AutocraftResult.of(AutocraftResult.Status.MISSING_RESOURCES, 0, 0);
         }
@@ -116,11 +114,11 @@ final class PatternlessCooking {
         }
         long current = stock.getOrDefault(target, 0L);
         Plan best = null;
-        best = better(best, find(level, target, stock, current, RecipeType.SMELTING));
-        best = better(best, find(level, target, stock, current, RecipeType.BLASTING));
-        best = better(best, find(level, target, stock, current, RecipeType.SMOKING));
-        best = better(best, find(level, target, stock, current, RecipeType.CAMPFIRE_COOKING));
-        best = better(best, find(level, target, stock, current, RecipeType.STONECUTTING));
+        best = betterPlan(best, find(level, target, stock, current, RecipeType.SMELTING));
+        best = betterPlan(best, find(level, target, stock, current, RecipeType.BLASTING));
+        best = betterPlan(best, find(level, target, stock, current, RecipeType.SMOKING));
+        best = betterPlan(best, find(level, target, stock, current, RecipeType.CAMPFIRE_COOKING));
+        best = betterPlan(best, find(level, target, stock, current, RecipeType.STONECUTTING));
         return best;
     }
 
@@ -132,36 +130,26 @@ final class PatternlessCooking {
             ItemStack result = recipe.getResultItem(level.registryAccess());
             if (result.isEmpty() || result.getItem() != target) continue;
             List<Ingredient> ingredients = recipe.getIngredients();
-            if (ingredients.isEmpty()) continue;
+            if (ingredients.size() != 1) continue;
             Ingredient ingredient = ingredients.get(0);
             for (ItemStack candidate : ingredient.getItems()) {
-                if (!PatternlessItemSupport.isRepresentableByItemResource(candidate)) continue;
+                if (candidate.isEmpty()) continue;
                 long available = stock.getOrDefault(candidate.getItem(), 0L);
-                if (available <= 0) continue;
-                SingleRecipeInput input = new SingleRecipeInput(new ItemStack(candidate.getItem()));
+                if (available <= 0 || (best != null && available <= best.available)) continue;
+                SingleRecipeInput input = new SingleRecipeInput(candidate.copyWithCount(1));
                 if (!recipe.matches(input, level)) continue;
                 ItemStack assembled = recipe.assemble(input, level.registryAccess());
                 if (assembled.isEmpty() || assembled.getItem() != target) continue;
-                Plan candidatePlan = new Plan(candidate.getItem(), assembled.copy(),
-                        current, available, available);
-                best = better(best, candidatePlan);
+                best = new Plan(candidate.getItem(), assembled.copy(), current, available, available);
             }
         }
         return best;
     }
 
-    /** Prefer the recipe variant with the greatest producible output; ties keep registry order. */
-    private static Plan better(Plan best, Plan candidate) {
-        if (candidate == null) return best;
-        if (best == null) return candidate;
-        long candidateOutput = safeMultiply(candidate.maxCrafts, candidate.output.getCount());
-        long bestOutput = safeMultiply(best.maxCrafts, best.output.getCount());
-        return candidateOutput > bestOutput ? candidate : best;
-    }
-
-    private static long safeMultiply(long a, long b) {
-        if (a <= 0 || b <= 0) return 0;
-        return a > Long.MAX_VALUE / b ? Long.MAX_VALUE : a * b;
+    private static Plan betterPlan(Plan current, Plan candidate) {
+        if (candidate == null) return current;
+        if (current == null || candidate.available > current.available) return candidate;
+        return current;
     }
 
     private static long stored(Network network, Item target) {
@@ -176,5 +164,9 @@ final class PatternlessCooking {
 
     private static long safeAdd(long a, long b) {
         return b > 0 && a > Long.MAX_VALUE - b ? Long.MAX_VALUE : a + b;
+    }
+
+    private static long safeMultiply(long a, long b) {
+        return a <= 0 || b <= 0 ? 0 : a > Long.MAX_VALUE / b ? Long.MAX_VALUE : a * b;
     }
 }
