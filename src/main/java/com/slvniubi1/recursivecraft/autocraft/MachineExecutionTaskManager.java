@@ -223,7 +223,11 @@ public final class MachineExecutionTaskManager {
         });
         ListTag recovery = new ListTag();
         recoveryToSave.values().stream()
-                .sorted(Comparator.comparing(record -> record.taskId().toString()))
+                .sorted(Comparator
+                        .comparing((MaterialRecoveryRecord record) ->
+                                !OUTPUT_CLAIMS.containsKey(record.taskId()))
+                        .thenComparingLong(MaterialRecoveryRecord::recordedTick)
+                        .thenComparing(record -> record.taskId().toString()))
                 .limit(MAX_TASKS)
                 .forEach(record -> {
                     CompoundTag entry = new CompoundTag();
