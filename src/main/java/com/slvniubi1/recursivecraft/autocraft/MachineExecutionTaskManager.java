@@ -77,6 +77,18 @@ public final class MachineExecutionTaskManager {
         }
     }
 
+    /** Owner-only audit acknowledgement; this does not move, delete, or return any item. */
+    public static boolean acknowledgeMaterialRecovery(ServerPlayer player, UUID taskId) {
+        if (player == null || taskId == null) return false;
+        MachineExecutionTask task = TASKS.get(taskId);
+        MaterialRecoveryRecord record = MATERIAL_RECOVERY.get(taskId);
+        if (task == null || record == null || !task.owner().equals(player.getUUID())
+                || !"RECOVERY_REQUIRED".equals(record.status())) return false;
+        MATERIAL_RECOVERY.put(taskId, new MaterialRecoveryRecord(taskId, "REVIEWED",
+                record.message(), record.items(), record.recordedTick()));
+        return true;
+    }
+
     public static List<MaterialRecoveryRecord> materialRecoveryRecords(ServerPlayer player) {
         if (player == null) return List.of();
         return MATERIAL_RECOVERY.values().stream().filter(record -> {

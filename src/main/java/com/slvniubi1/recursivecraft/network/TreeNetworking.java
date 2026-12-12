@@ -269,6 +269,12 @@ public final class TreeNetworking {
                                 .cancel(player, payload.taskId(), tick);
                     } else if (payload.action() == MachineTaskActionPayload.Action.QUEUE_NEXT_STEP) {
                         TreeService.queueNextMachineStep(player);
+                    } else if (payload.action() == MachineTaskActionPayload.Action.ACKNOWLEDGE_RECOVERY) {
+                        boolean acknowledged = com.slvniubi1.recursivecraft.autocraft.MachineExecutionTaskManager
+                                .acknowledgeMaterialRecovery(player, payload.taskId());
+                        player.displayClientMessage(net.minecraft.network.chat.Component.literal(acknowledged
+                                ? "恢复记录已标记为已核对；物品未自动返还"
+                                : "恢复记录不存在、已核对或无权操作"), true);
                     }
                     PacketDistributor.sendToPlayer(player, MachineTasksPayload.from(
                             com.slvniubi1.recursivecraft.autocraft.MachineExecutionTaskManager.list(player), player));

@@ -108,6 +108,14 @@ public final class MachineTasksScreen extends RcScreen {
         cancelButton.active = selected != null && !terminal(selected.state()) && !awaitingUpdate;
         addRenderableWidget(cancelButton);
 
+        Button recoveryButton = Button.builder(Component.literal("标记已核对"), b -> {
+            var task = findSelected();
+            if (task != null && "RECOVERY_REQUIRED".equals(task.recoveryStatus())) acknowledgeRecovery(task.id());
+        }).bounds(left + PAD + 184, footerY, 92, 22).build();
+        recoveryButton.active = selected != null && !selected.recoveryItems().isEmpty()
+                && "RECOVERY_REQUIRED".equals(selected.recoveryStatus()) && !awaitingUpdate;
+        addRenderableWidget(recoveryButton);
+
         refreshButton = Button.builder(Component.literal(awaitingUpdate ? "同步中…" : "刷新"), b -> requestRefresh())
                 .bounds(left + PAD + 110, footerY, 68, 22).build();
         refreshButton.active = !awaitingUpdate;
@@ -174,6 +182,15 @@ public final class MachineTasksScreen extends RcScreen {
         ticksAwaitingReply = 0;
         ticksSinceRefresh = 0;
         PacketDistributor.sendToServer(MachineTaskActionPayload.cancel(id));
+        rebuild();
+    }
+
+    private void acknowledgeRecovery(UUID id) {
+        if (awaitingUpdate) return;
+        awaitingUpdate = true;
+        ticksAwaitingReply = 0;
+        ticksSinceRefresh = 0;
+        PacketDistributor.sendToServer(MachineTaskActionPayload.acknowledgeRecovery(id));
         rebuild();
     }
 
@@ -371,8 +388,9 @@ public final class MachineTasksScreen extends RcScreen {
             int recoveryY = Math.min(bottom - 42, infoY + 34);
             g.fill(innerX, recoveryY - 4, innerX + innerW, bottom - 8, 0xFF332622);
             g.fill(innerX, recoveryY - 4, innerX + 3, bottom - 8, 0xFFE58D8D);
-            g.drawString(font, "待核对物品 · " + task.recoveryItems().size(), innerX + 8,
-                    recoveryY, 0xFFFFB3A7, true);
+            String recoveryLabel = "REVIEWED".equals(task.recoveryStatus()) ? "已核对记录 · " : "待核对物品 · ";
+            g.drawString(font, recoveryLabel + task.recoveryItems().size(), innerX + 8,
+                    recoveryY, "REVIEWED".equals(task.recoveryStatus()) ? 0xFF91D7AE : 0xFFFFB3A7, true);
             int lineY = recoveryY + 14;
             for (String item : task.recoveryItems()) {
                 if (lineY + 10 > bottom - 10) break;

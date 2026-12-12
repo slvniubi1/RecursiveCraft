@@ -11,7 +11,7 @@ import java.util.UUID;
 
 /** 独立机器任务面板操作：刷新，或取消指定排队任务。 */
 public record MachineTaskActionPayload(Action action, UUID taskId) implements CustomPacketPayload {
-    public enum Action { REFRESH, CANCEL, QUEUE_NEXT_STEP }
+    public enum Action { REFRESH, CANCEL, QUEUE_NEXT_STEP, ACKNOWLEDGE_RECOVERY }
     private static final Action[] ACTIONS = Action.values();
 
     public static final Type<MachineTaskActionPayload> TYPE =
@@ -28,6 +28,9 @@ public record MachineTaskActionPayload(Action action, UUID taskId) implements Cu
     public static MachineTaskActionPayload queueNextStep() {
         return new MachineTaskActionPayload(Action.QUEUE_NEXT_STEP, null);
     }
+    public static MachineTaskActionPayload acknowledgeRecovery(UUID id) {
+        return new MachineTaskActionPayload(Action.ACKNOWLEDGE_RECOVERY, id);
+    }
 
     private static void encode(RegistryFriendlyByteBuf buf, MachineTaskActionPayload payload) {
         buf.writeVarInt(payload.action().ordinal());
@@ -38,8 +41,9 @@ public record MachineTaskActionPayload(Action action, UUID taskId) implements Cu
         int ordinal = buf.readVarInt();
         if (ordinal < 0 || ordinal >= ACTIONS.length) throw new DecoderException("Invalid machine task action");
         UUID id = buf.readBoolean() ? buf.readUUID() : null;
-        if ((ACTIONS[ordinal] == Action.CANCEL && id == null)
-                || (ACTIONS[ordinal] != Action.CANCEL && id != null)) {
+        boolean requiresTask = ACTIONS[ordinal] == Action.CANCEL
+                || ACTIONS[ordinal] == Action.ACKNOWLEDGE_RECOVERY;
+        if (requiresTask != (id != null)) {
             throw new DecoderException("Machine task action/id mismatch");
         }
         return new MachineTaskActionPayload(ACTIONS[ordinal], id);
