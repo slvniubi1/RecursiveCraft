@@ -2,7 +2,7 @@
 
 开发路线（五条功能主线与独立构建工具维护计划）见 [DEVELOPMENT_ROADMAP.md](DEVELOPMENT_ROADMAP.md)。
 
-这是 RecursiveCraft **0.38.0** 的完整工程包（Refined Storage 1.21.1 NeoForge 附属，源码 + 构建脚本 + 依赖 + 成品 jar）。
+这是 RecursiveCraft **0.39.0** 的完整工程包（Refined Storage 1.21.1 NeoForge 附属，源码 + 构建脚本 + 依赖 + 成品 jar）。
 模组功能与命令用法见 [README.md](README.md)，这里只讲怎么在自己电脑上跑起来。
 
 ## 环境要求
@@ -17,7 +17,7 @@
 ## 目录结构
 
 ```
-RecursiveCraft-0.38.0/
+RecursiveCraft-0.39.0/
 ├── src/main/java/com/slvniubi1/recursivecraft/
 │   ├── RecursiveCraft.java              模组入口、命令注册、无头自检
 │   ├── plan/CraftPlanner.java           递归规划核心（多目标合并、需求收敛、燃料估算、重复/循环标记、强制配方）
@@ -83,7 +83,7 @@ RecursiveCraft-0.38.0/
 │   └── command/CraftCommand.java        /rccraft 子命令
 ├── src/main/resources/META-INF/neoforge.mods.toml
 ├── libs/refinedstorage-neoforge-2.0.9.jar   RS API，编译期 compileOnly
-├── dist/RecursiveCraft-0.38.0.jar            已构建好的成品，可直接丢进 mods/
+├── dist/RecursiveCraft-0.39.0.jar            已构建好的成品，可直接丢进 mods/
 ├── run-server/                               无头自检运行目录（eula 已同意）
 ├── gradlew / gradlew.bat / gradle/           Gradle wrapper
 ├── dev-test.sh / dev-test.bat                一键构建 + 自检
@@ -98,7 +98,7 @@ Linux / macOS / Windows 的 Git Bash：
 ```bash
 export JAVA_HOME=/path/to/jdk-21
 ./gradlew build
-# 产物：build/libs/RecursiveCraft-0.38.0.jar
+# 产物：build/libs/RecursiveCraft-0.39.0.jar
 ```
 
 Windows CMD / PowerShell：
