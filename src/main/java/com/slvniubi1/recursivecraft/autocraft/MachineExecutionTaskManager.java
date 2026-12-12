@@ -293,18 +293,33 @@ public final class MachineExecutionTaskManager {
                     if (!entry.contains("task", Tag.TAG_STRING) || !entry.contains("status", Tag.TAG_STRING)
                             || !entry.contains("message", Tag.TAG_STRING) || !entry.contains("tick", Tag.TAG_LONG)
                             || !entry.contains("items", Tag.TAG_LIST)) return false;
-                    UUID taskId = UUID.fromString(entry.getString("task"));
+                    UUID taskId;
+                    try {
+                        taskId = UUID.fromString(entry.getString("task"));
+                    } catch (IllegalArgumentException malformedId) {
+                        return false;
+                    }
                     MachineExecutionTask task = restoredTasks.get(taskId);
-                    ListTag rawItems = entry.getList("items", Tag.TAG_COMPOUND);
-                    if (task == null || rawItems.size() > 64 || restoredRecovery.containsKey(taskId)) return false;
+                    String status = entry.getString("status");
+                    String message = entry.getString("message");
+                    Tag itemTag = entry.get("items");
+                    if (task == null
+                            || !("RECOVERY_REQUIRED".equals(status) || "REVIEWED".equals(status))
+                            || message.length() > 256
+                            || entry.getLong("tick") < 0
+                            || !(itemTag instanceof ListTag rawItems)
+                            || (rawItems.size() > 0 && rawItems.getElementType() != Tag.TAG_COMPOUND)
+                            || rawItems.size() > 64
+                            || restoredRecovery.containsKey(taskId)) return false;
                     List<ItemStack> items = new ArrayList<>();
                     for (int j = 0; j < rawItems.size(); j++) {
                         Optional<ItemStack> decoded = ItemStack.parse(registries, rawItems.getCompound(j));
                         if (decoded.isEmpty() || decoded.get().isEmpty()) return false;
                         items.add(decoded.get().copy());
                     }
-                    restoredRecovery.put(taskId, new MaterialRecoveryRecord(taskId, entry.getString("status"),
-                            entry.getString("message"), items, Math.max(0, entry.getLong("tick"))));
+                    if (items.isEmpty()) return false;
+                    restoredRecovery.put(taskId, new MaterialRecoveryRecord(taskId, status,
+                            message, items, entry.getLong("tick")));
                 }
             }
             Map<UUID, MachineExecutionTask> safeTasks = new HashMap<>();
