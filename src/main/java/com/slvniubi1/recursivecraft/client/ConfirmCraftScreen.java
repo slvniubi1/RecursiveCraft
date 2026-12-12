@@ -83,10 +83,10 @@ public final class ConfirmCraftScreen extends RcScreen {
     public void render(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
         renderBackground(graphics, mouseX, mouseY, partialTick);
         graphics.fill(left - 2, top - 2, left + panelW + 2, top + panelH + 2, 0xFF050607);
-        graphics.fill(left, top, left + panelW, top + panelH, 0xFF171B21);
-        graphics.fill(left, top, left + panelW, top + 40, 0xFF222A33);
-        graphics.fill(left, top, left + panelW, top + 2, 0xFF78DC77);
-        graphics.fill(left + 1, top + 40, left + panelW - 1, top + 41, 0xFF3C4A58);
+        graphics.fill(left, top, left + panelW, top + panelH, RcTheme.PANEL);
+        graphics.fill(left, top, left + panelW, top + 40, RcTheme.HEADER);
+        graphics.fill(left, top, left + panelW, top + 2, RcTheme.ACCENT);
+        graphics.fill(left + 1, top + 40, left + panelW - 1, top + 41, RcTheme.BORDER);
 
         graphics.drawString(font, "执行前确认", left + PAD, top + 9, 0xFFFFFFFF, true);
         graphics.drawString(font, "确认来源、数量、材料和样板后再提交",

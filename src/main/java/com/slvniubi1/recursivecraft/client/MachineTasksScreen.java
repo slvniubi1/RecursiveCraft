@@ -147,16 +147,7 @@ public final class MachineTasksScreen extends RcScreen {
     }
 
     private static int stateColor(String state) {
-        if (state == null) return 0xFF9AA8A0;
-        return switch (state.toUpperCase(Locale.ROOT)) {
-            case "RUNNING" -> 0xFF72D6A7;
-            case "PREPARING" -> 0xFF70CFE0;
-            case "QUEUED" -> 0xFFE0C56D;
-            case "COMPLETED" -> 0xFF80D59A;
-            case "FAILED" -> 0xFFE58D8D;
-            case "CANCELLED" -> 0xFF9AA8A0;
-            default -> 0xFFB8C7BF;
-        };
+        return RcTheme.stateColor(state);
     }
 
     private static boolean terminal(String state) {
