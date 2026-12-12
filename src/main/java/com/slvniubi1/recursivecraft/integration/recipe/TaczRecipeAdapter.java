@@ -22,6 +22,10 @@ public final class TaczRecipeAdapter implements ExternalRecipeRegistry.Adapter {
         ExternalRecipeRegistry.register(new TaczRecipeAdapter());
     }
 
+    public static boolean selfTest() {
+        return TaczResultResolver.selfTest();
+    }
+
     @Override
     public List<RecipeStep> adapt(RecipeHolder<?> holder, HolderLookup.Provider registries) {
         if (holder == null) return List.of();
@@ -41,14 +45,7 @@ public final class TaczRecipeAdapter implements ExternalRecipeRegistry.Adapter {
         }
         if (inputs.isEmpty()) return List.of();
 
-        Object rawOutput = RecipeReflection.invoke(recipe, "getOutput");
-        ItemStack output = rawOutput instanceof ItemStack stack && !stack.isEmpty()
-                ? stack.copy() : ItemStack.EMPTY;
-        if (output.isEmpty()) {
-            Object fallback = RecipeReflection.invokeWith(recipe, "getResultItem",
-                    HolderLookup.Provider.class, registries);
-            if (fallback instanceof ItemStack stack && !stack.isEmpty()) output = stack.copy();
-        }
+        ItemStack output = TaczResultResolver.resolve(recipe, registries, holder.id());
         if (output.isEmpty()) return List.of();
 
         return List.of(new RecipeStep(holder.id().toString(), output,

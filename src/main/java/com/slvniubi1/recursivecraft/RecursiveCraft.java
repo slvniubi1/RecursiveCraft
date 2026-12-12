@@ -558,6 +558,10 @@ public final class RecursiveCraft {
         boolean externalRecipeOk = com.slvniubi1.recursivecraft.plan.ExternalRecipeRegistry.selfTest();
         System.out.println("[RCC] external recipe registry selftest: "
                 + (externalRecipeOk ? "OK" : "MISMATCH"));
+        boolean taczResultIdOk = com.slvniubi1.recursivecraft.integration.recipe
+                .TaczRecipeAdapter.selfTest();
+        System.out.println("[RCC] TACZ result id selftest: "
+                + (taczResultIdOk ? "OK" : "MISMATCH"));
         machineRecipeSnapshotSelfTest();
         boolean furnacePreflightOk = com.slvniubi1.recursivecraft.integration.machine
                 .VanillaFurnacePreflight.selfTest();
