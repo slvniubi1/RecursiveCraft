@@ -1427,8 +1427,9 @@ public final class MachineExecutionTaskManager {
                 net.minecraft.core.BlockPos.ZERO, block, recipe, 1, 0,
                 MachineExecutionTask.State.CANCELLED, 0, 5, "玩家取消"));
         for (UUID id : List.of(left, right, join, unrelated)) {
-            tasks.put(id, MachineExecutionTask.queued(owner, dimension,
-                    net.minecraft.core.BlockPos.ZERO, block, recipe, 1, 0));
+            tasks.put(id, new MachineExecutionTask(id, owner, dimension,
+                    net.minecraft.core.BlockPos.ZERO, block, recipe, 1, 0,
+                    MachineExecutionTask.State.QUEUED, 0, 0, ""));
         }
         MachineExecutionDependencyGraph graph = MachineExecutionDependencyGraph.empty()
                 .withTask(root).withTask(left).withTask(right).withTask(join).withTask(unrelated)
