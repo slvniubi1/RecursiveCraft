@@ -52,6 +52,39 @@ public final class MachineExecutionTaskManager {
     private static final ConcurrentMap<String, UUID> MACHINE_LEASES = new ConcurrentHashMap<>();
     /** Verified outputs retained for the next dependency stage; never inferred from the plan. */
     private static final ConcurrentMap<UUID, List<ItemStack>> COMPLETED_OUTPUTS = new ConcurrentHashMap<>();
+    public record MaterialRecoveryRecord(UUID taskId, String status, String message,
+                                         List<ItemStack> items, long recordedTick) {
+        public MaterialRecoveryRecord {
+            items = copyStacks(items == null ? List.of() : items);
+            status = status == null ? "RECOVERY_REQUIRED" : status;
+            message = message == null ? "" : message;
+        }
+        @Override public List<ItemStack> items() { return copyStacks(items); }
+    }
+    private static final ConcurrentMap<UUID, MaterialRecoveryRecord> MATERIAL_RECOVERY = new ConcurrentHashMap<>();
+
+    public static void recordMaterialRecovery(UUID taskId, MachineMaterialTransaction.Result result) {
+        if (taskId == null || result == null || result.status() != MachineMaterialTransaction.Status.RECOVERY_REQUIRED) return;
+        MachineExecutionTask task = TASKS.get(taskId);
+        if (task == null) return;
+        long tick = activeServer == null ? Math.max(0, task.updatedTick()) : Math.max(0, activeServer.overworld().getGameTime());
+        MATERIAL_RECOVERY.put(taskId, new MaterialRecoveryRecord(taskId, result.status().name(), result.message(), result.recoveryItems(), tick));
+        while (MATERIAL_RECOVERY.size() > MAX_TASKS) {
+            UUID oldest = MATERIAL_RECOVERY.values().stream().min(Comparator.comparingLong(MaterialRecoveryRecord::recordedTick))
+                    .map(MaterialRecoveryRecord::taskId).orElse(null);
+            if (oldest == null) break;
+            MATERIAL_RECOVERY.remove(oldest);
+        }
+    }
+
+    public static List<MaterialRecoveryRecord> materialRecoveryRecords(ServerPlayer player) {
+        if (player == null) return List.of();
+        return MATERIAL_RECOVERY.values().stream().filter(record -> {
+            MachineExecutionTask task = TASKS.get(record.taskId());
+            return task != null && task.owner().equals(player.getUUID());
+        }).sorted(Comparator.comparingLong(MaterialRecoveryRecord::recordedTick)).toList();
+    }
+
     /** Immutable graph snapshot; replaced atomically on the server thread. */
     private static volatile MachineExecutionDependencyGraph DEPENDENCIES =
             MachineExecutionDependencyGraph.empty();
@@ -106,6 +139,7 @@ public final class MachineExecutionTaskManager {
             TASKS.clear();
             DEPENDENCIES = MachineExecutionDependencyGraph.empty();
             COMPLETED_OUTPUTS.clear();
+            MATERIAL_RECOVERY.clear();
             OPERATIONS.clear();
             ACTIVE_OPERATIONS.clear();
             MACHINE_LEASES.clear();
@@ -158,6 +192,20 @@ public final class MachineExecutionTaskManager {
                     }
                 });
         root.put("outputs", outputs);
+        ListTag recovery = new ListTag();
+        MATERIAL_RECOVERY.values().stream().sorted(Comparator.comparing(record -> record.taskId().toString())).forEach(record -> {
+            CompoundTag entry = new CompoundTag();
+            entry.putString("task", record.taskId().toString());
+            entry.putString("status", record.status());
+            entry.putString("message", record.message());
+            entry.putLong("tick", record.recordedTick());
+            ListTag items = new ListTag();
+            for (ItemStack stack : record.items()) items.add(stack.save(registries));
+            entry.put("items", items);
+            recovery.add(entry);
+        });
+        root.put("material_recovery", recovery);
+
         return root;
     }
 
@@ -221,6 +269,32 @@ public final class MachineExecutionTaskManager {
                 restoredOutputs.put(taskId, List.copyOf(decodedStacks));
             }
 
+
+            Map<UUID, MaterialRecoveryRecord> restoredRecovery = new HashMap<>();
+            if (root.contains("material_recovery", Tag.TAG_LIST)) {
+                Tag rawRecovery = root.get("material_recovery");
+                if (!(rawRecovery instanceof ListTag recoveryList)
+                        || (recoveryList.size() > 0 && recoveryList.getElementType() != Tag.TAG_COMPOUND)
+                        || recoveryList.size() > MAX_TASKS) return false;
+                for (int i = 0; i < recoveryList.size(); i++) {
+                    CompoundTag entry = recoveryList.getCompound(i);
+                    if (!entry.contains("task", Tag.TAG_STRING) || !entry.contains("status", Tag.TAG_STRING)
+                            || !entry.contains("message", Tag.TAG_STRING) || !entry.contains("tick", Tag.TAG_LONG)
+                            || !entry.contains("items", Tag.TAG_LIST)) return false;
+                    UUID taskId = UUID.fromString(entry.getString("task"));
+                    MachineExecutionTask task = restoredTasks.get(taskId);
+                    ListTag rawItems = entry.getList("items", Tag.TAG_COMPOUND);
+                    if (task == null || rawItems.size() > 64 || restoredRecovery.containsKey(taskId)) return false;
+                    List<ItemStack> items = new ArrayList<>();
+                    for (int j = 0; j < rawItems.size(); j++) {
+                        Optional<ItemStack> decoded = ItemStack.parse(registries, rawItems.getCompound(j));
+                        if (decoded.isEmpty() || decoded.get().isEmpty()) return false;
+                        items.add(decoded.get().copy());
+                    }
+                    restoredRecovery.put(taskId, new MaterialRecoveryRecord(taskId, entry.getString("status"),
+                            entry.getString("message"), items, Math.max(0, entry.getLong("tick"))));
+                }
+            }
             Map<UUID, MachineExecutionTask> safeTasks = new HashMap<>();
             for (MachineExecutionTask task : restoredTasks.values()) {
                 boolean interrupted = !task.terminal();
@@ -243,6 +317,8 @@ public final class MachineExecutionTaskManager {
                 DEPENDENCIES = graph.get();
                 COMPLETED_OUTPUTS.clear();
                 restoredOutputs.forEach((id, stacks) -> COMPLETED_OUTPUTS.put(id, copyStacks(stacks)));
+                MATERIAL_RECOVERY.clear();
+                MATERIAL_RECOVERY.putAll(restoredRecovery);
                 OPERATIONS.clear();
                 ACTIVE_OPERATIONS.clear();
                 MACHINE_LEASES.clear();
@@ -644,6 +720,7 @@ public final class MachineExecutionTaskManager {
             }
         } else if (result.status() == MachineMaterialTransaction.Status.RECOVERY_REQUIRED) {
             RECOVERY_HELD_CLAIMS.add(claim.token());
+            recordMaterialRecovery(upstreamTaskId, result);
         } else {
             rollbackOutputClaim(player, claim.token());
         }
@@ -811,6 +888,7 @@ public final class MachineExecutionTaskManager {
             for (OutputClaim claim : claims) rollbackOutputClaim(player, claim.token());
         } else {
             for (OutputClaim claim : claims) RECOVERY_HELD_CLAIMS.add(claim.token());
+            if (result != null) recordMaterialRecovery(downstreamTaskId, result);
         }
         return Optional.ofNullable(result);
     }
@@ -1331,6 +1409,7 @@ public final class MachineExecutionTaskManager {
             } else {
                 materialTransfer = MachineMaterialTransaction.transferAll(materialPlan.source(),
                         materialPlan.destinations(), pending.request().expectedInputs());
+                if (materialTransfer != null) recordMaterialRecovery(task.id(), materialTransfer);
             }
             if (materialTransfer == null || !materialTransfer.successful()) {
                 String detail = materialTransfer == null ? "投料事务未返回结果"
@@ -1783,6 +1862,7 @@ public final class MachineExecutionTaskManager {
         ACTIVE_OPERATIONS.clear();
         MACHINE_LEASES.clear();
         COMPLETED_OUTPUTS.clear();
+        MATERIAL_RECOVERY.clear();
         OUTPUT_CLAIMS.clear();
         CLAIM_TOKENS.clear();
         RECOVERY_HELD_CLAIMS.clear();
