@@ -76,6 +76,14 @@ public final class RecursiveCraft {
                 System.err.println("[RCC] Mekanism remote GUI adapters unavailable: " + error);
             }
         }
+        if (net.neoforged.fml.ModList.get().isLoaded("tacz")) {
+            try {
+                com.slvniubi1.recursivecraft.integration.machine.TaczGunSmithTableIntegration.register();
+                System.out.println("[RCC] TACZ workstation remote GUI adapters registered");
+            } catch (Throwable error) {
+                System.err.println("[RCC] TACZ workstation remote GUI adapters unavailable: " + error);
+            }
+        }
     }
 
     /** 验证机器配方快照的防御性复制、空值清理和数量上限。 */
@@ -557,8 +565,15 @@ public final class RecursiveCraft {
                 .allMatch(com.slvniubi1.recursivecraft.integration.machine.MachineAdapterRegistry::hasRemoteGui);
         System.out.println("[RCC] vanilla remote GUI adapter selftest: "
                 + (remoteGuiAdaptersOk ? "OK" : "MISMATCH"));
+        boolean taczRemoteGuiOk = !net.neoforged.fml.ModList.get().isLoaded("tacz")
+                || java.util.List.of("tacz:gun_smith_table", "tacz:workbench_a",
+                        "tacz:workbench_b", "tacz:workbench_c").stream()
+                .map(ResourceLocation::parse)
+                .allMatch(com.slvniubi1.recursivecraft.integration.machine.MachineAdapterRegistry::hasRemoteGui);
         System.out.println("[RCC] Mekanism remote GUI adapter selftest: "
                 + (mekanismRemoteGuiOk ? "OK" : "MISMATCH"));
+        System.out.println("[RCC] TACZ workstation remote GUI adapter selftest: "
+                + (taczRemoteGuiOk ? "OK" : "MISMATCH"));
 
         boolean dependencyGraphSnapshotOk = com.slvniubi1.recursivecraft.autocraft
                 .MachineExecutionDependencyGraph.selfTest();
