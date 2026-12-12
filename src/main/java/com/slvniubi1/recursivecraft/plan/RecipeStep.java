@@ -1,5 +1,7 @@
 package com.slvniubi1.recursivecraft.plan;
 
+import net.minecraft.core.BlockPos;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.MutableComponent;
 import net.minecraft.world.item.ItemStack;
@@ -17,7 +19,25 @@ import java.util.List;
  * 也能用切石机），玩家在树里手动换配方时，用 id 指代选中的那一条，
  * 比用下标稳定——配方重载后下标可能指向别的配方。</p>
  */
-public record RecipeStep(String id, ItemStack result, List<Ingredient> inputs, String station) {
+public record RecipeStep(String id, ItemStack result, List<Ingredient> inputs, String station,
+                         MachineTarget machineTarget) {
+
+    /** 机器工序的稳定执行目标；原版配方的 machineTarget 为 null。 */
+    public record MachineTarget(String name, ResourceLocation dimension, BlockPos pos,
+                                ResourceLocation blockId) {
+        public MachineTarget {
+            pos = pos == null ? null : pos.immutable();
+        }
+    }
+
+    /** 保留原版工作站调用方式，避免影响现有配方转换逻辑。 */
+    public RecipeStep(String id, ItemStack result, List<Ingredient> inputs, String station) {
+        this(id, result, inputs, station, null);
+    }
+
+    public boolean isMachineStep() {
+        return machineTarget != null;
+    }
 
     /** 单次操作的产出数量 */
     public int perCraft() {

@@ -13,6 +13,18 @@ public final class ClientBridge {
 
     private ClientBridge() {}
 
+    public static void machineStatus(MachineStatusPayload payload) {
+        if (FMLEnvironment.dist == Dist.CLIENT) {
+            com.slvniubi1.recursivecraft.client.MachineStatusScreen.update(payload);
+        }
+    }
+
+    public static void machineWorkstations(MachineWorkstationListPayload payload) {
+        if (FMLEnvironment.dist == Dist.CLIENT) {
+            com.slvniubi1.recursivecraft.client.MachineWorkstationScreen.update(payload);
+        }
+    }
+
     public static void workstations(WorkstationListPayload payload) {
         if (FMLEnvironment.dist == Dist.CLIENT) {
             com.slvniubi1.recursivecraft.client.WorkstationScreen.update(payload);
@@ -40,6 +52,13 @@ public final class ClientBridge {
     public static void plans(PatternPlanListPayload payload) {
         if (FMLEnvironment.dist == Dist.CLIENT) {
             com.slvniubi1.recursivecraft.client.ClientTreeHook.plans(payload);
+        }
+    }
+
+    public static void machineTasks(MachineTasksPayload payload) {
+        if (FMLEnvironment.dist == Dist.CLIENT) {
+            com.slvniubi1.recursivecraft.client.MachineTasksClientState.update(payload);
+            com.slvniubi1.recursivecraft.client.MachineTasksScreen.update(payload);
         }
     }
 

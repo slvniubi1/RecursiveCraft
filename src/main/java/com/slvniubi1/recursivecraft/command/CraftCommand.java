@@ -52,6 +52,12 @@ public final class CraftCommand {
                                         .executes(CraftCommand::removeStation))))
                 .then(Commands.literal("stock")
                         .executes(CraftCommand::showStock))
+                .then(Commands.literal("profile")
+                        .then(Commands.argument("item", ItemArgument.item(buildContext))
+                                .executes(ctx -> profile(ctx, 1))
+                                .then(Commands.argument("count", IntegerArgumentType.integer(1, 99999))
+                                        .executes(ctx -> profile(ctx,
+                                                IntegerArgumentType.getInteger(ctx, "count"))))))
                 .then(Commands.literal("tasks")
                         .executes(CraftCommand::showTasks))
                 .then(Commands.literal("cancel")
@@ -252,7 +258,8 @@ public final class CraftCommand {
     }
 
     /** 出计划时顺手把库存快照带出来，`/rccraft tree` 的包需要来源明细。 */
-    private record Planned(CraftPlanner.Plan plan, ExternalStock stock) {}
+    private record Planned(CraftPlanner.Plan plan, ExternalStock stock,
+                           CraftPlanner.PlannerDiagnostics diagnostics) {}
 
     private static Planned planned(CommandSourceStack source, ItemStack target,
                                    int count, boolean useExternal, boolean aggregate) {
@@ -266,7 +273,57 @@ public final class CraftCommand {
         if (external != null) {
             planner.setStockLabel("背包 + " + external.label());
         }
-        return new Planned(planner.run(target, count), external);
+        CraftPlanner.Plan result = planner.run(target, count);
+        return new Planned(result, external, planner.diagnostics());
+    }
+
+    /** /rccraft profile：执行一次真实规划并输出本次规划器热点计数。 */
+    private static int profile(CommandContext<CommandSourceStack> ctx, int count)
+            throws CommandSyntaxException {
+        CommandSourceStack source = ctx.getSource();
+        ItemStack target = targetOf(ctx);
+        if (target.isEmpty()) {
+            source.sendFailure(Component.literal("无效的物品"));
+            return 0;
+        }
+        Planned planned = planned(source, target, count, true, false);
+        CraftPlanner.Plan plan = planned.plan();
+        CraftPlanner.PlannerDiagnostics d = planned.diagnostics();
+        source.sendSuccess(() -> Component.literal("┌─ 规划性能诊断 · "
+                + target.getHoverName().getString() + " × " + count)
+                .withStyle(ChatFormatting.AQUA), false);
+        if (plan.error != null) {
+            source.sendSuccess(() -> Component.literal("│ 规划结果：" + plan.error)
+                    .withStyle(ChatFormatting.RED), false);
+        } else {
+            source.sendSuccess(() -> Component.literal("│ 规划结果：成功")
+                    .withStyle(ChatFormatting.GREEN), false);
+        }
+        source.sendSuccess(() -> Component.literal("│ 配方索引：" + d.indexedRecipes()
+                + " 条（机器配方 " + d.machineRecipes() + "），索引耗时 "
+                + String.format(java.util.Locale.ROOT, "%.3f", d.indexNanos() / 1_000_000.0)
+                + " ms").withStyle(ChatFormatting.GRAY), false);
+        source.sendSuccess(() -> Component.literal("│ 规划耗时："
+                + String.format(java.util.Locale.ROOT, "%.3f", d.planningNanos() / 1_000_000.0)
+                + " ms（含递归展开与渲染）")
+                .withStyle(ChatFormatting.GRAY), false);
+        source.sendSuccess(() -> Component.literal("│ 展开节点：" + d.expansions()
+                + "，候选评估：" + d.candidateEvaluations()
+                + "，输出行数：" + d.renderedLines())
+                .withStyle(ChatFormatting.GRAY), false);
+        source.sendSuccess(() -> Component.literal("│ 候选缓存：命中 " + d.candidateCacheHits()
+                + " / 未命中 " + d.candidateCacheMisses()
+                + "；原料评估缓存：命中 " + d.inputCacheHits()
+                + " / 未命中 " + d.inputCacheMisses())
+                .withStyle(ChatFormatting.GRAY), false);
+        source.sendSuccess(() -> Component.literal("│ Ingredient 快照缓存：命中 "
+                + d.ingredientCacheHits() + " / 未命中 " + d.ingredientCacheMisses()
+                + "；原料选择缓存：命中 " + d.chosenInputCacheHits()
+                + " / 未命中 " + d.chosenInputCacheMisses())
+                .withStyle(ChatFormatting.GRAY), false);
+        source.sendSuccess(() -> Component.literal("└─ 详细合成树请使用 /rccraft tree "
+                + target.getItem() + " " + count).withStyle(ChatFormatting.DARK_GRAY), false);
+        return 1;
     }
 
     private static void printPlan(CommandSourceStack source, CraftPlanner.Plan plan) {
@@ -404,6 +461,14 @@ public final class CraftCommand {
                 source.sendSuccess(() -> line, false);
                 source.sendSuccess(() -> Component.literal("   用 /rccraft tasks 查看进度")
                         .withStyle(ChatFormatting.DARK_GRAY), false);
+            }
+            case ALREADY_SATISFIED -> {
+                long stored = 0L;
+                try { stored = Long.parseLong(result.detail()); } catch (NumberFormatException ignored) { }
+                final long available = stored;
+                source.sendSuccess(() -> Component.literal("✓ 网络已有 " + name + " ×" + available
+                                + "，满足请求 ×" + count + "，无需合成")
+                        .withStyle(ChatFormatting.GREEN), false);
             }
             case ALREADY_RUNNING -> {
                 source.sendSuccess(() -> Component.literal("○ 已有同类任务在运行，RS 会合并数量")

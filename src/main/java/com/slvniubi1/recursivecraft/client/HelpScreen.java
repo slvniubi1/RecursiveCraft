@@ -98,7 +98,7 @@ public final class HelpScreen extends RcScreen {
         lines.add(Line.item("R        刷新（任务、预演、精算、补料面板通用）"));
         lines.add(Line.item("Ctrl+C   复制当前面板结果"));
         lines.add(Line.item("点条目   打开材料定位：来源、用在哪些步骤、能否合成"));
-        lines.add(Line.item("定位面板：复制 @id 粘到 JEI / REI 搜索框即可查配方"));
+        lines.add(Line.item("定位面板：复制 @id 粘到 JEI / REI 搜索框；JEI / EMI 配方页可直接开树"));
         lines.add(Line.item("定位面板 J 回树定位；补料清单右键看定位、点行打勾"));
 
         lines.add(Line.section("── 配方对比 ──"));

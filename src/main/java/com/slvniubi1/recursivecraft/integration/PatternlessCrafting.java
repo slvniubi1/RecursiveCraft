@@ -20,16 +20,19 @@ import net.minecraft.world.item.crafting.ShapedRecipe;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * Executes vanilla crafting recipes directly against an RS network without requiring
  * an RS pattern. Machine recipes are intentionally handled by dedicated machine
  * execution adapters instead of being silently treated as crafting-table recipes.
  */
-final class PatternlessCrafting {
+public final class PatternlessCrafting {
     private static final long MAX_CRAFTS_PER_REQUEST = 4096;
 
     private record Plan(RecipeHolder<CraftingRecipe> recipe, CraftingInput input,
@@ -52,10 +55,11 @@ final class PatternlessCrafting {
         long deficit = Math.max(0, requested - plan.current());
         long perCraft = Math.max(1, plan.output().getCount());
         long crafts = ceilDiv(deficit, perCraft);
+        long supportedCrafts = Math.min(MAX_CRAFTS_PER_REQUEST, plan.maxCrafts());
         long maxAmount = saturatingAdd(plan.current(),
-                saturatingMultiply(plan.maxCrafts(), perCraft));
+                saturatingMultiply(supportedCrafts, perCraft));
         List<AutocraftPreview.Entry> entries = new ArrayList<>();
-        boolean enough = crafts <= plan.maxCrafts();
+        boolean enough = crafts <= MAX_CRAFTS_PER_REQUEST && crafts <= plan.maxCrafts();
         for (Map.Entry<Item, Long> entry : plan.ingredients().entrySet()) {
             long required = saturatingMultiply(entry.getValue(), crafts);
             long available = plan.stock().getOrDefault(entry.getKey(), 0L);
@@ -69,8 +73,9 @@ final class PatternlessCrafting {
 
     static AutocraftResult submit(Network network, ServerLevel level, Item target,
                                   long amount, Actor actor) {
-        if (storedCount(network, target) >= Math.max(1, amount)) {
-            return AutocraftResult.of(AutocraftResult.Status.ALREADY_RUNNING, 0, 0);
+        long current = storedCount(network, target);
+        if (current >= Math.max(1, amount)) {
+            return AutocraftResult.satisfied(current);
         }
         Plan plan = findPlan(network, level, target);
         if (plan == null) {
@@ -78,7 +83,7 @@ final class PatternlessCrafting {
         }
         long deficit = Math.max(0, amount - plan.current());
         if (deficit == 0) {
-            return AutocraftResult.of(AutocraftResult.Status.ALREADY_RUNNING, 0, 0);
+            return AutocraftResult.satisfied(plan.current());
         }
         long crafts = ceilDiv(deficit, Math.max(1, plan.output().getCount()));
         if (crafts > MAX_CRAFTS_PER_REQUEST || crafts > plan.maxCrafts()) {
@@ -182,6 +187,7 @@ final class PatternlessCrafting {
         }
         long current = stock.getOrDefault(target, 0L);
 
+        Plan best = null;
         for (RecipeHolder<CraftingRecipe> holder :
                 level.getRecipeManager().getAllRecipesFor(RecipeType.CRAFTING)) {
             CraftingRecipe recipe = holder.value();
@@ -206,11 +212,34 @@ final class PatternlessCrafting {
             Arrays.fill(slots, ItemStack.EMPTY);
             Map<Item, Long> costs = new HashMap<>();
             Map<Item, Long> used = new HashMap<>();
+            List<Ingredient> assignmentIngredients;
             if (recipe instanceof ShapedRecipe) {
-                if (!assignIngredients(ingredients, 0, slots, stock, used, costs)) continue;
+                assignmentIngredients = ingredients;
             } else {
-                List<Ingredient> packed = ingredients.stream().filter(ingredient -> !ingredient.isEmpty()).toList();
-                if (!assignIngredients(packed, 0, slots, stock, used, costs)) continue;
+                assignmentIngredients = ingredients.stream()
+                        .filter(ingredient -> !ingredient.isEmpty()).toList();
+            }
+            List<IngredientOption> assignmentOrder = ingredientOrder(assignmentIngredients, stock, false);
+            Map<Item, Integer> candidateIndexes = new HashMap<>();
+            for (IngredientOption option : assignmentOrder) {
+                for (Item candidate : option.candidates()) {
+                    candidateIndexes.computeIfAbsent(candidate, ignored -> candidateIndexes.size());
+                }
+            }
+            long[] usedCounts = new long[candidateIndexes.size()];
+            Set<AssignmentState> failedStates = new HashSet<>();
+            boolean assigned = assignIngredients(assignmentOrder, 0, slots, stock, used, costs,
+                    candidateIndexes, usedCounts, failedStates);
+            if (!assigned) {
+                // The stock-constrained pass is best for execution planning. If it
+                // cannot assign every slot, retry without inventory limits so a
+                // valid recipe still produces a MISSING preview with exact inputs.
+                Arrays.fill(slots, ItemStack.EMPTY);
+                used.clear();
+                costs.clear();
+                List<IngredientOption> previewOrder = ingredientOrder(
+                        assignmentIngredients, stock, true);
+                if (!assignIngredientsForPreview(previewOrder, 0, slots, costs)) continue;
             }
 
             CraftingInput input = CraftingInput.of(width, height, Arrays.asList(slots));
@@ -226,52 +255,445 @@ final class PatternlessCrafting {
                             PatternlessCrafting::saturatingAdd);
                 }
             }
+            if (costs.isEmpty() || costs.values().stream().anyMatch(cost -> cost <= 0)) {
+                continue;
+            }
             long maxCrafts = Long.MAX_VALUE;
             for (Map.Entry<Item, Long> cost : costs.entrySet()) {
                 maxCrafts = Math.min(maxCrafts,
                         stock.getOrDefault(cost.getKey(), 0L) / cost.getValue());
             }
-            if (costs.isEmpty()) continue;
-            return new Plan(holder, input, assembled.copy(), Map.copyOf(costs),
+            // Keep zero-capacity plans: preview uses them to report missing
+            // base materials instead of misclassifying a known recipe as absent.
+            Plan candidate = new Plan(holder, input, assembled.copy(), Map.copyOf(costs),
                     Map.copyOf(remainders), Map.copyOf(stock), current, maxCrafts);
+            best = better(best, candidate);
         }
-        return null;
+        return best;
+    }
+
+    /** Prefer the recipe that can produce the greatest amount from current stock. */
+    private static Plan better(Plan best, Plan candidate) {
+        if (candidate == null) return best;
+        if (best == null) return candidate;
+        long candidateOutput = saturatingMultiply(candidate.maxCrafts(), candidate.output().getCount());
+        long bestOutput = saturatingMultiply(best.maxCrafts(), best.output().getCount());
+        return candidateOutput > bestOutput ? candidate : best;
+    }
+
+    /** A precomputed ingredient choice list keeps sorting and backtracking cheap. */
+    private record IngredientOption(int slot, boolean empty, List<Item> candidates) {}
+
+    /**
+     * Enumerate each ingredient's available item choices exactly once, then assign
+     * the most restrictive ingredients first. Empty shaped slots remain in their
+     * original positions and are processed last.
+     */
+    private static List<IngredientOption> ingredientOrder(List<Ingredient> ingredients,
+                                                           Map<Item, Long> stock,
+                                                           boolean includeUnavailable) {
+        List<IngredientOption> order = new ArrayList<>(ingredients.size());
+        for (int slot = 0; slot < ingredients.size(); slot++) {
+            Ingredient ingredient = ingredients.get(slot);
+            if (ingredient.isEmpty()) {
+                order.add(new IngredientOption(slot, true, List.of()));
+                continue;
+            }
+            List<Item> rawCandidates = Arrays.stream(ingredient.getItems())
+                    .filter(PatternlessItemSupport::isRepresentableByItemResource)
+                    .map(ItemStack::getItem)
+                    .toList();
+            List<Item> candidates = includeUnavailable
+                    ? previewCandidates(rawCandidates, stock)
+                    : preferredCandidates(rawCandidates, stock);
+            order.add(new IngredientOption(slot, false, candidates));
+        }
+        // Prefer ingredients with fewer choices; when tied, expand the one whose
+        // available alternatives have the least combined stock first.
+        order.sort(Comparator.comparingInt((IngredientOption option) ->
+                        option.empty() ? Integer.MAX_VALUE : option.candidates().size())
+                .thenComparingLong(option -> option.empty()
+                        ? Long.MAX_VALUE : candidateCapacity(option.candidates(), stock)));
+        return order;
+    }
+
+    private static long candidateCapacity(List<Item> candidates, Map<Item, Long> stock) {
+        long capacity = 0;
+        for (Item candidate : candidates) {
+            long available = Math.max(0, stock.getOrDefault(candidate, 0L));
+            capacity = available > Long.MAX_VALUE - capacity
+                    ? Long.MAX_VALUE : capacity + available;
+        }
+        return capacity;
+    }
+
+    /** Candidate preference keeps abundant alternatives available for flexible slots. */
+    private static List<Item> preferredCandidates(List<Item> candidates, Map<Item, Long> stock) {
+        return candidates.stream()
+                .distinct()
+                .filter(item -> stock.getOrDefault(item, 0L) > 0)
+                .sorted(Comparator.comparingLong((Item item) ->
+                        stock.getOrDefault(item, 0L)).reversed())
+                .toList();
+    }
+
+    /** Keep every valid recipe alternative for a missing-material preview. */
+    private static List<Item> previewCandidates(List<Item> candidates, Map<Item, Long> stock) {
+        return candidates.stream()
+                .distinct()
+                .sorted(Comparator.comparingLong((Item item) ->
+                        stock.getOrDefault(item, 0L)).reversed())
+                .toList();
     }
 
     /**
-     * Find a stock-feasible assignment for each ingredient slot.
-     * Greedy selection can consume an item needed by a later, more restrictive
-     * ingredient (for example, a broad tag followed by an exact ingredient).
-     * Backtracking preserves slot order for shaped recipes while trying alternatives.
+     * Assign recipe ingredients without inventory constraints. This is only a
+     * fallback for read-only preview; submit still requires a stock-valid plan.
      */
-    private static boolean assignIngredients(List<Ingredient> ingredients, int index,
-                                              ItemStack[] slots, Map<Item, Long> stock,
-                                              Map<Item, Long> used, Map<Item, Long> costs) {
-        if (index >= ingredients.size()) return true;
-        Ingredient ingredient = ingredients.get(index);
-        if (ingredient.isEmpty()) {
-            return assignIngredients(ingredients, index + 1, slots, stock, used, costs);
+    private static boolean assignIngredientsForPreview(List<IngredientOption> order,
+                                                        int index,
+                                                        ItemStack[] slots,
+                                                        Map<Item, Long> costs) {
+        if (index >= order.size()) return true;
+        IngredientOption option = order.get(index);
+        if (option.empty()) {
+            return assignIngredientsForPreview(order, index + 1, slots, costs);
+        }
+        for (Item candidate : option.candidates()) {
+            slots[option.slot()] = new ItemStack(candidate);
+            costs.merge(candidate, 1L, PatternlessCrafting::saturatingAdd);
+            if (assignIngredientsForPreview(order, index + 1, slots, costs)) return true;
+            decrement(costs, candidate);
+            slots[option.slot()] = ItemStack.EMPTY;
+        }
+        return false;
+    }
+
+    /**
+     * Immutable memoization key over the recipe's pre-indexed candidate items.
+     * The usage vector is cloned once; no map copy, item-array allocation or sort
+     * is needed at each recursive node.
+     */
+    private static final class AssignmentState {
+        private final int index;
+        private final long[] usedCounts;
+        private final int hashCode;
+
+        private AssignmentState(int index, long[] usedCounts) {
+            this.index = index;
+            this.usedCounts = usedCounts.clone();
+            this.hashCode = 31 * index + Arrays.hashCode(this.usedCounts);
         }
 
-        for (ItemStack option : ingredient.getItems()) {
-            if (option.isEmpty()) continue;
-            Item candidate = option.getItem();
+        @Override
+        public boolean equals(Object other) {
+            if (this == other) return true;
+            if (!(other instanceof AssignmentState state)) return false;
+            return index == state.index && Arrays.equals(usedCounts, state.usedCounts);
+        }
+
+        @Override
+        public int hashCode() {
+            return hashCode;
+        }
+    }
+
+    private static boolean assignIngredients(List<IngredientOption> order, int index,
+                                              ItemStack[] slots, Map<Item, Long> stock,
+                                              Map<Item, Long> used, Map<Item, Long> costs,
+                                              Map<Item, Integer> candidateIndexes,
+                                              long[] usedCounts,
+                                              Set<AssignmentState> failedStates) {
+        if (index >= order.size()) return true;
+        AssignmentState state = new AssignmentState(index, usedCounts);
+        if (failedStates.contains(state)) return false;
+
+        IngredientOption option = order.get(index);
+        if (option.empty()) {
+            boolean assigned = assignIngredients(order, index + 1, slots, stock,
+                    used, costs, candidateIndexes, usedCounts, failedStates);
+            if (!assigned) failedStates.add(state);
+            return assigned;
+        }
+        // Fail immediately when this ingredient has no item currently in stock.
+        if (option.candidates().isEmpty()) {
+            failedStates.add(state);
+            return false;
+        }
+
+        for (Item candidate : option.candidates()) {
             long available = stock.getOrDefault(candidate, 0L)
                     - used.getOrDefault(candidate, 0L);
             if (available <= 0) continue;
 
-            slots[index] = new ItemStack(candidate);
+            slots[option.slot()] = new ItemStack(candidate);
             used.merge(candidate, 1L, PatternlessCrafting::saturatingAdd);
+            int candidateIndex = candidateIndexes.get(candidate);
+            usedCounts[candidateIndex]++;
             costs.merge(candidate, 1L, PatternlessCrafting::saturatingAdd);
-            if (assignIngredients(ingredients, index + 1, slots, stock, used, costs)) {
+            // Forward-check the remaining slots before creating another memoization
+            // snapshot or descending into the recursive search.
+            if (remainingIngredientsFeasible(order, index + 1, stock, used)
+                    && assignIngredients(order, index + 1, slots, stock, used, costs,
+                    candidateIndexes, usedCounts, failedStates)) {
                 return true;
             }
 
-            slots[index] = ItemStack.EMPTY;
+            slots[option.slot()] = ItemStack.EMPTY;
             decrement(used, candidate);
+            usedCounts[candidateIndex]--;
             decrement(costs, candidate);
         }
+        failedStates.add(state);
         return false;
+    }
+
+    /**
+     * Prune branches that have already exhausted every choice for a remaining
+     * ingredient. If several remaining ingredients have become single-choice,
+     * also verify their combined demand against that item's remaining stock.
+     */
+    private static boolean remainingIngredientsFeasible(List<IngredientOption> order,
+                                                          int startIndex,
+                                                          Map<Item, Long> stock,
+                                                          Map<Item, Long> used) {
+        int remainingCount = 0;
+        long totalCandidateCapacity = 0;
+        Set<Item> seenCandidates = new HashSet<>();
+        Map<Item, Integer> singleChoiceDemand = new HashMap<>();
+        boolean allSingleChoice = true;
+        boolean hasOverlappingCandidates = false;
+        for (int i = startIndex; i < order.size(); i++) {
+            IngredientOption option = order.get(i);
+            if (option.empty()) continue;
+            remainingCount++;
+            boolean hasAvailableCandidate = false;
+            int availableCandidateCount = 0;
+            Item onlyAvailableCandidate = null;
+            for (Item candidate : option.candidates()) {
+                long available = stock.getOrDefault(candidate, 0L)
+                        - used.getOrDefault(candidate, 0L);
+                if (available <= 0) continue;
+                hasAvailableCandidate = true;
+                availableCandidateCount++;
+                onlyAvailableCandidate = candidate;
+                if (seenCandidates.add(candidate)) {
+                    // The remaining demand is at most nine slots, so cap the sum
+                    // to avoid overflow while retaining an exact feasibility bound.
+                    totalCandidateCapacity = Math.min(9L,
+                            totalCandidateCapacity + Math.min(available, 9L));
+                } else {
+                    hasOverlappingCandidates = true;
+                }
+            }
+            if (!hasAvailableCandidate) return false;
+            if (availableCandidateCount == 1) {
+                singleChoiceDemand.merge(onlyAvailableCandidate, 1, Integer::sum);
+            } else {
+                allSingleChoice = false;
+            }
+        }
+        // Most ordinary recipes have fixed ingredients. Check their aggregate
+        // demand directly instead of allocating a bipartite matching graph.
+        if (allSingleChoice) {
+            for (Map.Entry<Item, Integer> entry : singleChoiceDemand.entrySet()) {
+                long available = stock.getOrDefault(entry.getKey(), 0L)
+                        - used.getOrDefault(entry.getKey(), 0L);
+                if (available < entry.getValue()) return false;
+            }
+            return true;
+        }
+        if (remainingCount <= 1 || !hasOverlappingCandidates) {
+            return true;
+        }
+        // Reject an undersized union before allocating the matching graph.
+        if (totalCandidateCapacity < remainingCount) return false;
+
+        // Expand each remaining item count into at most remainingCount virtual
+        // inventory slots, then find a complete bipartite matching. This catches
+        // overlapping choices (for example, three slots sharing only two items),
+        // not just ingredients with no or a single available candidate.
+        Map<Item, int[]> slotsByItem = new HashMap<>();
+        int nextSlot = 0;
+        List<int[]> choices = new ArrayList<>(remainingCount);
+        for (int i = startIndex; i < order.size(); i++) {
+            IngredientOption option = order.get(i);
+            if (option.empty()) continue;
+
+            int choiceCapacity = 0;
+            for (Item candidate : option.candidates()) {
+                long available = stock.getOrDefault(candidate, 0L)
+                        - used.getOrDefault(candidate, 0L);
+                if (available <= 0) continue;
+
+                int[] itemSlots = slotsByItem.get(candidate);
+                if (itemSlots == null) {
+                    // No matching can consume more than one unit per remaining
+                    // ingredient, so cap the entire graph at remainingCount slots.
+                    int capacity = (int) Math.min(available, remainingCount - nextSlot);
+                    itemSlots = new int[capacity];
+                    for (int slot = 0; slot < capacity; slot++) {
+                        itemSlots[slot] = nextSlot++;
+                    }
+                    slotsByItem.put(candidate, itemSlots);
+                }
+                choiceCapacity += itemSlots.length;
+            }
+
+            int[] ingredientChoices = new int[choiceCapacity];
+            int choiceIndex = 0;
+            for (Item candidate : option.candidates()) {
+                int[] itemSlots = slotsByItem.get(candidate);
+                if (itemSlots == null || itemSlots.length == 0) continue;
+                System.arraycopy(itemSlots, 0, ingredientChoices, choiceIndex, itemSlots.length);
+                choiceIndex += itemSlots.length;
+            }
+            if (choiceIndex == 0) return false;
+            choices.add(choiceIndex == ingredientChoices.length
+                    ? ingredientChoices : Arrays.copyOf(ingredientChoices, choiceIndex));
+        }
+
+        // The graph has at most one virtual inventory slot per remaining ingredient.
+        if (nextSlot < remainingCount) return false;
+
+        // Constrained ingredients first reduces augmenting-path work in dense recipes.
+        choices.sort(Comparator.comparingInt(choice -> choice.length));
+
+        int[] matchedIngredient = new int[nextSlot];
+        Arrays.fill(matchedIngredient, -1);
+        // Reuse one visitation buffer. Each augmenting-path search needs a fresh
+        // visited set, but allocating a new boolean array for every ingredient is
+        // unnecessary when the graph is bounded to at most nine inventory slots.
+        boolean[] visitedSlots = new boolean[nextSlot];
+        for (int ingredient = 0; ingredient < choices.size(); ingredient++) {
+            Arrays.fill(visitedSlots, false);
+            if (!matchRemainingIngredient(ingredient, choices, matchedIngredient,
+                    visitedSlots)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static boolean matchRemainingIngredient(int ingredient,
+                                                       List<int[]> choices,
+                                                       int[] matchedIngredient,
+                                                       boolean[] visitedSlots) {
+        for (int slot : choices.get(ingredient)) {
+            if (visitedSlots[slot]) continue;
+            visitedSlots[slot] = true;
+            if (matchedIngredient[slot] == -1
+                    || matchRemainingIngredient(matchedIngredient[slot], choices,
+                    matchedIngredient, visitedSlots)) {
+                matchedIngredient[slot] = ingredient;
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** Focused regression checks for capacity-aware ingredient matching. */
+    public static boolean ingredientMatchingSelfTest() {
+        IngredientOption ironOnly = new IngredientOption(0, false,
+                List.of(net.minecraft.world.item.Items.IRON_INGOT));
+        IngredientOption sharedChoices = new IngredientOption(1, false,
+                List.of(net.minecraft.world.item.Items.IRON_INGOT,
+                        net.minecraft.world.item.Items.GOLD_INGOT));
+        IngredientOption goldOnly = new IngredientOption(3, false,
+                List.of(net.minecraft.world.item.Items.GOLD_INGOT));
+        IngredientOption noChoices = new IngredientOption(4, false, List.of());
+        IngredientOption emptySlot = new IngredientOption(5, true, List.of());
+
+        List<Item> abundanceOrder = preferredCandidates(
+                List.of(net.minecraft.world.item.Items.IRON_INGOT,
+                        net.minecraft.world.item.Items.GOLD_INGOT),
+                Map.of(net.minecraft.world.item.Items.IRON_INGOT, 2L,
+                        net.minecraft.world.item.Items.GOLD_INGOT, 8L));
+        boolean abundantAlternativeFirst = abundanceOrder.size() == 2
+                && abundanceOrder.get(0) == net.minecraft.world.item.Items.GOLD_INGOT
+                && abundanceOrder.get(1) == net.minecraft.world.item.Items.IRON_INGOT;
+        boolean missingAlternativeFiltered = preferredCandidates(
+                List.of(net.minecraft.world.item.Items.IRON_INGOT,
+                        net.minecraft.world.item.Items.GOLD_INGOT),
+                Map.of(net.minecraft.world.item.Items.IRON_INGOT, 1L)).equals(
+                        List.of(net.minecraft.world.item.Items.IRON_INGOT));
+
+        boolean sharedCapacity = remainingIngredientsFeasible(
+                List.of(ironOnly, new IngredientOption(1, false,
+                        List.of(net.minecraft.world.item.Items.IRON_INGOT)),
+                        new IngredientOption(2, false,
+                                List.of(net.minecraft.world.item.Items.IRON_INGOT))),
+                0, Map.of(net.minecraft.world.item.Items.IRON_INGOT, 3L), Map.of());
+        boolean fixedIngredientCapacityFastPath = remainingIngredientsFeasible(
+                List.of(ironOnly, new IngredientOption(1, false,
+                        List.of(net.minecraft.world.item.Items.IRON_INGOT))),
+                0, Map.of(net.minecraft.world.item.Items.IRON_INGOT, 2L), Map.of());
+        boolean fixedIngredientCapacityRejected = !remainingIngredientsFeasible(
+                List.of(ironOnly, new IngredientOption(1, false,
+                        List.of(net.minecraft.world.item.Items.IRON_INGOT))),
+                0, Map.of(net.minecraft.world.item.Items.IRON_INGOT, 1L), Map.of());
+        boolean overlappingChoices = remainingIngredientsFeasible(
+                List.of(sharedChoices, new IngredientOption(2, false,
+                        List.of(net.minecraft.world.item.Items.IRON_INGOT,
+                                net.minecraft.world.item.Items.GOLD_INGOT))),
+                0, Map.of(net.minecraft.world.item.Items.IRON_INGOT, 1L,
+                        net.minecraft.world.item.Items.GOLD_INGOT, 1L), Map.of());
+        boolean insufficientSharedCapacity = !remainingIngredientsFeasible(
+                List.of(sharedChoices, new IngredientOption(2, false,
+                        List.of(net.minecraft.world.item.Items.IRON_INGOT,
+                                net.minecraft.world.item.Items.GOLD_INGOT))),
+                0, Map.of(net.minecraft.world.item.Items.IRON_INGOT, 1L), Map.of());
+        boolean augmentingPath = remainingIngredientsFeasible(
+                List.of(sharedChoices, new IngredientOption(2, false,
+                        List.of(net.minecraft.world.item.Items.IRON_INGOT,
+                                net.minecraft.world.item.Items.GOLD_INGOT))),
+                0, Map.of(net.minecraft.world.item.Items.IRON_INGOT, 1L,
+                        net.minecraft.world.item.Items.GOLD_INGOT, 1L), Map.of());
+        boolean missingChoice = !remainingIngredientsFeasible(
+                List.of(ironOnly, noChoices), 0,
+                Map.of(net.minecraft.world.item.Items.IRON_INGOT, 1L), Map.of());
+        boolean disjointChoicesFastPath = remainingIngredientsFeasible(
+                List.of(ironOnly, goldOnly), 0,
+                Map.of(net.minecraft.world.item.Items.IRON_INGOT, 1L,
+                        net.minecraft.world.item.Items.GOLD_INGOT, 1L), Map.of());
+        boolean duplicateCandidateAccepted = remainingIngredientsFeasible(
+                List.of(new IngredientOption(0, false,
+                        List.of(net.minecraft.world.item.Items.IRON_INGOT,
+                                net.minecraft.world.item.Items.IRON_INGOT))), 0,
+                Map.of(net.minecraft.world.item.Items.IRON_INGOT, 1L), Map.of());
+        boolean emptySlotIgnored = remainingIngredientsFeasible(
+                List.of(emptySlot, goldOnly), 0,
+                Map.of(net.minecraft.world.item.Items.GOLD_INGOT, 1L), Map.of());
+        boolean usedStockRespected = !remainingIngredientsFeasible(
+                List.of(ironOnly, new IngredientOption(1, false,
+                        List.of(net.minecraft.world.item.Items.IRON_INGOT))),
+                0, Map.of(net.minecraft.world.item.Items.IRON_INGOT, 2L),
+                Map.of(net.minecraft.world.item.Items.IRON_INGOT, 1L));
+        boolean remainingStockAccepted = remainingIngredientsFeasible(
+                List.of(ironOnly), 0,
+                Map.of(net.minecraft.world.item.Items.IRON_INGOT, 2L),
+                Map.of(net.minecraft.world.item.Items.IRON_INGOT, 1L));
+
+        boolean memoKeySameVectorMatches = new AssignmentState(2, new long[]{1L, 2L})
+                .equals(new AssignmentState(2, new long[]{1L, 2L}));
+        boolean memoKeyIndexSensitive = !new AssignmentState(2, new long[]{1L, 2L})
+                .equals(new AssignmentState(3, new long[]{1L, 2L}));
+        boolean memoKeyCountSensitive = !new AssignmentState(2, new long[]{1L, 2L})
+                .equals(new AssignmentState(2, new long[]{1L, 3L}));
+        long[] mutableUsage = {1L, 2L};
+        AssignmentState immutableMemoKey = new AssignmentState(2, mutableUsage);
+        mutableUsage[0] = 99L;
+        boolean memoKeySnapshotImmutable = immutableMemoKey.equals(
+                new AssignmentState(2, new long[]{1L, 2L}));
+
+        return abundantAlternativeFirst && missingAlternativeFiltered
+                && sharedCapacity && fixedIngredientCapacityFastPath
+                && fixedIngredientCapacityRejected && overlappingChoices && insufficientSharedCapacity
+                && augmentingPath && missingChoice && disjointChoicesFastPath
+                && duplicateCandidateAccepted && emptySlotIgnored
+                && usedStockRespected && remainingStockAccepted
+                && memoKeySameVectorMatches && memoKeyIndexSensitive && memoKeyCountSensitive
+                && memoKeySnapshotImmutable;
     }
 
     private static void decrement(Map<Item, Long> counts, Item item) {

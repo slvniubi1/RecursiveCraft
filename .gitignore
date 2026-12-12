@@ -20,3 +20,6 @@ run-server/
 # 系统
 .DS_Store
 Thumbs.db
+
+# 本地发布产物
+dist/

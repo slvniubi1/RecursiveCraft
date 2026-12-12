@@ -5,7 +5,6 @@ import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 
 import java.util.ArrayList;
-import java.util.Comparator;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -49,6 +48,12 @@ public final class RecipeComparison {
     public record Result(ItemStack target, int count, String stockLabel,
                          String currentId, List<Option> options) {}
 
+    /** 仅保留对比汇总需要的数据，避免同时持有每棵完整配方树的渲染行。 */
+    private record PlanSummary(Map<Item, Long> baseNeeded,
+                               Map<String, Long> stationUses,
+                               Map<String, String> stationFuel,
+                               Set<Item> craftItems) {}
+
     /**
      * 样板查询回调：一次性拿到所有方案涉及的合成物品，返回其中「网络里有样板」的集合。
      * 返回 {@code null} 表示查不到（未装 RS / 没有网络），界面不显示手搓步数。
@@ -87,7 +92,25 @@ public final class RecipeComparison {
             return new Result(new ItemStack(target), count, planner.stockLabel(), "", List.of());
         }
 
-        String currentId = pickCurrent(planner, target, count, candidates, preferredCurrent);
+        // 有效的客户端当前配方无需试算；没有时保留默认试算结果，供后续候选循环复用。
+        String currentId = null;
+        if (preferredCurrent != null && !preferredCurrent.isBlank()) {
+            for (RecipeStep step : candidates) {
+                if (step.id().equals(preferredCurrent)) {
+                    currentId = preferredCurrent;
+                    break;
+                }
+            }
+        }
+        CraftPlanner.Plan currentProbe = null;
+        if (currentId == null) {
+            currentProbe = planner.reset().run(new ItemStack(target), count);
+            currentId = recipeIdFromPlan(currentProbe, target);
+            if (currentId == null) {
+                currentId = candidates.get(0).id();
+                currentProbe = null;
+            }
+        }
 
         List<RecipeStep> ordered = new ArrayList<>(MAX_OPTIONS);
         RecipeStep currentStep = null;
@@ -104,14 +127,21 @@ public final class RecipeComparison {
             ordered.add(step);
         }
 
-        // 先把每条配方都算出来，再统一判「最省」；plan 只在这段循环里活着
-        List<CraftPlanner.Plan> plans = new ArrayList<>(ordered.size());
+        // 先把每条配方都算出来，再统一判「最省」；只保存汇总字段，不保留渲染树。
+        List<PlanSummary> plans = new ArrayList<>(ordered.size());
         Set<Item> union = new LinkedHashSet<>();
         for (RecipeStep step : ordered) {
-            CraftPlanner.Plan plan = planner.reset()
-                    .forceRecipe(target, step.id())
-                    .run(new ItemStack(target), count);
-            plans.add(plan);
+            CraftPlanner.Plan plan;
+            if (currentProbe != null && step.id().equals(currentId)) {
+                plan = currentProbe;
+                currentProbe = null;
+            } else {
+                plan = planner.reset()
+                        .forceRecipe(target, step.id())
+                        .run(new ItemStack(target), count);
+            }
+            plans.add(new PlanSummary(plan.baseNeeded, plan.stationUses,
+                    plan.stationFuel, plan.craftItems));
             union.addAll(plan.craftItems);
         }
         Set<Item> patterned = patterns == null ? null : patterns.lookup(union);
@@ -120,38 +150,45 @@ public final class RecipeComparison {
         int bestIndex = -1;
         for (int i = 0; i < ordered.size(); i++) {
             RecipeStep step = ordered.get(i);
-            CraftPlanner.Plan plan = plans.get(i);
+            PlanSummary plan = plans.get(i);
 
-            List<Base> bases = new ArrayList<>(Math.min(MAX_BASES, plan.baseNeeded.size()));
+            // 只维护数量最多的前 MAX_BASES 项；总量仍遍历全部材料，但不再全量排序。
+            List<Base> bases = new ArrayList<>(Math.min(MAX_BASES, plan.baseNeeded().size()));
             long units = 0;
-            for (Map.Entry<Item, Long> entry : sortedBases(plan.baseNeeded)) {
-                units = saturatingAdd(units, entry.getValue());
-                if (bases.size() < MAX_BASES) {
-                    bases.add(new Base(new ItemStack(entry.getKey()), entry.getValue()));
+            for (Map.Entry<Item, Long> entry : plan.baseNeeded().entrySet()) {
+                long amount = entry.getValue();
+                units = saturatingAdd(units, amount);
+                int insertAt = 0;
+                while (insertAt < bases.size() && bases.get(insertAt).amount() >= amount) {
+                    insertAt++;
+                }
+                if (insertAt < MAX_BASES) {
+                    bases.add(insertAt, new Base(new ItemStack(entry.getKey()), amount));
+                    if (bases.size() > MAX_BASES) bases.remove(MAX_BASES);
                 }
             }
 
-            List<Station> stations = new ArrayList<>(Math.min(MAX_STATIONS, plan.stationUses.size()));
+            // 同一遍遍历同时汇总工序总数并构造展示列表。
+            List<Station> stations = new ArrayList<>(Math.min(MAX_STATIONS, plan.stationUses().size()));
             long crafts = 0;
-            for (Map.Entry<String, Long> entry : plan.stationUses.entrySet()) {
+            for (Map.Entry<String, Long> entry : plan.stationUses().entrySet()) {
                 crafts = saturatingAdd(crafts, entry.getValue());
-            }
-            for (Map.Entry<String, Long> entry : plan.stationUses.entrySet()) {
-                if (stations.size() >= MAX_STATIONS) break;
-                stations.add(new Station(entry.getKey(), entry.getValue(),
-                        plan.stationFuel.getOrDefault(entry.getKey(), "")));
+                if (stations.size() < MAX_STATIONS) {
+                    stations.add(new Station(entry.getKey(), entry.getValue(),
+                            plan.stationFuel().getOrDefault(entry.getKey(), "")));
+                }
             }
 
             int manual = -1;
             if (patterned != null) {
                 manual = 0;
-                for (Item item : plan.craftItems) {
+                for (Item item : plan.craftItems()) {
                     if (!patterned.contains(item)) manual++;
                 }
             }
 
             Option option = new Option(step.id(), step.label(), step.perCraft(),
-                    bases, stations, plan.craftItems.size(), manual, crafts, units,
+                    bases, stations, plan.craftItems().size(), manual, crafts, units,
                     false, step.id().equals(currentId));
             options.add(option);
             if (bestIndex < 0 || cheaper(option, options.get(bestIndex))) {
@@ -169,31 +206,15 @@ public final class RecipeComparison {
         return new Result(new ItemStack(target), count, planner.stockLabel(), currentId, options);
     }
 
-    /**
-     * 当前配方：优先用客户端告诉我们的，其次才自己算一遍默认解。
-     * 自己算的那一遍会留下规划状态，不过紧接着每个候选都会 reset，不影响结果。
-     */
-    private static String pickCurrent(CraftPlanner planner, Item target, int count,
-                                      List<RecipeStep> candidates, String preferred) {
-        if (preferred != null && !preferred.isBlank()) {
-            for (RecipeStep step : candidates) {
-                if (step.id().equals(preferred)) return preferred;
-            }
-        }
-        CraftPlanner.Plan probe = planner.reset().run(new ItemStack(target), count);
-        for (CraftPlanner.Line line : probe.lines) {
-            if (line.stack().getItem() == target && !line.recipeId().isEmpty()) {
+    /** 从默认试算树中读取根目标实际采用的配方；没有根配方时返回 null。 */
+    private static String recipeIdFromPlan(CraftPlanner.Plan plan, Item target) {
+        for (CraftPlanner.Line line : plan.lines) {
+            if (line.depth() == 0 && line.stack().getItem() == target
+                    && !line.recipeId().isEmpty()) {
                 return line.recipeId();
             }
         }
-        return candidates.get(0).id();
-    }
-
-    /** 数量多的材料先列，玩家一眼看到大头 */
-    private static List<Map.Entry<Item, Long>> sortedBases(Map<Item, Long> bases) {
-        List<Map.Entry<Item, Long>> entries = new ArrayList<>(bases.entrySet());
-        entries.sort(Comparator.<Map.Entry<Item, Long>>comparingLong(Map.Entry::getValue).reversed());
-        return entries;
+        return null;
     }
 
     /**

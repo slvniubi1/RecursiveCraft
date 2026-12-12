@@ -6,6 +6,7 @@ import com.slvniubi1.recursivecraft.plan.RecipeOption;
 import com.slvniubi1.recursivecraft.stock.ExternalStock;
 import io.netty.handler.codec.DecoderException;
 import net.minecraft.network.RegistryFriendlyByteBuf;
+import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.ComponentSerialization;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
@@ -63,7 +64,8 @@ public record CraftTreePayload(ItemStack target, int count, String stockLabel,
     public record Entry(int depth, int kind, ItemStack stack,
                         long total, long stock, String station, long crafts,
                         byte pattern, String recipeId, List<RecipeOption> recipes,
-                        int perCraft, List<ItemStack> ingredients) {
+                        int perCraft, List<ItemStack> ingredients,
+                        com.slvniubi1.recursivecraft.plan.RecipeStep.MachineTarget machineTarget) {
 
         public boolean switchable() {
             return recipes != null && recipes.size() > 1;
@@ -180,7 +182,7 @@ public record CraftTreePayload(ItemStack target, int count, String stockLabel,
             entries.add(new Entry(line.depth(), line.kind().ordinal(), line.stack().copy(),
                     line.total(), line.stock(), line.station(), line.crafts(), pattern,
                     line.recipeId(), line.recipeOptions(), line.perCraft(),
-                    copyStacks(line.ingredients())));
+                    copyStacks(line.ingredients()), line.machineTarget()));
         }
 
         List<BaseEntry> bases = new ArrayList<>(plan.baseNeeded.size());
@@ -273,6 +275,7 @@ public record CraftTreePayload(ItemStack target, int count, String stockLabel,
             for (ItemStack ingredient : ingredients) {
                 ItemStack.OPTIONAL_STREAM_CODEC.encode(buf, ingredient);
             }
+            writeMachineTarget(buf, e.machineTarget());
         }
 
         buf.writeVarInt(p.bases.size());
@@ -346,8 +349,9 @@ public record CraftTreePayload(ItemStack target, int count, String stockLabel,
             for (int ing = 0; ing < ingredientCount; ing++) {
                 ingredients.add(ItemStack.OPTIONAL_STREAM_CODEC.decode(buf));
             }
+            var machineTarget = readMachineTarget(buf);
             entries.add(new Entry(depth, kind, stack, total, stock, station, crafts, pattern,
-                    recipeId, recipes, perCraft, ingredients));
+                    recipeId, recipes, perCraft, ingredients, machineTarget));
         }
 
         int baseCount = checkSize(buf.readVarInt(), "bases", MAX_ENTRIES);
@@ -384,6 +388,27 @@ public record CraftTreePayload(ItemStack target, int count, String stockLabel,
 
         return new CraftTreePayload(target, count, stockLabel, entries, bases, stations,
                 truncated, craftSteps, patternedSteps, targets, list, sources, choices);
+    }
+
+    private static void writeMachineTarget(RegistryFriendlyByteBuf buf,
+                                           com.slvniubi1.recursivecraft.plan.RecipeStep.MachineTarget target) {
+        buf.writeBoolean(target != null);
+        if (target == null) return;
+        buf.writeUtf(target.name(), 256);
+        buf.writeResourceLocation(target.dimension());
+        buf.writeBlockPos(target.pos());
+        buf.writeResourceLocation(target.blockId());
+    }
+
+    private static com.slvniubi1.recursivecraft.plan.RecipeStep.MachineTarget readMachineTarget(
+            RegistryFriendlyByteBuf buf) {
+        if (!buf.readBoolean()) return null;
+        String name = buf.readUtf(256);
+        ResourceLocation dimension = buf.readResourceLocation();
+        BlockPos pos = buf.readBlockPos();
+        ResourceLocation blockId = buf.readResourceLocation();
+        return new com.slvniubi1.recursivecraft.plan.RecipeStep.MachineTarget(
+                name, dimension, pos, blockId);
     }
 
     private static int checkSize(int size, String what, int max) {

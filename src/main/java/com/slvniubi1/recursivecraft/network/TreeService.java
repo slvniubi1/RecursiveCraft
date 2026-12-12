@@ -4,6 +4,8 @@ import com.slvniubi1.recursivecraft.autocraft.AutocraftGateway;
 import com.slvniubi1.recursivecraft.autocraft.AutocraftPreview;
 import com.slvniubi1.recursivecraft.autocraft.AutocraftResult;
 import com.slvniubi1.recursivecraft.autocraft.AutocraftTask;
+import com.slvniubi1.recursivecraft.autocraft.MachineExecutionTask;
+import com.slvniubi1.recursivecraft.autocraft.MachineExecutionTaskManager;
 import com.slvniubi1.recursivecraft.plan.CraftList;
 import com.slvniubi1.recursivecraft.plan.CraftListStore;
 import com.slvniubi1.recursivecraft.plan.CraftBatches;
@@ -13,6 +15,7 @@ import com.slvniubi1.recursivecraft.plan.MaterialGuide;
 import com.slvniubi1.recursivecraft.plan.RestockList;
 import com.slvniubi1.recursivecraft.plan.RestockStore;
 import com.slvniubi1.recursivecraft.plan.RecipeChoiceStore;
+import com.slvniubi1.recursivecraft.plan.RecipeStep;
 import com.slvniubi1.recursivecraft.plan.RecipeComparison;
 import com.slvniubi1.recursivecraft.stock.ExternalStock;
 import com.slvniubi1.recursivecraft.stock.ExternalStockLoader;
@@ -40,6 +43,19 @@ import java.util.Set;
  * {@code startTask}，结果用 {@link AutocraftReplyPayload} 回传给界面就地显示。</p>
  */
 public final class TreeService {
+
+    /** 最近一次有效规划中的首个机器工序；短期缓存并且只允许成功入队一次。 */
+    private record CachedMachineStep(RecipeStep step, List<ItemStack> selectedInputs,
+                                     long crafts, long createdTick) {
+        private CachedMachineStep {
+            selectedInputs = selectedInputs == null ? List.of()
+                    : selectedInputs.stream().filter(stack -> stack != null && !stack.isEmpty())
+                            .map(ItemStack::copy).toList();
+        }
+    }
+    private static final Map<UUID, CachedMachineStep> MACHINE_PLAN_STEPS =
+            new java.util.concurrent.ConcurrentHashMap<>();
+    private static final long MACHINE_PLAN_TTL = 1_200L;
 
     private TreeService() {}
 
@@ -90,6 +106,7 @@ public final class TreeService {
         }
 
         CraftPlanner.Plan plan = planner.run(targets);
+        cacheFirstMachineStep(player, plan);
         if (plan.error != null) {
             player.displayClientMessage(Component.literal(plan.error)
                     .withStyle(ChatFormatting.RED), false);
@@ -101,6 +118,60 @@ public final class TreeService {
                 ? CraftTreePayload.fromList(plan, targets, patterned, external, effective)
                 : CraftTreePayload.from(plan, target, count, patterned, external, effective);
         PacketDistributor.sendToPlayer(player, payload);
+    }
+
+    /** 将最近一次规划中的首个机器工序提交到服务端任务队列。 */
+    public static Optional<MachineExecutionTask> queueNextMachineStep(ServerPlayer player) {
+        if (player == null || player.getServer() == null || !player.getServer().isSameThread()) {
+            return Optional.empty();
+        }
+        CachedMachineStep cached = MACHINE_PLAN_STEPS.get(player.getUUID());
+        if (cached == null) {
+            player.displayClientMessage(Component.literal("当前合成计划没有可排队的机器工序"), true);
+            return Optional.empty();
+        }
+        long tick = player.serverLevel().getGameTime();
+        if (tick < cached.createdTick() || tick - cached.createdTick() > MACHINE_PLAN_TTL) {
+            MACHINE_PLAN_STEPS.remove(player.getUUID(), cached);
+            player.displayClientMessage(Component.literal("机器工序计划已过期，请重新计算合成树"), true);
+            return Optional.empty();
+        }
+        Optional<MachineExecutionTask> queued = MachineExecutionTaskManager.enqueue(
+                player, cached.step(), cached.selectedInputs(), cached.crafts());
+        if (queued.isPresent()) {
+            MACHINE_PLAN_STEPS.remove(player.getUUID(), cached);
+            player.displayClientMessage(Component.literal("机器工序已加入队列：" + cached.step().station()), true);
+        } else {
+            player.displayClientMessage(Component.literal("排队失败：请检查工作站绑定、区块加载及重复任务"), true);
+        }
+        return queued;
+    }
+
+    private static void cacheFirstMachineStep(ServerPlayer player, CraftPlanner.Plan plan) {
+        if (player == null) return;
+        MACHINE_PLAN_STEPS.remove(player.getUUID());
+        if (plan == null || plan.error != null) return;
+        for (CraftPlanner.Line line : plan.lines) {
+            if (line.kind() != CraftPlanner.Kind.CRAFT || line.machineTarget() == null
+                    || line.recipeId() == null || line.recipeId().isBlank()
+                    || line.crafts() < 1 || line.ingredients() == null) continue;
+            List<ItemStack> selectedInputs = line.ingredients().stream()
+                    .filter(stack -> stack != null && !stack.isEmpty())
+                    .map(ItemStack::copy).toList();
+            List<net.minecraft.world.item.crafting.Ingredient> inputs = selectedInputs.stream()
+                    .map(stack -> net.minecraft.world.item.crafting.Ingredient.of(stack.copy()))
+                    .toList();
+            RecipeStep step = new RecipeStep(line.recipeId(), line.stack().copy(), inputs,
+                    line.station(), line.machineTarget());
+            MACHINE_PLAN_STEPS.put(player.getUUID(), new CachedMachineStep(step, selectedInputs,
+                    line.crafts(), player.serverLevel().getGameTime()));
+            return;
+        }
+    }
+
+    /** 玩家登出时丢弃未消费的短期规划缓存。 */
+    public static void clearMachinePlan(ServerPlayer player) {
+        if (player != null) MACHINE_PLAN_STEPS.remove(player.getUUID());
     }
 
     /**
@@ -265,10 +336,8 @@ public final class TreeService {
         for (ItemStack target : targets) {
             Item item = target.getItem();
             String name = target.getHoverName().getString();
-            if (patterned != null && !patterned.contains(item)) {
-                noPattern.add(name);
-                continue;
-            }
+            // 无样板的目标也交给提交网关：它会尝试原版工作台免样板执行，
+            // 只有找不到可执行配方时才会作为失败返回。
             Optional<AutocraftResult> result = AutocraftGateway.submit(player, item,
                     target.getCount());
             if (result.isEmpty()) {
@@ -886,6 +955,7 @@ public final class TreeService {
         return switch (result.status()) {
             case SUBMITTED -> "已提交：" + name + " × " + count;
             case ALREADY_RUNNING -> "已有同类任务，RS 会把数量合并进去";
+            case ALREADY_SATISFIED -> "网络库存已满足请求，无需合成";
             case MISSING_RESOURCES -> "提交失败：材料或样板在预演之后发生了变化";
             case NO_PATTERN -> "RS 网络里没有「" + name + "」的样板";
             case NO_NETWORK -> "没有找到 RS 网络";

@@ -16,11 +16,16 @@ import net.minecraft.world.item.crafting.RecipeType;
 import net.minecraft.world.item.crafting.SmithingTransformRecipe;
 import net.minecraft.world.item.crafting.StonecutterRecipe;
 import net.minecraft.world.level.Level;
+import net.minecraft.server.level.ServerLevel;
+import com.slvniubi1.recursivecraft.integration.machine.MachineRecipeAdapterRegistry;
 
 import java.lang.reflect.Field;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -55,7 +60,8 @@ public final class CraftPlanner {
                        ItemStack stack, long total, long stock,
                        String station, long crafts,
                        String recipeId, List<RecipeOption> recipeOptions,
-                       int perCraft, List<ItemStack> ingredients) {
+                       int perCraft, List<ItemStack> ingredients,
+                       RecipeStep.MachineTarget machineTarget) {
 
         /** 这条节点是否支持「换配方」：至少两条可选配方 */
         public boolean switchable() {
@@ -85,7 +91,8 @@ public final class CraftPlanner {
         public boolean truncated;
     }
 
-    private static final int MAX_ROUNDS = 64;
+    /** 防止异常配方图导致单次规划无限扩张；正常树形规划通常远低于此上限。 */
+    private static final int MAX_EXPANSIONS = 100_000;
     /** 单个物品最多展示多少条候选配方；超过后不显示换配方徽标，避免包体与界面失控 */
     private static final int MAX_RECIPE_OPTIONS = 64;
     /**
@@ -131,12 +138,62 @@ public final class CraftPlanner {
                 && remainingGap(Long.MAX_VALUE, Long.MAX_VALUE - 4, 2) == 2;
     }
 
+    /** 单次规划器的轻量诊断数据；仅用于定位热点，不参与配方选择。 */
+    public record PlannerDiagnostics(long indexNanos, long planningNanos, int indexedRecipes,
+                                      int machineRecipes, int expansions,
+                                      int candidateEvaluations, int candidateCacheHits,
+                                      int candidateCacheMisses, int inputCacheHits,
+                                      int inputCacheMisses, int ingredientCacheHits,
+                                      int ingredientCacheMisses, int chosenInputCacheHits,
+                                      int chosenInputCacheMisses, int renderedLines) {}
+
+    private long indexNanos;
+    private long planningNanos;
+    private int indexedRecipeCount;
+    private int machineRecipeCount;
+    private int expansionCount;
+    private int candidateEvaluationCount;
+    private int candidateCacheHitCount;
+    private int candidateCacheMissCount;
+    private int inputCacheHitCount;
+    private int inputCacheMissCount;
+    private int ingredientCacheHitCount;
+    private int ingredientCacheMissCount;
+    private int chosenInputCacheHitCount;
+    private int chosenInputCacheMissCount;
+
     private final Level level;
     private final ServerPlayer player;
     private final HolderLookup.Provider registries;
 
     /** 输出物品 -> 候选配方（预建索引，跨配方类型） */
     private final Map<Item, List<RecipeStep>> byOutput = new HashMap<>();
+
+    /** 配方产物 -> 所有配方输入物品，用于常数时间判断反向拆包关系。 */
+    private final Map<Item, Set<Item>> inputsByOutput = new HashMap<>();
+
+    /** 每条配方的槽位候选物品快照，避免规划期间反复分配 Ingredient.getItems() 数组。 */
+    private final Map<RecipeStep, List<Item[]>> inputOptionsByStep = new IdentityHashMap<>();
+
+    /** Ingredient 身份 -> 候选物品快照；索引与矿石输入筛选共用同一份解析结果。 */
+    private final Map<Ingredient, Item[]> ingredientOptionsCache = new IdentityHashMap<>();
+
+    private record InputEvaluation(boolean covered, double score) {}
+
+    /** RecipeStep 在本规划器生命周期内不可变；缓存反复比较所需的静态元数据。 */
+    private record StepMetadata(double costPerItem, int stationPriority) {}
+
+    /** 库存快照不变时，配方的覆盖状态与原料评分可跨多次规划复用。 */
+    private final Map<RecipeStep, InputEvaluation> inputEvaluationCache = new IdentityHashMap<>();
+
+    /** 避免每次选择配方都重新遍历 Ingredient 列表并解析工作站优先级。 */
+    private final Map<RecipeStep, StepMetadata> stepMetadataCache = new IdentityHashMap<>();
+
+    /** 候选槽位数组 -> 按当前固定库存选出的最佳原料；供评分与实际展开共用。 */
+    private final Map<Item[], Item> chosenInputCache = new IdentityHashMap<>();
+
+    /** 物品注册表路径对应的原料评分；同一物品在多条候选配方中只解析一次。 */
+    private final Map<Item, Integer> materialScoreCache = new IdentityHashMap<>();
 
     /** 每种物品的总需求 */
     private final Map<Item, Long> demand = new LinkedHashMap<>();
@@ -146,6 +203,10 @@ public final class CraftPlanner {
     private final Map<Item, RecipeStep> usedStep = new HashMap<>();
     /** 每种物品展开时选定的原料（顺序与配方 ingredient 一致） */
     private final Map<Item, List<Item>> expandInputs = new HashMap<>();
+
+    /** 单线程规划中的循环检测复用工作区，避免每个新依赖节点都分配 DFS 容器。 */
+    private final Set<Item> cycleCheckVisited = new HashSet<>();
+    private final ArrayDeque<Item> cycleCheckPending = new ArrayDeque<>();
     /** 被选中配方链检测为循环的物品；渲染时明确标记而不是误报为基础材料。 */
     private final Set<Item> cyclicItems = new HashSet<>();
 
@@ -153,6 +214,8 @@ public final class CraftPlanner {
     private final Map<Item, String> forcedRecipes = new HashMap<>();
     /** 过滤掉解压配方后的候选列表，供 findStep 与换配方 UI 共用 */
     private final Map<Item, List<RecipeStep>> candidateCache = new HashMap<>();
+    /** 配方候选的展示标签按物品缓存，避免每次渲染都重新构造 Component。 */
+    private final Map<Item, List<RecipeOption>> recipeOptionCache = new HashMap<>();
 
     /** 当前这一次规划的产出；{@link #reset()} 会换一个新实例，配方索引与库存快照保留 */
     private Plan plan = new Plan();
@@ -188,7 +251,21 @@ public final class CraftPlanner {
             }
         }
         plan.stockKinds = stock.size();
+        long indexStarted = System.nanoTime();
         indexRecipes();
+        indexSelectedMachineRecipes();
+        indexRecipeInputs();
+        this.indexNanos = Math.max(0L, System.nanoTime() - indexStarted);
+        this.indexedRecipeCount = byOutput.values().stream().mapToInt(List::size).sum();
+    }
+
+    /** 返回本实例的索引与最近一次规划统计；不会改变规划状态。 */
+    public PlannerDiagnostics diagnostics() {
+        return new PlannerDiagnostics(indexNanos, planningNanos, indexedRecipeCount, machineRecipeCount,
+                expansionCount, candidateEvaluationCount, candidateCacheHitCount,
+                candidateCacheMissCount, inputCacheHitCount, inputCacheMissCount,
+                ingredientCacheHitCount, ingredientCacheMissCount,
+                chosenInputCacheHitCount, chosenInputCacheMissCount, plan.lines.size());
     }
 
     /** 仅计算背包内容，供命令与外部库存合并 */
@@ -244,9 +321,23 @@ public final class CraftPlanner {
     public CraftPlanner reset() {
         demand.clear();
         produced.clear();
+        expansionCount = 0;
+        candidateEvaluationCount = 0;
+        candidateCacheHitCount = 0;
+        candidateCacheMissCount = 0;
+        inputCacheHitCount = 0;
+        inputCacheMissCount = 0;
+        ingredientCacheHitCount = 0;
+        ingredientCacheMissCount = 0;
+        chosenInputCacheHitCount = 0;
+        chosenInputCacheMissCount = 0;
         usedStep.clear();
         expandInputs.clear();
         cyclicItems.clear();
+        // reset() 也负责复位可复用的 DFS 工作区，确保同一规划器实例
+        // 在配方对比等连续多轮规划场景下完全隔离。
+        cycleCheckVisited.clear();
+        cycleCheckPending.clear();
         forcedRecipes.clear();
         String label = plan.stockLabel;
         int kinds = plan.stockKinds;
@@ -274,6 +365,15 @@ public final class CraftPlanner {
      * 是合并后的真实值。</p>
      */
     public Plan run(List<ItemStack> targets) {
+        long started = System.nanoTime();
+        try {
+            return runInternal(targets);
+        } finally {
+            planningNanos = Math.max(0L, System.nanoTime() - started);
+        }
+    }
+
+    private Plan runInternal(List<ItemStack> targets) {
         if (targets == null || targets.isEmpty()) return reset().plan;
         for (ItemStack target : targets) {
             if (target == null || target.isEmpty()) continue;
@@ -285,61 +385,77 @@ public final class CraftPlanner {
         // 输入列表可能只包含 null / 空物品；不能把上一次规划结果当成本次结果返回。
         if (plan.roots.isEmpty()) return reset().plan;
 
-        boolean changed = true;
-        int rounds = 0;
-        while (changed && rounds++ < MAX_ROUNDS) {
-            changed = false;
-            for (Item item : new ArrayList<>(demand.keySet())) {
-                long total = demand.get(item);
-                long stock = countStock(item);
-                long already = produced.getOrDefault(item, 0L);
-                long gap = remainingGap(total, stock, already);
-                if (gap <= 0) continue;
+        // 只把需求发生变化的物品加入队列。旧实现每轮复制并扫描整个 demand，
+        // 配方树越大、层数越深，越容易重复检查已经收敛的节点。
+        ArrayDeque<Item> pending = new ArrayDeque<>();
+        Set<Item> queued = new HashSet<>();
+        Set<Item> unavailable = new HashSet<>();
+        for (ItemStack root : plan.roots) {
+            Item item = root.getItem();
+            if (queued.add(item)) pending.addLast(item);
+        }
 
-                RecipeStep step = findStep(item);
-                if (step == null) continue;
-                plan.craftItems.add(item);
+        int expansions = 0;
+        while (!pending.isEmpty()) {
+            if (expansions++ >= MAX_EXPANSIONS) {
+                plan.error = "配方依赖节点过多，已达到本次规划安全上限";
+                break;
+            }
+            expansionCount++;
+            Item item = pending.removeFirst();
+            queued.remove(item);
 
-                int per = step.perCraft();
-                long crafts = ceilDivPositive(gap, per);
+            long total = demand.getOrDefault(item, 0L);
+            long available = countStock(item);
+            long already = produced.getOrDefault(item, 0L);
+            long gap = remainingGap(total, available, already);
+            if (gap <= 0 || cyclicItems.contains(item) || unavailable.contains(item)) continue;
 
-                List<Item> inputs = new ArrayList<>();
-                for (Ingredient ing : step.inputs()) {
-                    if (ing.isEmpty()) continue;
-                    ItemStack[] options = ing.getItems();
+            // 配方选择只依赖候选、库存与手动指定，不依赖本轮需求量。
+            // 一个物品第一次展开后复用已选步骤和输入，避免重复评分与拆解 Ingredient。
+            RecipeStep step = usedStep.get(item);
+            boolean firstExpansion = step == null;
+            if (firstExpansion) step = findStep(item);
+            if (step == null) {
+                unavailable.add(item);
+                continue;
+            }
+            plan.craftItems.add(item);
+
+            int per = step.perCraft();
+            long crafts = ceilDivPositive(gap, per);
+
+            List<Item> inputs;
+            if (firstExpansion) {
+                inputs = new ArrayList<>();
+                for (Item[] options : inputOptionsByStep.getOrDefault(step, List.of())) {
                     if (options.length == 0) continue;
-                    inputs.add(chooseOption(options));
+                    Item input = chooseOption(options);
+                    if (input != null) inputs.add(input);
                 }
 
-                // 在增加需求之前检查依赖路径。这样三段及更长的循环也会被截断，
-                // 不会靠 MAX_ROUNDS 被动停止并制造不断增长的虚假材料需求。
-                boolean cycle = false;
-                for (Item input : inputs) {
-                    if (input == item || hasDependencyPath(input, item, expandInputs)) {
-                        cycle = true;
-                        break;
-                    }
-                }
+                // 在首次增加需求之前检查依赖路径，阻止新边闭合成环。
+                boolean cycle = inputs.contains(item)
+                        || hasDependencyPath(inputs, item, expandInputs);
                 if (cycle) {
                     cyclicItems.add(item);
                     plan.error = "检测到循环配方，已停止相关分支展开";
                     continue;
                 }
-
-                produced.merge(item, saturatingMultiply(crafts, per), CraftPlanner::saturatingAdd);
                 usedStep.put(item, step);
                 expandInputs.put(item, inputs);
-                for (Item input : inputs) {
-                    demand.merge(input, crafts, CraftPlanner::saturatingAdd);
-                    changed = true;
-                }
+            } else {
+                inputs = expandInputs.getOrDefault(item, List.of());
             }
-        }
 
-        // 只有第 MAX_ROUNDS 轮结束后仍有新需求，才说明触及展开上限；
-        // 若恰好在最后一轮收敛，不应误报为配方链过深。
-        if (changed && rounds > MAX_ROUNDS) {
-            plan.error = "配方链过深或存在循环，已停止展开";
+            produced.merge(item, saturatingMultiply(crafts, per), CraftPlanner::saturatingAdd);
+            for (Item input : inputs) {
+                long before = demand.getOrDefault(input, 0L);
+                long after = saturatingAdd(before, crafts);
+                if (after == before) continue;
+                demand.put(input, after);
+                if (queued.add(input)) pending.addLast(input);
+            }
         }
 
         // rendered 跨根共享：第二个目标里已经展开过的材料只留一行引用
@@ -351,19 +467,37 @@ public final class CraftPlanner {
         return plan;
     }
 
-    /** 在已接受的配方依赖图中判断 start 是否能到达 target；迭代实现避免深链递归。 */
-    private static boolean hasDependencyPath(Item start, Item target,
-                                              Map<Item, List<Item>> graph) {
-        Set<Item> visited = new HashSet<>();
-        List<Item> pending = new ArrayList<>();
-        pending.add(start);
-        while (!pending.isEmpty()) {
-            Item current = pending.remove(pending.size() - 1);
-            if (current == target) return true;
-            if (!visited.add(current)) continue;
-            pending.addAll(graph.getOrDefault(current, List.of()));
+    /**
+     * 从一组新输入同时检查是否能到达 target。
+     * 多输入槽位共享一次 DFS 和 visited 集合，避免逐槽位重复遍历同一段依赖图。
+     */
+    private boolean hasDependencyPath(List<Item> starts, Item target,
+                                      Map<Item, List<Item>> graph) {
+        // 初始依赖图为空是常见情况；无需启动 DFS。
+        if (starts.isEmpty() || graph.isEmpty()) return false;
+
+        // 规划器只在当前线程执行一次规划；复用工作区可减少大型配方树中的短命对象。
+        Set<Item> visited = cycleCheckVisited;
+        ArrayDeque<Item> pending = cycleCheckPending;
+        // 工作区属于规划器实例；无论 DFS 正常结束、提前命中还是抛出异常，
+        // 都必须清空，避免下一次规划继承上一次的访问状态。
+        visited.clear();
+        pending.clear();
+        try {
+            pending.addAll(starts);
+            while (!pending.isEmpty()) {
+                Item current = pending.removeLast();
+                if (current == target) return true;
+                if (!visited.add(current)) continue;
+                for (Item dependency : graph.getOrDefault(current, List.of())) {
+                    if (!visited.contains(dependency)) pending.addLast(dependency);
+                }
+            }
+            return false;
+        } finally {
+            pending.clear();
+            visited.clear();
         }
-        return false;
     }
 
     /** CI 启动自检：验证长度为三的依赖环也能被识别。 */
@@ -375,10 +509,25 @@ public final class CraftPlanner {
         graph.put(a, List.of(b));
         graph.put(b, List.of(d));
         graph.put(d, List.of(a));
-        // 验证从环中任意节点都能沿依赖边回到起点，并确保无环图不会误判。
-        return hasDependencyPath(d, a, graph)
-                && hasDependencyPath(a, d, graph)
-                && !hasDependencyPath(a, d, Map.of(a, List.of(b)));
+        // 静态自检使用独立工作区，避免依赖某个游戏世界中的规划器实例。
+        return hasDependencyPathForTest(List.of(d), a, graph)
+                && hasDependencyPathForTest(List.of(a), d, graph)
+                && !hasDependencyPathForTest(List.of(a), d, Map.of(a, List.of(b)));
+    }
+
+    private static boolean hasDependencyPathForTest(List<Item> starts, Item target,
+                                                     Map<Item, List<Item>> graph) {
+        Set<Item> visited = new HashSet<>();
+        ArrayDeque<Item> pending = new ArrayDeque<>(starts);
+        while (!pending.isEmpty()) {
+            Item current = pending.removeLast();
+            if (current == target) return true;
+            if (!visited.add(current)) continue;
+            for (Item dependency : graph.getOrDefault(current, List.of())) {
+                if (!visited.contains(dependency)) pending.addLast(dependency);
+            }
+        }
+        return false;
     }
 
     private static ItemStack withCount(ItemStack stack, long count) {
@@ -396,6 +545,91 @@ public final class CraftPlanner {
             RecipeStep step = toStep(holder);
             if (step == null) continue;
             byOutput.computeIfAbsent(step.result().getItem(), k -> new ArrayList<>()).add(step);
+        }
+    }
+
+    /**
+     * 将当前选中的绑定机器配方纳入递归候选。
+     *
+     * <p>仅读取已加载且仍与绑定方块匹配的机器；不会加载区块，也不会操作机器。
+     * 暂时只索引选中的一台机器，避免把不同机器的输入库存错误地视为共享库存。</p>
+     */
+    private void indexSelectedMachineRecipes() {
+        if (player == null) return;
+        BoundMachineStore.Machine machine = BoundMachineStore.selected(player);
+        if (machine == null || !(level instanceof ServerLevel serverLevel)
+                || !serverLevel.dimension().location().equals(machine.dimension())
+                || !serverLevel.hasChunkAt(machine.pos())) return;
+
+        var actualId = net.minecraft.core.registries.BuiltInRegistries.BLOCK
+                .getKey(serverLevel.getBlockState(machine.pos()).getBlock());
+        if (!machine.blockId().equals(actualId)) return;
+        var blockEntity = serverLevel.getBlockEntity(machine.pos());
+        if (blockEntity == null) return;
+
+        MachineRecipeAdapterRegistry.MachineSnapshot snapshot;
+        try {
+            snapshot = MachineRecipeAdapterRegistry.inspect(player, serverLevel, machine.pos(),
+                    machine.blockId(), blockEntity);
+        } catch (Throwable error) {
+            System.err.println("[RCC] machine recipe adapter failed during planning for "
+                    + machine.blockId() + ": " + error);
+            return;
+        }
+        if (snapshot == null) return;
+
+        for (MachineRecipeAdapterRegistry.Recipe recipe : snapshot.availableRecipes()) {
+            if (recipe == null || recipe.results().isEmpty()) continue;
+            for (ItemStack result : recipe.results()) {
+                if (result == null || result.isEmpty()) continue;
+                List<Ingredient> inputs = new ArrayList<>();
+                for (MachineRecipeAdapterRegistry.Ingredient input : recipe.ingredients()) {
+                    if (input == null || input.alternatives().isEmpty()) continue;
+                    ItemStack[] alternatives = input.alternatives().stream()
+                            .filter(stack -> stack != null && !stack.isEmpty())
+                            .map(ItemStack::copy).toArray(ItemStack[]::new);
+                    if (alternatives.length == 0) continue;
+                    Ingredient ingredient = Ingredient.of(alternatives);
+                    for (int n = 0; n < input.count(); n++) inputs.add(ingredient);
+                }
+                if (inputs.isEmpty()) continue;
+                // 执行桥接按 RecipeStep.id 与机器适配器请求中的真实配方 ID 做严格匹配。
+                // 机器身份已经单独保存在 MachineTarget 中，不要把机器名称拼进配方 ID。
+                String recipeId = recipe.id().toString();
+                RecipeStep.MachineTarget target = new RecipeStep.MachineTarget(
+                        machine.name(), machine.dimension(), machine.pos(), machine.blockId());
+                RecipeStep step = new RecipeStep(recipeId, result.copy(), List.copyOf(inputs),
+                        "机器 · " + machine.name(), target);
+                byOutput.computeIfAbsent(result.getItem(), key -> new ArrayList<>()).add(step);
+                machineRecipeCount++;
+            }
+        }
+    }
+
+    /**
+     * 一次性建立「产物 -> 可能消耗的输入物品」反向索引。
+     * 原先过滤拆包配方时，会对每个候选输入再次扫描该输入的全部配方及槽位，
+     * 候选多、模组配方复杂时容易形成多层嵌套扫描。
+     */
+    private void indexRecipeInputs() {
+        for (Map.Entry<Item, List<RecipeStep>> entry : byOutput.entrySet()) {
+            Set<Item> inputs = new HashSet<>();
+            for (RecipeStep step : entry.getValue()) {
+                List<Item[]> slots = new ArrayList<>(step.inputs().size());
+                for (Ingredient ingredient : step.inputs()) {
+                    if (ingredient.isEmpty()) {
+                        slots.add(new Item[0]);
+                        continue;
+                    }
+                    Item[] alternatives = ingredientOptions(ingredient);
+                    slots.add(alternatives);
+                    inputs.addAll(Arrays.asList(alternatives));
+                }
+                inputOptionsByStep.put(step, List.copyOf(slots));
+            }
+            if (!inputs.isEmpty()) {
+                inputsByOutput.put(entry.getKey(), inputs);
+            }
         }
     }
 
@@ -462,12 +696,31 @@ public final class CraftPlanner {
     }
 
     /** 原料里是否包含矿石方块 */
-    private static boolean isOreInput(Ingredient ingredient) {
-        for (ItemStack option : ingredient.getItems()) {
-            var key = net.minecraft.core.registries.BuiltInRegistries.ITEM.getKey(option.getItem());
+    private boolean isOreInput(Ingredient ingredient) {
+        for (Item option : ingredientOptions(ingredient)) {
+            var key = net.minecraft.core.registries.BuiltInRegistries.ITEM.getKey(option);
             if (key != null && key.getPath().endsWith("_ore")) return true;
         }
         return false;
+    }
+
+    /** 同一个 Ingredient 在整个规划器生命周期内只展开一次候选物品。 */
+    private Item[] ingredientOptions(Ingredient ingredient) {
+        Item[] cached = ingredientOptionsCache.get(ingredient);
+        if (cached != null) {
+            ingredientCacheHitCount++;
+            return cached;
+        }
+        ingredientCacheMissCount++;
+        ItemStack[] stacks = ingredient.getItems();
+        Item[] options = new Item[stacks.length];
+        int count = 0;
+        for (ItemStack stack : stacks) {
+            if (stack != null && !stack.isEmpty()) options[count++] = stack.getItem();
+        }
+        if (count != options.length) options = Arrays.copyOf(options, count);
+        ingredientOptionsCache.put(ingredient, options);
+        return options;
     }
 
     /** 锭 / 粒这类必须烧炼才能得到的产物 */
@@ -506,10 +759,21 @@ public final class CraftPlanner {
         double bestInput = Double.MAX_VALUE;
 
         for (RecipeStep step : candidates) {
-            boolean covered = isCovered(step);
-            double cost = step.costPerItem();
-            int priority = stationPriority(step.station());
-            double inputs = inputScore(step);
+            candidateEvaluationCount++;
+            InputEvaluation evaluation = inputEvaluationCache.get(step);
+            if (evaluation == null) {
+                inputCacheMissCount++;
+                evaluation = evaluateInputs(step);
+                inputEvaluationCache.put(step, evaluation);
+            } else {
+                inputCacheHitCount++;
+            }
+            boolean covered = evaluation.covered();
+            StepMetadata metadata = stepMetadataCache.computeIfAbsent(step,
+                    key -> new StepMetadata(key.costPerItem(), stationPriority(key.station())));
+            double cost = metadata.costPerItem();
+            int priority = metadata.stationPriority();
+            double inputs = evaluation.score();
 
             boolean better;
             if (best == null) {
@@ -542,26 +806,37 @@ public final class CraftPlanner {
      * 下标与内容一致。</p>
      */
     private List<RecipeStep> candidatesFor(Item item) {
-        return candidateCache.computeIfAbsent(item, key -> {
-            List<RecipeStep> all = byOutput.get(key);
-            if (all == null || all.isEmpty()) return List.of();
-            List<RecipeStep> usable = new ArrayList<>(all.size());
-            for (RecipeStep step : all) {
-                if (!isDecompression(key, step)) usable.add(step);
-            }
-            return List.copyOf(usable);
-        });
+        List<RecipeStep> cached = candidateCache.get(item);
+        if (cached != null) {
+            candidateCacheHitCount++;
+            return cached;
+        }
+        candidateCacheMissCount++;
+        List<RecipeStep> all = byOutput.get(item);
+        if (all == null || all.isEmpty()) {
+            candidateCache.put(item, List.of());
+            return List.of();
+        }
+        List<RecipeStep> usable = new ArrayList<>(all.size());
+        for (RecipeStep step : all) {
+            if (!isDecompression(item, step)) usable.add(step);
+        }
+        List<RecipeStep> result = usable.isEmpty() ? List.of() : List.copyOf(usable);
+        candidateCache.put(item, result);
+        return result;
     }
 
     /** 给当前选中的配方生成 UI 描述；只有一条候选时返回空列表，不占界面空间。 */
     private List<RecipeOption> optionsFor(Item item, RecipeStep chosen) {
-        List<RecipeStep> candidates = candidatesFor(item);
-        if (candidates.size() < 2 || candidates.size() > MAX_RECIPE_OPTIONS) return List.of();
-        List<RecipeOption> options = new ArrayList<>(candidates.size());
-        for (RecipeStep step : candidates) {
-            options.add(new RecipeOption(step.id(), step.label()));
-        }
-        return options;
+        return recipeOptionCache.computeIfAbsent(item, key -> {
+            List<RecipeStep> candidates = candidatesFor(key);
+            if (candidates.size() < 2 || candidates.size() > MAX_RECIPE_OPTIONS) return List.of();
+            List<RecipeOption> options = new ArrayList<>(candidates.size());
+            for (RecipeStep step : candidates) {
+                options.add(new RecipeOption(step.id(), step.label()));
+            }
+            return List.copyOf(options);
+        });
     }
 
 
@@ -578,45 +853,24 @@ public final class CraftPlanner {
         };
     }
 
-    /** 这条配方的每个原料槽位都能在库存里找到至少一件 */
-    private boolean isCovered(RecipeStep step) {
-        for (Ingredient ing : step.inputs()) {
-            if (ing.isEmpty()) continue;
-            boolean any = false;
-            for (ItemStack option : ing.getItems()) {
-                if (countStock(option.getItem()) > 0) {
-                    any = true;
-                    break;
-                }
-            }
-            if (!any) return false;
-        }
-        return true;
-    }
-
     private boolean isDecompression(Item target, RecipeStep step) {
+        List<Item[]> inputs = inputOptionsByStep.getOrDefault(step, List.of());
         int slots = 0;
-        for (Ingredient ing : step.inputs()) {
-            if (!ing.isEmpty()) slots++;
+        for (Item[] options : inputs) {
+            if (options.length > 0) slots++;
         }
-        for (Ingredient ing : step.inputs()) {
-            if (ing.isEmpty()) continue;
-            for (ItemStack opt : ing.getItems()) {
-                Item source = opt.getItem();
+        boolean canDecompress = step.perCraft() > slots;
+        for (Item[] options : inputs) {
+            for (Item source : options) {
                 // 输入就是产物本身：复制 / 拆包配方（例如模板复制：1 模板 + 7 钻石 → 2 模板），
                 // 拿它当获取途径会变成「有模板才能造模板」的循环论证
                 if (source == target) return true;
-                List<RecipeStep> srcSteps = byOutput.get(source);
-                if (srcSteps == null) continue;
-                for (RecipeStep src : srcSteps) {
-                    for (Ingredient srcIng : src.inputs()) {
-                        for (ItemStack srcOpt : srcIng.getItems()) {
-                            // 只有「拆包」方向才算解压：一次产出比消耗的槽位多
-                            // （1 铁块 → 9 铁锭）。成对的压缩方向（9 铁锭 → 1 铁块）
-                            // 产出 1 件、消耗 1 槽，必须保留，否则铁块、干草块、钻石块
-                            // 这类「k 件 ↔ 1 方块」的配方会整对消失，目标退化成基础材料。
-                            if (srcOpt.is(target) && step.perCraft() > slots) return true;
-                        }
+                // 普通压缩配方无需查询反向索引；只有产出多于输入槽位时才可能是拆包。
+                if (canDecompress) {
+                    Set<Item> sourceInputs = inputsByOutput.get(source);
+                    if (sourceInputs != null && sourceInputs.contains(target)) {
+                        // 只有「拆包」方向才过滤；压缩方向（9 铁锭 → 1 铁块）仍然保留。
+                        return true;
                     }
                 }
             }
@@ -625,21 +879,26 @@ public final class CraftPlanner {
     }
 
     /**
-     * 原料的获取难度启发式：粗矿最容易（挖到直接烧），矿石方块需要精准采集，
-     * 其他物品居中。用于同成本配方之间的平手比较。
+     * 单次遍历同时计算库存覆盖与原料难度评分，避免候选配方的槽位被扫描两遍。
+     * 每个槽位仍按库存最多的候选材料计分，平手时保持原有首次出现优先。
      */
-    private double inputScore(RecipeStep step) {
+    private InputEvaluation evaluateInputs(RecipeStep step) {
+        boolean covered = true;
         double score = 0;
-        for (Ingredient ing : step.inputs()) {
-            if (ing.isEmpty()) continue;
-            ItemStack[] options = ing.getItems();
+        for (Item[] options : inputOptionsByStep.getOrDefault(step, List.of())) {
             if (options.length == 0) continue;
-            score += materialScore(chooseOption(options));
+            Item best = chooseOption(options);
+            if (best == null || countStock(best) <= 0) covered = false;
+            if (best != null) score += materialScore(best);
         }
-        return score;
+        return new InputEvaluation(covered, score);
     }
 
-    private static int materialScore(Item item) {
+    private int materialScore(Item item) {
+        return materialScoreCache.computeIfAbsent(item, CraftPlanner::calculateMaterialScore);
+    }
+
+    private static int calculateMaterialScore(Item item) {
         var key = net.minecraft.core.registries.BuiltInRegistries.ITEM.getKey(item);
         String path = key == null ? "" : key.getPath();
         if (path.startsWith("raw_")) return 0;
@@ -649,17 +908,25 @@ public final class CraftPlanner {
     }
 
     /** 在多个候选材料里挑一个：优先库存多的，其次保持首次出现的顺序 */
-    private Item chooseOption(ItemStack[] options) {
-        Item best = options[0].getItem();
-        long bestStock = countStock(best);
-        for (int i = 1; i < options.length; i++) {
-            Item candidate = options[i].getItem();
-            long stock = countStock(candidate);
-            if (stock > bestStock) {
+    private Item chooseOption(Item[] options) {
+        Item cached = chosenInputCache.get(options);
+        if (cached != null) {
+            chosenInputCacheHitCount++;
+            return cached;
+        }
+        chosenInputCacheMissCount++;
+
+        Item best = null;
+        long bestStock = Long.MIN_VALUE;
+        for (Item candidate : options) {
+            if (candidate == null) continue;
+            long available = countStock(candidate);
+            if (best == null || available > bestStock) {
                 best = candidate;
-                bestStock = stock;
+                bestStock = available;
             }
         }
+        if (best != null) chosenInputCache.put(options, best);
         return best;
     }
 
@@ -667,101 +934,168 @@ public final class CraftPlanner {
     // 渲染
     // ------------------------------------------------------------------
 
-    private void render(Item item, int depth, Set<Item> path, Set<Item> rendered) {
-        // 达到展示上限后立即停止遍历，避免只截断输出却仍递归处理整棵大配方树。
-        if (plan.lines.size() >= MAX_LINES) {
-            plan.truncated = true;
-            return;
+    private static boolean isLastInputOccurrence(List<Item> inputs, int index) {
+        Item item = inputs.get(index);
+        for (int i = index + 1; i < inputs.size(); i++) {
+            if (inputs.get(i) == item) return false;
         }
-        long total = demand.getOrDefault(item, 0L);
-        long stock = countStock(item);
-        if (cyclicItems.contains(item)) {
-            addLine(depth, Kind.CYCLE, name(item).append(
-                            Component.literal(" × " + total).withStyle(ChatFormatting.WHITE))
-                            .append(Component.literal("  ← 循环配方，停止展开")
-                                    .withStyle(ChatFormatting.RED)),
-                    new ItemStack(item), total, stock, "", 0, "", List.of());
-            return;
-        }
-        long made = produced.getOrDefault(item, 0L);
+        return true;
+    }
 
-        if (path.contains(item)) {
-            // 真正的循环依赖：这条链又绕回了自己的祖先
-            addLine(depth, Kind.CYCLE, name(item).append(
-                            Component.literal(" × " + total).withStyle(ChatFormatting.WHITE))
-                            .append(Component.literal("  ← 循环依赖，停止展开")
-                                    .withStyle(ChatFormatting.RED)),
-                    new ItemStack(item), total, stock, "", 0, "", List.of());
-            return;
-        }
-        boolean firstSight = rendered.add(item);
-        if (!firstSight && depth > 0) {
-            // 同一种材料在别的分支（或清单里的前一个目标）已经展开过。
-            // 全局需求表下它的数量是合并总量，这里只留一行引用，
-            // 否则父节点看起来像少了一个原料。
-            if (usedStep.get(item) != null) {
-                addLine(depth, Kind.REPEAT, name(item).append(
-                                Component.literal(" × " + total).withStyle(ChatFormatting.GRAY))
-                                .append(Component.literal("  ↑ 已合并计算")
-                                        .withStyle(ChatFormatting.DARK_GRAY)),
-                        new ItemStack(item), total, stock, "", 0, "", List.of());
-            }
-            return;
-        }
-        RecipeStep step = usedStep.get(item);
-        if (step == null) {
-            // 基础材料或库存足够。根节点即使没有配方也用 ROOT：清单靠它识别
-            // 「这一行是某个目标」，才能显示删除按钮、缺口过滤时也不隐藏它
-            if (stock >= total && total > 0) {
-                addLine(depth, depth == 0 ? Kind.ROOT : Kind.STOCK, name(item).append(
-                        Component.literal(" × " + total + "  ✓ 库存足够").withStyle(ChatFormatting.GREEN)),
-                        new ItemStack(item), total, stock, "", 0, "", List.of());
-            } else {
-                long gap = total - stock;
-                addLine(depth, depth == 0 ? Kind.ROOT : Kind.BASE, name(item).append(
-                        Component.literal(" × " + gap).withStyle(ChatFormatting.YELLOW))
-                        .append(Component.literal("  ← 基础材料").withStyle(ChatFormatting.DARK_GRAY)),
-                        new ItemStack(item), gap, stock, "", 0, "", List.of());
-            }
-            return;
-        }
+    private record RenderTask(Item item, int depth, boolean exit) {}
 
-        int per = step.perCraft();
-        long crafts = made / per;
-        List<RecipeOption> options = optionsFor(item, step);
-        MutableComponent head = name(item).append(
-                Component.literal(" × " + total).withStyle(ChatFormatting.WHITE));
-        head.append(Component.literal("  ← " + step.station() + " " + crafts + " 次")
-                .withStyle(ChatFormatting.DARK_AQUA));
-        if (options.size() > 1) {
-            int index = indexOf(options, step.id());
-            head.append(Component.literal(" · 配方 " + (index + 1) + "/" + options.size())
-                    .withStyle(ChatFormatting.DARK_GRAY));
-        }
-        if (stock > 0) {
-            head.append(Component.literal("（库存抵 " + Math.min(stock, total) + "）").withStyle(ChatFormatting.DARK_GRAY));
-        }
-        // 根节点单独用 ROOT，客户端据此画成金色目标；其余合成节点用 CRAFT
-        addLine(depth, depth == 0 ? Kind.ROOT : Kind.CRAFT,
-                head, new ItemStack(item), total, stock, step.station(), crafts,
-                step.id(), options, step.perCraft(), ingredientsOf(item));
-
-        // 只有合成节点会有子节点，循环也只可能出现在这条链上
-        path.add(item);
-        try {
-            // 同一条配方里可能有多个相同原料槽（例如下界合金锭要 4 个残骸），
-            // 只渲染一次，否则下面会有三行「已在上方展开」的噪音
-            Set<Item> seenInputs = new HashSet<>();
-            for (Item input : expandInputs.getOrDefault(item, List.of())) {
-                if (plan.lines.size() >= MAX_LINES) {
-                    plan.truncated = true;
-                    break;
+    private static void pushInputsForRender(ArrayDeque<RenderTask> pending,
+                                            List<Item> inputs, int depth) {
+        if (inputs.size() <= 8) {
+            for (int i = inputs.size() - 1; i >= 0; i--) {
+                if (isLastInputOccurrence(inputs, i)) {
+                    pending.push(new RenderTask(inputs.get(i), depth, false));
                 }
-                if (!seenInputs.add(input)) continue;
-                render(input, depth + 1, path, rendered);
             }
-        } finally {
-            path.remove(item);
+        } else {
+            // 大型模组配方保留 HashSet 路径，避免二次扫描造成 O(n²)。
+            Set<Item> seenInputs = new HashSet<>();
+            for (int i = inputs.size() - 1; i >= 0; i--) {
+                Item input = inputs.get(i);
+                if (seenInputs.add(input)) {
+                    pending.push(new RenderTask(input, depth, false));
+                }
+            }
+        }
+    }
+
+    /** 无头 CI：验证小型与大型输入列表均去重且保持 DFS 展示顺序。 */
+    public static boolean renderInputDedupSelfTest() {
+        List<Item> small = List.of(
+                net.minecraft.world.item.Items.STICK,
+                net.minecraft.world.item.Items.PAPER,
+                net.minecraft.world.item.Items.STICK,
+                net.minecraft.world.item.Items.BOOK,
+                net.minecraft.world.item.Items.PAPER);
+        List<Item> large = List.of(
+                net.minecraft.world.item.Items.STICK,
+                net.minecraft.world.item.Items.PAPER,
+                net.minecraft.world.item.Items.BOOK,
+                net.minecraft.world.item.Items.STICK,
+                net.minecraft.world.item.Items.BOOK,
+                net.minecraft.world.item.Items.IRON_INGOT,
+                net.minecraft.world.item.Items.PAPER,
+                net.minecraft.world.item.Items.GOLD_INGOT,
+                net.minecraft.world.item.Items.IRON_INGOT);
+        ArrayDeque<RenderTask> pending = new ArrayDeque<>();
+        pushInputsForRender(pending, small, 1);
+        List<Item> smallOrder = new ArrayList<>();
+        while (!pending.isEmpty()) smallOrder.add(pending.pop().item());
+        pushInputsForRender(pending, large, 1);
+        List<Item> largeOrder = new ArrayList<>();
+        while (!pending.isEmpty()) largeOrder.add(pending.pop().item());
+        return smallOrder.equals(List.of(net.minecraft.world.item.Items.STICK,
+                        net.minecraft.world.item.Items.BOOK, net.minecraft.world.item.Items.PAPER))
+                && largeOrder.equals(List.of(net.minecraft.world.item.Items.STICK,
+                        net.minecraft.world.item.Items.BOOK, net.minecraft.world.item.Items.PAPER,
+                        net.minecraft.world.item.Items.GOLD_INGOT,
+                        net.minecraft.world.item.Items.IRON_INGOT));
+    }
+
+    /**
+     * 使用显式栈按深度优先顺序渲染，避免超深配方链耗尽 Java 调用栈。
+     * exit 任务负责回退当前路径；子节点逆序入栈以保持原有显示顺序。
+     */
+    private void render(Item root, int depth, Set<Item> path, Set<Item> rendered) {
+        ArrayDeque<RenderTask> pending = new ArrayDeque<>();
+        pending.push(new RenderTask(root, depth, false));
+
+        while (!pending.isEmpty()) {
+            if (plan.lines.size() >= MAX_LINES) {
+                plan.truncated = true;
+                break;
+            }
+
+            RenderTask task = pending.pop();
+            Item item = task.item();
+            int currentDepth = task.depth();
+            if (task.exit()) {
+                path.remove(item);
+                continue;
+            }
+
+            long total = demand.getOrDefault(item, 0L);
+            long stock = countStock(item);
+            if (cyclicItems.contains(item)) {
+                addLine(currentDepth, Kind.CYCLE, name(item).append(
+                                Component.literal(" × " + total).withStyle(ChatFormatting.WHITE))
+                                .append(Component.literal("  ← 循环配方，停止展开")
+                                        .withStyle(ChatFormatting.RED)),
+                        new ItemStack(item), total, stock, "", 0, "", List.of());
+                continue;
+            }
+
+            if (path.contains(item)) {
+                addLine(currentDepth, Kind.CYCLE, name(item).append(
+                                Component.literal(" × " + total).withStyle(ChatFormatting.WHITE))
+                                .append(Component.literal("  ← 循环依赖，停止展开")
+                                        .withStyle(ChatFormatting.RED)),
+                        new ItemStack(item), total, stock, "", 0, "", List.of());
+                continue;
+            }
+
+            boolean firstSight = rendered.add(item);
+            if (!firstSight && currentDepth > 0) {
+                if (usedStep.get(item) != null) {
+                    addLine(currentDepth, Kind.REPEAT, name(item).append(
+                                    Component.literal(" × " + total).withStyle(ChatFormatting.GRAY))
+                                    .append(Component.literal("  ↑ 已合并计算")
+                                            .withStyle(ChatFormatting.DARK_GRAY)),
+                            new ItemStack(item), total, stock, "", 0, "", List.of());
+                }
+                continue;
+            }
+
+            long made = produced.getOrDefault(item, 0L);
+            RecipeStep step = usedStep.get(item);
+            if (step == null) {
+                if (stock >= total && total > 0) {
+                    addLine(currentDepth, currentDepth == 0 ? Kind.ROOT : Kind.STOCK,
+                            name(item).append(Component.literal(" × " + total + "  ✓ 库存足够")
+                                    .withStyle(ChatFormatting.GREEN)),
+                            new ItemStack(item), total, stock, "", 0, "", List.of());
+                } else {
+                    long gap = total - stock;
+                    addLine(currentDepth, currentDepth == 0 ? Kind.ROOT : Kind.BASE,
+                            name(item).append(Component.literal(" × " + gap)
+                                    .withStyle(ChatFormatting.YELLOW))
+                                    .append(Component.literal("  ← 基础材料")
+                                            .withStyle(ChatFormatting.DARK_GRAY)),
+                            new ItemStack(item), gap, stock, "", 0, "", List.of());
+                }
+                continue;
+            }
+
+            long crafts = made / step.perCraft();
+            List<RecipeOption> options = optionsFor(item, step);
+            MutableComponent head = name(item).append(
+                    Component.literal(" × " + total).withStyle(ChatFormatting.WHITE));
+            head.append(Component.literal("  ← " + step.station() + " " + crafts + " 次")
+                    .withStyle(ChatFormatting.DARK_AQUA));
+            if (options.size() > 1) {
+                int index = indexOf(options, step.id());
+                head.append(Component.literal(" · 配方 " + (index + 1) + "/" + options.size())
+                        .withStyle(ChatFormatting.DARK_GRAY));
+            }
+            if (stock > 0) {
+                head.append(Component.literal("（库存抵 " + Math.min(stock, total) + "）")
+                        .withStyle(ChatFormatting.DARK_GRAY));
+            }
+            addLine(currentDepth, currentDepth == 0 ? Kind.ROOT : Kind.CRAFT,
+                    head, new ItemStack(item), total, stock, step.station(), crafts,
+                    step.id(), options, step.perCraft(), ingredientsOf(item));
+
+            path.add(item);
+            pending.push(new RenderTask(item, currentDepth, true));
+
+            // 同一配方里的重复输入槽只渲染一次；按槽位数量选择低分配/线性期望路径。
+            pushInputsForRender(pending, expandInputs.getOrDefault(item, List.of()),
+                    currentDepth + 1);
         }
     }
 
@@ -846,7 +1180,8 @@ public final class CraftPlanner {
                 recipeId == null ? "" : recipeId,
                 recipeOptions == null ? List.of() : recipeOptions,
                 perCraft,
-                ingredients == null ? List.of() : ingredients));
+                ingredients == null ? List.of() : ingredients,
+                usedStep.get(stack.getItem()) == null ? null : usedStep.get(stack.getItem()).machineTarget()));
     }
 
     /**

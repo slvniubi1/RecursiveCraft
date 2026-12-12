@@ -27,9 +27,301 @@ public final class RecursiveCraft {
         modBus.addListener(com.slvniubi1.recursivecraft.network.TreeNetworking::register);
         NeoForge.EVENT_BUS.addListener(this::onRegisterCommands);
         NeoForge.EVENT_BUS.addListener(this::onPlayerLoggedOut);
+        NeoForge.EVENT_BUS.addListener(this::onPlayerLoggedIn);
+        NeoForge.EVENT_BUS.addListener(this::onMachineTaskTick);
+        NeoForge.EVENT_BUS.addListener(this::onServerStartedPersistence);
         NeoForge.EVENT_BUS.addListener(this::onBindWorkstationBySneakUse);
+        com.slvniubi1.recursivecraft.integration.machine.VanillaMachineReadIntegration.register();
+        com.slvniubi1.recursivecraft.integration.machine.VanillaRemoteGuiIntegration.register();
+        registerOptionalMachineIntegrations();
         if (Boolean.getBoolean("recursivecraft.selftest")) {
             NeoForge.EVENT_BUS.addListener(this::onServerStarted);
+        }
+    }
+
+
+    /**
+     * Register optional integrations only when their owning mod is present.
+     * The bridge itself uses reflection and has no hard link to third-party classes.
+     */
+    private static void registerOptionalMachineIntegrations() {
+        if (net.neoforged.fml.ModList.get().isLoaded("refinedstorage")) {
+            try {
+                Class<?> integration = Class.forName(
+                        "com.slvniubi1.recursivecraft.integration.machine.RefinedStorageAutocrafterReadIntegration");
+                integration.getMethod("register").invoke(null);
+                System.out.println("[RCC] Refined Storage autocrafter read adapter registered");
+                Class<?> furnaceExecution = Class.forName(
+                        "com.slvniubi1.recursivecraft.integration.machine.VanillaMachineExecutionIntegration");
+                furnaceExecution.getMethod("register").invoke(null);
+            } catch (Throwable error) {
+                System.err.println("[RCC] Refined Storage autocrafter read adapter unavailable: " + error);
+            }
+        }
+        if (net.neoforged.fml.ModList.get().isLoaded("irons_spellbooks")) {
+            try {
+                Class<?> integration = Class.forName(
+                        "com.slvniubi1.recursivecraft.integration.machine.IronsSpellbooksCauldronIntegration");
+                integration.getMethod("register").invoke(null);
+                System.out.println("[RCC] Iron's Spells alchemist cauldron read adapter registered");
+            } catch (Throwable error) {
+                System.err.println("[RCC] Iron's Spells integration unavailable: " + error);
+            }
+        }
+    }
+
+    /** 验证机器配方快照的防御性复制、空值清理和数量上限。 */
+    private static void machineRecipeSnapshotSelfTest() {
+        var input = new ItemStack(net.minecraft.world.item.Items.IRON_INGOT, 3);
+        var output = new ItemStack(net.minecraft.world.item.Items.GOLD_INGOT, 2);
+        var ingredient = new com.slvniubi1.recursivecraft.integration.machine.MachineRecipeAdapterRegistry
+                .Ingredient(java.util.List.of(input), 64);
+        var recipe = new com.slvniubi1.recursivecraft.integration.machine.MachineRecipeAdapterRegistry
+                .Recipe(ResourceLocation.parse("recursivecraft:selftest_machine"), java.util.List.of(ingredient),
+                        java.util.List.of(output), 40);
+        var snapshot = new com.slvniubi1.recursivecraft.integration.machine.MachineRecipeAdapterRegistry
+                .MachineSnapshot(java.util.List.of(input), java.util.List.of(output),
+                        10, 40, true, java.util.List.of(recipe), java.util.List.of("机器详情"));
+
+        input.setCount(1);
+        output.setCount(1);
+        snapshot.inputs().get(0).setCount(1);
+        snapshot.outputs().get(0).setCount(1);
+        recipe.results().get(0).setCount(1);
+        var unknownState = new com.slvniubi1.recursivecraft.integration.machine.MachineRecipeAdapterRegistry
+                .MachineSnapshot(java.util.List.of(), java.util.List.of(), 0, 0, false,
+                        java.util.List.of(), java.util.List.of(),
+                        com.slvniubi1.recursivecraft.integration.machine.MachineRecipeAdapterRegistry
+                                .ActivityState.UNKNOWN);
+        boolean ok = snapshot.inputs().size() == 1
+                && snapshot.inputs().get(0).getCount() == 3
+                && snapshot.outputs().size() == 1
+                && snapshot.outputs().get(0).getCount() == 2
+                && snapshot.availableRecipes().size() == 1
+                && snapshot.availableRecipes().get(0).results().get(0).getCount() == 2
+                && snapshot.availableRecipes().get(0).ingredients().get(0).count() == 64
+                && snapshot.details().equals(java.util.List.of("机器详情"))
+                && unknownState.activityState()
+                    == com.slvniubi1.recursivecraft.integration.machine.MachineRecipeAdapterRegistry
+                            .ActivityState.UNKNOWN;
+        boolean nullStackRejected = false;
+        boolean oversizedStackListRejected = false;
+        boolean nullRecipeRejected = false;
+        boolean oversizedRecipeListRejected = false;
+        boolean invalidIngredientCountRejected = false;
+        boolean oversizedResultListRejected = false;
+        try {
+            new com.slvniubi1.recursivecraft.integration.machine.MachineRecipeAdapterRegistry
+                    .MachineSnapshot(java.util.Arrays.asList(input, null), java.util.List.of(),
+                            0, 0, false, java.util.List.of());
+        } catch (IllegalArgumentException expected) { nullStackRejected = true; }
+        var tooManyStacks = new java.util.ArrayList<ItemStack>();
+        for (int i = 0; i < 65; i++) tooManyStacks.add(new ItemStack(net.minecraft.world.item.Items.IRON_INGOT));
+        try {
+            new com.slvniubi1.recursivecraft.integration.machine.MachineRecipeAdapterRegistry
+                    .MachineSnapshot(tooManyStacks, java.util.List.of(), 0, 0, false, java.util.List.of());
+        } catch (IllegalArgumentException expected) { oversizedStackListRejected = true; }
+        try {
+            new com.slvniubi1.recursivecraft.integration.machine.MachineRecipeAdapterRegistry
+                    .Recipe(ResourceLocation.parse("recursivecraft:selftest_machine"), 
+                            java.util.Arrays.asList(ingredient, null), java.util.List.of(output), 40);
+        } catch (IllegalArgumentException expected) { nullRecipeRejected = true; }
+        var tooManyRecipes = new java.util.ArrayList<
+                com.slvniubi1.recursivecraft.integration.machine.MachineRecipeAdapterRegistry.Recipe>();
+        for (int i = 0; i < 257; i++) tooManyRecipes.add(recipe);
+        try {
+            new com.slvniubi1.recursivecraft.integration.machine.MachineRecipeAdapterRegistry
+                    .MachineSnapshot(java.util.List.of(), java.util.List.of(), 0, 0, false, tooManyRecipes);
+        } catch (IllegalArgumentException expected) { oversizedRecipeListRejected = true; }
+        try {
+            new com.slvniubi1.recursivecraft.integration.machine.MachineRecipeAdapterRegistry
+                    .Ingredient(java.util.List.of(input), Integer.MAX_VALUE);
+        } catch (IllegalArgumentException expected) { invalidIngredientCountRejected = true; }
+        var tooManyResults = new java.util.ArrayList<ItemStack>();
+        for (int i = 0; i < 17; i++) tooManyResults.add(output);
+        try {
+            new com.slvniubi1.recursivecraft.integration.machine.MachineRecipeAdapterRegistry
+                    .Recipe(ResourceLocation.parse("recursivecraft:selftest_machine"),
+                            java.util.List.of(ingredient), tooManyResults, 40);
+        } catch (IllegalArgumentException expected) { oversizedResultListRejected = true; }
+        ok &= nullStackRejected && oversizedStackListRejected && nullRecipeRejected
+                && oversizedRecipeListRejected && invalidIngredientCountRejected && oversizedResultListRejected;
+        System.out.println("[RCC] machine recipe snapshot selftest: " + (ok ? "OK" : "MISMATCH")
+                + " nullStack=" + nullStackRejected + " oversizedStacks=" + oversizedStackListRejected
+                + " nullRecipe=" + nullRecipeRejected + " oversizedRecipes=" + oversizedRecipeListRejected
+                + " invalidIngredientCount=" + invalidIngredientCountRejected
+                + " oversizedResults=" + oversizedResultListRejected);
+    }
+
+
+    /** 验证机器执行数据的边界拒绝、空栈过滤和防御性复制。 */
+    private static void machineExecutionBoundarySelfTest(net.minecraft.server.MinecraftServer server) {
+        var original = new ItemStack(net.minecraft.world.item.Items.IRON_INGOT, 4);
+        var validStacks = java.util.List.of(original, ItemStack.EMPTY);
+        var request = new com.slvniubi1.recursivecraft.integration.machine.MachineExecutionAdapterRegistry
+                .Request(ResourceLocation.parse("recursivecraft:selftest_execution"),
+                        validStacks, validStacks);
+        var result = new com.slvniubi1.recursivecraft.integration.machine.MachineExecutionAdapterRegistry
+                .ExecutionResult(
+                        com.slvniubi1.recursivecraft.integration.machine.MachineExecutionAdapterRegistry.Status.SUCCESS,
+                        validStacks, "测试结果");
+        original.setCount(1);
+        request.expectedInputs().get(0).setCount(1);
+        result.outputs().get(0).setCount(1);
+        boolean ok = request.expectedInputs().size() == 1
+                && request.expectedInputs().get(0).getCount() == 4
+                && request.expectedOutputs().size() == 1
+                && result.outputs().size() == 1
+                && result.outputs().get(0).getCount() == 4
+                && result.successful();
+
+        var oversized = new java.util.ArrayList<ItemStack>();
+        for (int i = 0; i < 65; i++) {
+            oversized.add(new ItemStack(net.minecraft.world.item.Items.GOLD_INGOT));
+        }
+        boolean oversizedRequestRejected = false;
+        boolean oversizedResultRejected = false;
+        try {
+            new com.slvniubi1.recursivecraft.integration.machine.MachineExecutionAdapterRegistry
+                    .Request(ResourceLocation.parse("recursivecraft:selftest_execution"), oversized, oversized);
+        } catch (IllegalArgumentException expected) {
+            oversizedRequestRejected = true;
+        }
+        try {
+            new com.slvniubi1.recursivecraft.integration.machine.MachineExecutionAdapterRegistry
+                    .ExecutionResult(
+                            com.slvniubi1.recursivecraft.integration.machine.MachineExecutionAdapterRegistry.Status.SUCCESS,
+                            oversized, "超限测试");
+        } catch (IllegalArgumentException expected) {
+            oversizedResultRejected = true;
+        }
+        boolean nullEntryRejected = false;
+        try {
+            new com.slvniubi1.recursivecraft.integration.machine.MachineExecutionAdapterRegistry
+                    .Request(ResourceLocation.parse("recursivecraft:selftest_execution"),
+                            java.util.Arrays.asList(original, null), java.util.List.of());
+        } catch (IllegalArgumentException expected) {
+            nullEntryRejected = true;
+        }
+        ok &= oversizedRequestRejected && oversizedResultRejected && nullEntryRejected;
+        var step = new com.slvniubi1.recursivecraft.plan.RecipeStep(
+                "recursivecraft:selftest_machine_recipe",
+                new ItemStack(net.minecraft.world.item.Items.GOLD_INGOT, 2),
+                java.util.List.of(net.minecraft.world.item.crafting.Ingredient.of(
+                        net.minecraft.world.item.Items.IRON_INGOT)),
+                "测试机器",
+                new com.slvniubi1.recursivecraft.plan.RecipeStep.MachineTarget(
+                        "selftest", ResourceLocation.parse("minecraft:overworld"),
+                        new net.minecraft.core.BlockPos(0, 64, 0),
+                        ResourceLocation.parse("minecraft:furnace")));
+        var planned = com.slvniubi1.recursivecraft.integration.machine.MachineExecutionAdapterRegistry
+                .createRequest(step, java.util.List.of(new ItemStack(net.minecraft.world.item.Items.IRON_INGOT)), 3);
+        boolean planRequestOk = planned.recipeId().equals(ResourceLocation.parse(
+                        "recursivecraft:selftest_machine_recipe"))
+                && planned.expectedInputs().size() == 1
+                && planned.expectedInputs().get(0).getCount() == 3
+                && planned.expectedOutputs().size() == 1
+                && planned.expectedOutputs().get(0).getCount() == 6;
+        var plannedLine = new com.slvniubi1.recursivecraft.plan.CraftPlanner.Line(
+                0, com.slvniubi1.recursivecraft.plan.CraftPlanner.Kind.CRAFT,
+                net.minecraft.network.chat.Component.literal("测试机器工序"),
+                new ItemStack(net.minecraft.world.item.Items.GOLD_INGOT), 6, 0,
+                "测试机器", 3, "recursivecraft:selftest_machine_recipe", java.util.List.of(),
+                2, java.util.List.of(new ItemStack(net.minecraft.world.item.Items.IRON_INGOT)),
+                step.machineTarget());
+        var lineRequest = com.slvniubi1.recursivecraft.integration.machine.MachineExecutionAdapterRegistry
+                .createRequest(plannedLine);
+        boolean lineRequestOk = lineRequest.expectedInputs().get(0).getCount() == 3
+                && lineRequest.expectedOutputs().get(0).getCount() == 6;
+        boolean invalidInputRejected = false;
+        try {
+            com.slvniubi1.recursivecraft.integration.machine.MachineExecutionAdapterRegistry
+                    .createRequest(step, java.util.List.of(new ItemStack(net.minecraft.world.item.Items.DIAMOND)), 1);
+        } catch (IllegalArgumentException expected) {
+            invalidInputRejected = true;
+        }
+        boolean invalidCountRejected = false;
+        try {
+            com.slvniubi1.recursivecraft.integration.machine.MachineExecutionAdapterRegistry
+                    .createRequest(step, java.util.List.of(new ItemStack(net.minecraft.world.item.Items.IRON_INGOT)), 0);
+        } catch (IllegalArgumentException expected) {
+            invalidCountRejected = true;
+        }
+        boolean outputMatchingOk = com.slvniubi1.recursivecraft.autocraft
+                .MachineExecutionTaskManager.outputMatchingSelfTest();
+        boolean outputCopyIsolationOk = com.slvniubi1.recursivecraft.autocraft
+                .MachineExecutionTaskManager.outputCopyIsolationSelfTest();
+        boolean outputClaimOk = com.slvniubi1.recursivecraft.autocraft
+                .MachineExecutionTaskManager.outputClaimSelfTest();
+        boolean outputClaimExpiryOk = com.slvniubi1.recursivecraft.autocraft
+                .MachineExecutionTaskManager.outputClaimExpirySelfTest();
+        boolean machineLeaseOk = com.slvniubi1.recursivecraft.autocraft
+                .MachineExecutionTaskManager.machineLeaseSelfTest();
+        boolean dependencyGraphOk = com.slvniubi1.recursivecraft.autocraft
+                .MachineExecutionDependencyGraph.selfTest();
+        boolean dependencyGraphPersistenceOk = com.slvniubi1.recursivecraft.autocraft
+                .MachineExecutionTaskManager.dependencyGraphPersistenceBoundarySelfTest();
+        boolean worldSnapshotBoundaryOk = com.slvniubi1.recursivecraft.autocraft
+                .MachineExecutionTaskManager.worldSnapshotBoundarySelfTest(server.registryAccess());
+        boolean taskLifecycleOk = com.slvniubi1.recursivecraft.autocraft
+                .MachineExecutionTask.lifecycleSelfTest();
+        boolean taskSnapshotRoundTripOk = taskLifecycleOk;
+        boolean schedulerCapacityOk = com.slvniubi1.recursivecraft.autocraft
+                .MachineExecutionTaskManager.schedulerCapacitySelfTest();
+        boolean cancellationPropagationOk = com.slvniubi1.recursivecraft.autocraft
+                .MachineExecutionTaskManager.cancellationPropagationSelfTest();
+        ok &= planRequestOk && lineRequestOk && invalidInputRejected && invalidCountRejected
+                && outputMatchingOk && outputCopyIsolationOk && outputClaimOk && outputClaimExpiryOk
+                && machineLeaseOk && dependencyGraphOk && dependencyGraphPersistenceOk
+                && worldSnapshotBoundaryOk && taskLifecycleOk && schedulerCapacityOk
+                && cancellationPropagationOk;
+        System.out.println("[RCC] machine execution boundary selftest: "
+                + (ok ? "OK" : "MISMATCH") + " planRequest=" + planRequestOk + " lineRequest=" + lineRequestOk
+                + " invalidInput=" + invalidInputRejected + " invalidCount=" + invalidCountRejected
+                + " outputMatching=" + outputMatchingOk
+                + " outputCopyIsolation=" + outputCopyIsolationOk
+                + " outputClaim=" + outputClaimOk
+                + " outputClaimExpiry=" + outputClaimExpiryOk
+                + " machineLease=" + machineLeaseOk
+                + " dependencyGraph=" + dependencyGraphOk
+                + " dependencyGraphPersistenceBoundary=" + dependencyGraphPersistenceOk
+                + " worldSnapshotBoundary=" + worldSnapshotBoundaryOk
+                + " taskLifecycle=" + taskLifecycleOk
+                + " taskSnapshotRoundTrip=" + taskSnapshotRoundTripOk
+                + " schedulerCapacity=" + schedulerCapacityOk
+                + " cancellationPropagation=" + cancellationPropagationOk
+                + " oversizedRequest=" + oversizedRequestRejected + " oversizedResult=" + oversizedResultRejected
+                + " nullEntry=" + nullEntryRejected);
+    }
+
+    private static void machineStatusPayloadSelfTest(net.minecraft.server.MinecraftServer server) {
+        var lines = java.util.stream.IntStream.range(0, 32)
+                .mapToObj(i -> "状态详情 " + i).toList();
+        var payload = new com.slvniubi1.recursivecraft.network.MachineStatusPayload(
+                "测试机器", "只读快照", lines);
+        var buf = new net.minecraft.network.RegistryFriendlyByteBuf(
+                io.netty.buffer.Unpooled.buffer(), server.registryAccess());
+        try {
+            com.slvniubi1.recursivecraft.network.MachineStatusPayload.CODEC.encode(buf, payload);
+            var decoded = com.slvniubi1.recursivecraft.network.MachineStatusPayload.CODEC.decode(buf);
+            boolean roundtrip = decoded.machineName().equals("测试机器")
+                    && decoded.heading().equals("只读快照")
+                    && decoded.lines().size() == 32
+                    && decoded.lines().get(31).equals("状态详情 31");
+            var longText = new com.slvniubi1.recursivecraft.network.MachineStatusPayload(
+                    "机".repeat(80), "标".repeat(300),
+                    java.util.List.of("行".repeat(300)));
+            boolean bounded = longText.machineName().codePointCount(0, longText.machineName().length()) == 64
+                    && longText.heading().codePointCount(0, longText.heading().length()) == 256
+                    && longText.lines().get(0).codePointCount(0, longText.lines().get(0).length()) == 256;
+            System.out.println("[RCC] machine status payload selftest: "
+                    + (roundtrip && bounded ? "OK" : "MISMATCH")
+                    + " roundtrip=" + roundtrip + " bounded=" + bounded);
+        } catch (Throwable error) {
+            System.out.println("[RCC] machine status payload selftest failed: " + error);
+            error.printStackTrace(System.out);
+        } finally {
+            buf.release();
         }
     }
 
@@ -37,16 +329,70 @@ public final class RecursiveCraft {
         CraftCommand.register(event.getDispatcher(), event.getBuildContext());
     }
 
+    private void onMachineTaskTick(net.neoforged.neoforge.event.tick.ServerTickEvent.Post event) {
+        var server = event.getServer();
+        var worldData = com.slvniubi1.recursivecraft.autocraft.MachineExecutionWorldData.get(server);
+        worldData.restoreOnce(server);
+        com.slvniubi1.recursivecraft.autocraft.MachineExecutionTaskManager.tick(server);
+        worldData.capture(server);
+    }
+
+    private void onServerStartedPersistence(ServerStartedEvent event) {
+        var server = event.getServer();
+        com.slvniubi1.recursivecraft.autocraft.MachineExecutionWorldData.get(server).restoreOnce(server);
+    }
+
     private void onPlayerLoggedOut(PlayerEvent.PlayerLoggedOutEvent event) {
         if (event.getEntity() instanceof net.minecraft.server.level.ServerPlayer player) {
+            // World-level SavedData captures task and escrow state after server ticks.
             com.slvniubi1.recursivecraft.network.TreeService.clearBatchPreview(player);
+            com.slvniubi1.recursivecraft.network.TreeService.clearMachinePlan(player);
         }
     }
 
     /**
-     * 潜行右键方块即可快速绑定工作站。
-     * 只记录带方块实体的机器，避免把普通装饰方块误加入工作站列表。
-     * 不取消原交互，让机器自身仍可正常打开 GUI。
+     * 0.31 数据迁移：旧版本曾把潜行右键的模组机器误写进 RS 网络绑定表。
+     * 仅检查已经加载且仍有方块实体的位置；不强制加载区块。
+     */
+    private void onPlayerLoggedIn(PlayerEvent.PlayerLoggedInEvent event) {
+        if (!(event.getEntity() instanceof net.minecraft.server.level.ServerPlayer player)) return;
+        var server = player.getServer();
+        if (server == null) return;
+        // Machine tasks are restored once from the overworld SavedData root.
+        for (var station : new java.util.ArrayList<>(
+                com.slvniubi1.recursivecraft.plan.BoundWorkstationStore.get(player))) {
+            var level = server.getLevel(net.minecraft.resources.ResourceKey.create(
+                    net.minecraft.core.registries.Registries.DIMENSION, station.dimension()));
+            if (level == null || !level.hasChunkAt(station.pos())
+                    || level.getBlockEntity(station.pos()) == null
+                    || hasRsNetworkAt(level, station.pos())) continue;
+            var blockId = net.minecraft.core.registries.BuiltInRegistries.BLOCK
+                    .getKey(level.getBlockState(station.pos()).getBlock());
+            if (com.slvniubi1.recursivecraft.plan.BoundMachineStore.bind(
+                    player, station.name(), station.dimension(), station.pos(), blockId)) {
+                com.slvniubi1.recursivecraft.plan.BoundWorkstationStore.remove(player, station.name());
+            }
+        }
+        com.slvniubi1.recursivecraft.network.TreeNetworking.sendMachineWorkstations(player);
+    }
+
+    private static boolean hasRsNetworkAt(net.minecraft.world.level.Level level,
+                                          net.minecraft.core.BlockPos pos) {
+        if (!net.neoforged.fml.ModList.get().isLoaded("refinedstorage")) return false;
+        try {
+            Class<?> bridge = Class.forName(
+                    "com.slvniubi1.recursivecraft.integration.RefinedStorageStock");
+            var method = bridge.getMethod("hasNetworkAt",
+                    net.minecraft.world.level.Level.class, net.minecraft.core.BlockPos.class);
+            return Boolean.TRUE.equals(method.invoke(null, level, pos));
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
+    /**
+     * 潜行右键方块即可绑定模组机器。
+     * 机器位置写入 BoundMachineStore，绝不写入 RS 网络绑定表。
      */
     private void onBindWorkstationBySneakUse(
             net.neoforged.neoforge.event.entity.player.PlayerInteractEvent.RightClickBlock event) {
@@ -56,21 +402,40 @@ public final class RecursiveCraft {
 
         var pos = event.getPos();
         var level = event.getLevel();
-        if (level.getBlockEntity(pos) == null) return;
+        var blockEntity = level.getBlockEntity(pos);
+        var blockId = net.minecraft.core.registries.BuiltInRegistries.BLOCK
+                .getKey(level.getBlockState(pos).getBlock());
+
+        // 允许工作台、铁砧等没有 BlockEntity 的工作站绑定。
+        // 若玩家点到机器正前方的一格遮挡方块，且其背面紧邻唯一受支持的工作站，
+        // 则将绑定目标解析到该工作站；不会扫描区块或跨越多格寻找目标。
+        if (!supportsMachineBinding(blockId)) {
+            var behindFace = pos.relative(event.getFace().getOpposite());
+            if (level.hasChunkAt(behindFace)) {
+                var behindId = net.minecraft.core.registries.BuiltInRegistries.BLOCK
+                        .getKey(level.getBlockState(behindFace).getBlock());
+                if (supportsMachineBinding(behindId)) {
+                    pos = behindFace;
+                    blockId = behindId;
+                    blockEntity = level.getBlockEntity(pos);
+                }
+            }
+        }
+        if (blockEntity == null && !supportsMachineBinding(blockId)) return;
 
         var dimension = level.dimension().location();
-        var stations = com.slvniubi1.recursivecraft.plan.BoundWorkstationStore.get(player);
-        for (var station : stations) {
-            if (station.dimension().equals(dimension) && station.pos().equals(pos)) {
+        var machines = com.slvniubi1.recursivecraft.plan.BoundMachineStore.get(player);
+        for (var machine : machines) {
+            if (machine.dimension().equals(dimension) && machine.pos().equals(pos)) {
                 player.displayClientMessage(net.minecraft.network.chat.Component.literal(
-                        "这台工作站已经绑定：" + station.name()), true);
+                        "这台机器已经绑定：" + machine.name()), true);
                 return;
             }
         }
-        if (stations.size() >= com.slvniubi1.recursivecraft.plan.BoundWorkstationStore.MAX_STATIONS) {
+        if (machines.size() >= com.slvniubi1.recursivecraft.plan.BoundMachineStore.MAX_MACHINES) {
             player.displayClientMessage(net.minecraft.network.chat.Component.literal(
-                    "工作站绑定数量已达上限（"
-                            + com.slvniubi1.recursivecraft.plan.BoundWorkstationStore.MAX_STATIONS + "）"),
+                    "机器绑定数量已达上限（"
+                            + com.slvniubi1.recursivecraft.plan.BoundMachineStore.MAX_MACHINES + "）"),
                     true);
             return;
         }
@@ -80,45 +445,112 @@ public final class RecursiveCraft {
         if (base.length() > 19) base = base.substring(0, 19).trim();
         String name = base;
         int suffix = 2;
-        while (containsStationName(stations, name)) {
+        while (containsMachineName(machines, name)) {
             String tail = " " + suffix++;
             int limit = Math.max(1, 24 - tail.length());
             name = base.substring(0, Math.min(base.length(), limit)) + tail;
         }
 
-        boolean bound = com.slvniubi1.recursivecraft.plan.BoundWorkstationStore.bind(
-                player, name, dimension, pos);
+        blockId = net.minecraft.core.registries.BuiltInRegistries.BLOCK
+                .getKey(level.getBlockState(pos).getBlock());
+        boolean bound = com.slvniubi1.recursivecraft.plan.BoundMachineStore.bind(
+                player, name, dimension, pos, blockId);
         if (bound) {
-            var entries = com.slvniubi1.recursivecraft.plan.BoundWorkstationStore.get(player).stream()
-                    .map(s -> new com.slvniubi1.recursivecraft.network.WorkstationListPayload.Entry(
-                            s.name(), s.dimension().toString(),
-                            s.pos().getX(), s.pos().getY(), s.pos().getZ()))
-                    .toList();
-            var selected = com.slvniubi1.recursivecraft.plan.BoundWorkstationStore.selected(player);
-            net.neoforged.neoforge.network.PacketDistributor.sendToPlayer(player,
-                    new com.slvniubi1.recursivecraft.network.WorkstationListPayload(
-                            entries, selected == null ? "" : selected.name()));
+            com.slvniubi1.recursivecraft.network.TreeNetworking.sendMachineWorkstations(player);
             player.displayClientMessage(net.minecraft.network.chat.Component.literal(
-                    "已绑定工作站：" + name), true);
+                    "已绑定模组机器：" + name), true);
         }
     }
 
-    private static boolean containsStationName(
-            java.util.List<com.slvniubi1.recursivecraft.plan.BoundWorkstationStore.Station> stations,
+    /** 可绑定：有只读配方适配器，或有专用远程 GUI 适配器（工作台等无 BlockEntity 的方块）。 */
+    private static boolean supportsMachineBinding(net.minecraft.resources.ResourceLocation blockId) {
+        return com.slvniubi1.recursivecraft.integration.machine.MachineRecipeAdapterRegistry
+                .supports(blockId)
+                || com.slvniubi1.recursivecraft.integration.machine.MachineAdapterRegistry
+                .hasRemoteGui(blockId);
+    }
+
+    private static boolean containsMachineName(
+            java.util.List<com.slvniubi1.recursivecraft.plan.BoundMachineStore.Machine> machines,
             String name) {
-        for (var station : stations) {
-            if (station.name().equalsIgnoreCase(name)) return true;
+        for (var machine : machines) {
+            if (machine.name().equalsIgnoreCase(name)) return true;
         }
         return false;
     }
 
     /** 仅用于无头环境自检：-Drecursivecraft.selftest=true */
     private void onServerStarted(ServerStartedEvent event) {
+        // Mod constructors run before every third-party block registry entry is guaranteed
+        // to exist. Retry optional block integrations after registries are frozen so the
+        // autocrafter adapter cannot silently skip registration while resolving Blocks.
+        if (net.neoforged.fml.ModList.get().isLoaded("refinedstorage")) {
+            try {
+                com.slvniubi1.recursivecraft.integration.machine.RefinedStorageAutocrafterReadIntegration.register();
+            } catch (Throwable error) {
+                System.err.println("[RCC] Refined Storage autocrafter adapter registration failed: " + error);
+            }
+        }
         var level = event.getServer().overworld();
+        boolean itemSupportOk = com.slvniubi1.recursivecraft.integration.PatternlessItemSupport.selfTest();
+        System.out.println("[RCC] patternless item component selftest: "
+                + (itemSupportOk ? "OK" : "MISMATCH"));
+        boolean ingredientMatchingOk = com.slvniubi1.recursivecraft.integration.PatternlessItemSupport
+                .ingredientMatchingSelfTest();
+        System.out.println("[RCC] patternless ingredient matching selftest: "
+                + (ingredientMatchingOk ? "OK" : "MISMATCH"));
+        boolean workstationMatchingOk = com.slvniubi1.recursivecraft.integration.PatternlessCrafting
+                .ingredientMatchingSelfTest();
+        System.out.println("[RCC] patternless workstation ingredient matching selftest: "
+                + (workstationMatchingOk ? "OK" : "MISMATCH"));
         boolean arithmeticOk = CraftPlanner.arithmeticSelfTest();
         System.out.println("[RCC] planner arithmetic selftest: " + (arithmeticOk ? "OK" : "MISMATCH"));
         boolean cycleOk = CraftPlanner.cycleDetectionSelfTest();
         System.out.println("[RCC] planner cycle selftest: " + (cycleOk ? "OK" : "MISMATCH"));
+        boolean renderDedupOk = CraftPlanner.renderInputDedupSelfTest();
+        System.out.println("[RCC] planner render input dedup selftest: "
+                + (renderDedupOk ? "OK" : "MISMATCH"));
+        machineRecipeSnapshotSelfTest();
+        boolean furnacePreflightOk = com.slvniubi1.recursivecraft.integration.machine
+                .VanillaFurnacePreflight.selfTest();
+        System.out.println("[RCC] vanilla furnace preflight selftest: "
+                + (furnacePreflightOk ? "OK" : "MISMATCH"));
+        boolean materialTransactionOk = com.slvniubi1.recursivecraft.integration.machine
+                .MachineMaterialTransaction.selfTest();
+        System.out.println("[RCC] machine material transaction selftest: "
+                + (materialTransactionOk ? "OK" : "MISMATCH"));
+        boolean machineReadAdaptersOk = java.util.List.of(
+                "minecraft:furnace", "minecraft:blast_furnace", "minecraft:smoker",
+                "minecraft:brewing_stand", "minecraft:stonecutter", "minecraft:crafting_table",
+                "minecraft:anvil", "minecraft:chipped_anvil", "minecraft:damaged_anvil").stream()
+                .map(ResourceLocation::parse)
+                .allMatch(com.slvniubi1.recursivecraft.integration.machine.MachineRecipeAdapterRegistry::supports);
+        boolean rsReadAdapterOk = !net.neoforged.fml.ModList.get().isLoaded("refinedstorage")
+                || com.slvniubi1.recursivecraft.integration.machine.MachineRecipeAdapterRegistry
+                        .supports(ResourceLocation.parse("refinedstorage:autocrafter"));
+        boolean remoteGuiAdaptersOk = java.util.List.of(
+                "minecraft:furnace", "minecraft:blast_furnace", "minecraft:smoker",
+                "minecraft:brewing_stand", "minecraft:crafting_table", "minecraft:stonecutter",
+                "minecraft:smithing_table", "minecraft:anvil", "minecraft:grindstone",
+                "minecraft:loom", "minecraft:cartography_table").stream()
+                .map(ResourceLocation::parse)
+                .allMatch(com.slvniubi1.recursivecraft.integration.machine.MachineAdapterRegistry::hasRemoteGui);
+        System.out.println("[RCC] vanilla machine read adapter selftest: "
+                + (machineReadAdaptersOk ? "OK" : "MISMATCH"));
+        System.out.println("[RCC] RS autocrafter read adapter selftest: "
+                + (rsReadAdapterOk ? "OK" : "MISMATCH"));
+        System.out.println("[RCC] vanilla remote GUI adapter selftest: "
+                + (remoteGuiAdaptersOk ? "OK" : "MISMATCH"));
+
+        boolean dependencyGraphSnapshotOk = com.slvniubi1.recursivecraft.autocraft
+                .MachineExecutionDependencyGraph.selfTest();
+        System.out.println("[RCC] dependency graph snapshot selftest: "
+                + (dependencyGraphSnapshotOk ? "OK" : "MISMATCH"));
+        machineExecutionBoundarySelfTest(event.getServer());
+        boolean outputClaimCleanupOk = com.slvniubi1.recursivecraft.autocraft
+                .MachineExecutionTaskManager.outputClaimCleanupSelfTest();
+        System.out.println("[RCC] machine output claim cleanup selftest: "
+                + (outputClaimCleanupOk ? "OK" : "MISMATCH"));
         String[] samples = {
                 "minecraft:crafting_table",
                 "minecraft:diamond_pickaxe",
@@ -148,6 +580,18 @@ public final class RecursiveCraft {
                     + (plan.stationFuel.isEmpty() ? "" : " fuel=" + plan.stationFuel));
         }
         refinedStorageSelfTest(level);
+        boolean rsMachineSourceOk = com.slvniubi1.recursivecraft.integration
+                .RefinedStorageMachineMaterialSource.selfTest();
+        System.out.println("[RCC] RS machine material source selftest: "
+                + (rsMachineSourceOk ? "OK" : "MISMATCH"));
+        boolean furnaceInputDestinationOk = com.slvniubi1.recursivecraft.integration.machine
+                .VanillaFurnaceInputDestination.selfTest();
+        System.out.println("[RCC] vanilla furnace input destination selftest: "
+                + (furnaceInputDestinationOk ? "OK" : "MISMATCH"));
+        boolean materialInputPlanOk = com.slvniubi1.recursivecraft.integration.machine
+                .MachineExecutionAdapterRegistry.materialInputPlanSelfTest();
+        System.out.println("[RCC] machine material input plan selftest: "
+                + (materialInputPlanOk ? "OK" : "MISMATCH"));
         treePayloadSelfTest(event.getServer());
         processViewSelfTest(event.getServer());
         patternAuditSelfTest(event.getServer());
@@ -1216,6 +1660,52 @@ public final class RecursiveCraft {
                     && pinned.options().get(0).current()
                     && pinned.options().get(0).id().equals(lastId);
 
+            // 同一 planner 经历默认方案 -> 指定方案 -> 再次默认方案后，
+            // 结果必须与第一次完全一致；覆盖 reset() 对需求、产出、循环与配方状态的隔离。
+            var repeated = com.slvniubi1.recursivecraft.plan.RecipeComparison.compare(
+                    planner, stairs, 4, "", null);
+            boolean repeatOk = repeated.currentId().equals(result.currentId())
+                    && repeated.options().size() == result.options().size();
+            if (repeatOk) {
+                for (int i = 0; i < result.options().size(); i++) {
+                    var before = result.options().get(i);
+                    var after = repeated.options().get(i);
+                    if (!before.id().equals(after.id())
+                            || !before.label().getString().equals(after.label().getString())
+                            || before.perCraft() != after.perCraft()
+                            || before.baseUnits() != after.baseUnits()
+                            || before.totalCrafts() != after.totalCrafts()
+                            || before.craftSteps() != after.craftSteps()
+                            || before.manualSteps() != after.manualSteps()
+                            || before.best() != after.best()
+                            || before.current() != after.current()
+                            || before.bases().size() != after.bases().size()
+                            || before.stations().size() != after.stations().size()) {
+                        repeatOk = false;
+                        break;
+                    }
+                    for (int j = 0; j < before.bases().size(); j++) {
+                        var oldBase = before.bases().get(j);
+                        var newBase = after.bases().get(j);
+                        if (oldBase.stack().getItem() != newBase.stack().getItem()
+                                || oldBase.amount() != newBase.amount()) {
+                            repeatOk = false;
+                            break;
+                        }
+                    }
+                    for (int j = 0; repeatOk && j < before.stations().size(); j++) {
+                        var oldStation = before.stations().get(j);
+                        var newStation = after.stations().get(j);
+                        if (!oldStation.name().equals(newStation.name())
+                                || oldStation.crafts() != newStation.crafts()
+                                || !oldStation.fuel().equals(newStation.fuel())) {
+                            repeatOk = false;
+                        }
+                    }
+                    if (!repeatOk) break;
+                }
+            }
+
             // 两条包往返
             var payload = com.slvniubi1.recursivecraft.network.RecipeComparisonPayload.from(result);
             var request = new com.slvniubi1.recursivecraft.network.CompareRecipesPayload(
@@ -1250,7 +1740,7 @@ public final class RecursiveCraft {
             boolean arithmeticOk = com.slvniubi1.recursivecraft.plan.RecipeComparison
                     .arithmeticSelfTest();
             boolean ok = listed && currentOk && sumOk && noManual && different
-                    && bestOk && pinnedOk && payloadOk && requestOk && arithmeticOk;
+                    && bestOk && pinnedOk && repeatOk && payloadOk && requestOk && arithmeticOk;
             System.out.println("[RCC] recipe compare selftest: " + (ok ? "OK" : "MISMATCH")
                     + " options=" + result.options().size()
                     + " current=" + shortId(result.currentId())
@@ -1260,7 +1750,7 @@ public final class RecursiveCraft {
                             .findFirst().orElse("?"))
                     + " units=" + min + ".." + max
                     + " listed=" + listed + " sum=" + sumOk + " diff=" + different
-                    + " bestIsMin=" + bestOk + " pinned=" + pinnedOk
+                    + " bestIsMin=" + bestOk + " pinned=" + pinnedOk + " repeat=" + repeatOk
                     + " payload=" + payloadOk + " request=" + requestOk
                     + " arithmetic=" + arithmeticOk);
         } catch (Throwable t) {
@@ -1433,10 +1923,10 @@ public final class RecursiveCraft {
         rsStoragePos = rsControllerPos.south().east();
         rsCrafterPos = rsControllerPos.south(2);
         rsCablePos = rsControllerPos.south();
-        // 第二张网络放在 7 格之外，不与主网络接触；扫描半径内能同时看到两张
+        // 第二张网络放在 7 格之外，不与主网络接触；使用与主网络相同的控制器→线缆→存储布局。
         rsController2Pos = rsControllerPos.offset(7, 0, 0);
         rsCable2Pos = rsController2Pos.south();
-        rsStorage2Pos = rsCable2Pos.east();
+        rsStorage2Pos = rsController2Pos.south(2);
         var controller = BuiltInRegistries.BLOCK.get(
                 ResourceLocation.parse("refinedstorage:creative_controller"));
         var storageBlock = BuiltInRegistries.BLOCK.get(
@@ -1478,9 +1968,9 @@ public final class RecursiveCraft {
                 level.setBlockAndUpdate(rsCablePos, rsCableBlock.defaultBlockState());
                 level.setBlockAndUpdate(rsCable2Pos, rsCableBlock.defaultBlockState());
                 rsPhase = 1;
-                // 网络还要再 tick 几轮才认邻居。CI 上 20 tick 偶尔不够，
-                // 表现为 aggregate 只看到一张非空网络（inserted=0），放到 60 更稳。
-                rsDelay = 60;
+                // 网络还要再 tick 几轮才认邻居。CI 上 60 tick 偶尔仍不够，
+                // 表现为 aggregate 只看到一张非空网络（inserted=0），放到 120 更稳。
+                rsDelay = 120;
                 return;
             }
 
@@ -1510,12 +2000,37 @@ public final class RecursiveCraft {
                         level, new net.minecraft.core.BlockPos[]{
                                 rsControllerPos, rsCablePos, rsStoragePos, rsCrafterPos}));
 
+                System.out.println("[RCC] RS autocrafter empty-slot readback: "
+                        + invoke("machine.RefinedStorageAutocrafterReadIntegration", "selfTestEmpty",
+                        new Class<?>[]{net.minecraft.server.level.ServerLevel.class,
+                                net.minecraft.core.BlockPos.class},
+                        level, rsCrafterPos));
+
                 System.out.println("[RCC] RS pattern inject: " + invoke("RsPatternProbe", "inject",
                         new Class<?>[]{net.minecraft.world.level.Level.class,
                                 net.minecraft.core.BlockPos.class},
                         level, rsCrafterPos));
 
+                // Read the same real pattern back through the production read-only adapter.
+                System.out.println("[RCC] RS autocrafter pattern readback: "
+                        + invoke("machine.RefinedStorageAutocrafterReadIntegration", "selfTestRead",
+                        new Class<?>[]{net.minecraft.server.level.ServerLevel.class,
+                                net.minecraft.core.BlockPos.class},
+                        level, rsCrafterPos));
+
+                System.out.println("[RCC] RS autocrafter invalid-pattern readback: "
+                        + invoke("machine.RefinedStorageAutocrafterReadIntegration", "selfTestInvalidPattern",
+                        new Class<?>[]{net.minecraft.server.level.ServerLevel.class,
+                                net.minecraft.core.BlockPos.class},
+                        level, rsCrafterPos));
+
                 // 0.13 多网络聚合：往第二张网络注入只属于它的物品，再从主网络位置扫描
+                System.out.println("[RCC] RS autocrafter multi-output readback: "
+                        + invoke("machine.RefinedStorageAutocrafterReadIntegration", "selfTestMultiOutput",
+                        new Class<?>[]{net.minecraft.server.level.ServerLevel.class,
+                                net.minecraft.core.BlockPos.class},
+                        level, rsCrafterPos));
+
                 System.out.println("[RCC] RS stock aggregate selftest: "
                         + invoke("RefinedStorageStock", "aggregateSelfTest",
                         new Class<?>[]{net.minecraft.world.level.Level.class,
@@ -1555,7 +2070,9 @@ public final class RecursiveCraft {
                 level.removeBlock(rsControllerPos.south(), false);
                 level.removeBlock(rsController2Pos, false);
                 level.removeBlock(rsStorage2Pos, false);
-                level.removeBlock(rsCable2Pos, false);
+                if (rsCable2Pos != null) {
+                    level.removeBlock(rsCable2Pos, false);
+                }
             }
         }
     }

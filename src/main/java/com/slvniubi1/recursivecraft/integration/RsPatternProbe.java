@@ -22,6 +22,7 @@ import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.crafting.CraftingInput;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.entity.BlockEntity;
 
@@ -144,8 +145,11 @@ public final class RsPatternProbe {
                         .append(" c=").append(e.toCraft()).append("]");
             }
 
+            if (!(level instanceof ServerLevel serverLevel)) {
+                return "patternless probe requires ServerLevel";
+            }
             AutocraftResult result = RefinedStorageAutocrafting.submitOn(
-                    network, output, amount, Actor.EMPTY);
+                    network, serverLevel, output, amount, Actor.EMPTY);
             int tasks = component.getStatuses().size();
 
             StringBuilder states = new StringBuilder();
