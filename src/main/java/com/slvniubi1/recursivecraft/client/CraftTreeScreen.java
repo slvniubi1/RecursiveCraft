@@ -750,6 +750,23 @@ public final class CraftTreeScreen extends RcScreen {
         toggleAggregate();
     }
 
+    /** 材料总览页修改制作次数；复用现有请求通道，不新增协议字段。 */
+    public void requestCountFromOverview(int next) {
+        if (listMode) return;
+        int value = Mth.clamp(next, MIN_COUNT, MAX_COUNT);
+        if (value == count) return;
+        count = value;
+        countText = String.valueOf(value);
+        ClientTreeHook.expectNextAsChild();
+        ClientTreeHook.beginRequest();
+        PacketDistributor.sendToServer(requestFor(data.target().copy(), value));
+    }
+
+    /** 材料总览页重新检查库存与样板，结果仍回到合成树。 */
+    public void refreshFromOverview() {
+        refresh("正在重新检查计划…");
+    }
+
     /** 0.35：材料总览分栏，纯客户端展示，不改变服务端规划。 */
     private void openOverview() {
         if (minecraft != null) {
