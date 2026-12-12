@@ -85,10 +85,6 @@ public final class MachineTasksScreen extends RcScreen {
         int footerY = top + panelH - 34;
 
         // 顶部导航：当前监控页与机器管理页。
-        addRenderableWidget(Button.builder(Component.literal("计划列表  " + tasks.size()), b -> {})
-                .bounds(left + panelW / 2 - 174, top + 12, 104, 22).build());
-        addRenderableWidget(Button.builder(Component.literal("运行监控  " + countState("RUNNING", "PREPARING")), b -> {})
-                .bounds(left + panelW / 2 - 66, top + 12, 112, 22).build());
         addRenderableWidget(Button.builder(Component.literal("绑定机器"), b ->
                 MachineWorkstationScreen.open(this))
                 .bounds(left + panelW / 2 + 50, top + 12, 96, 22).build());
@@ -116,14 +112,6 @@ public final class MachineTasksScreen extends RcScreen {
         addRenderableWidget(Button.builder(Component.literal("返回"), b -> onClose())
                 .bounds(left + panelW - PAD - 76, footerY, 76, 22).build());
 
-        for (int i = 0; i < count; i++) {
-            var task = visible.get(scroll + i);
-            int y = listTop + i * ROW;
-            addRenderableWidget(Button.builder(Component.literal(""), b -> {
-                selectedId = task.id();
-                rebuild();
-            }).bounds(left + PAD + 2, y, sideW - 8, ROW - 4).build());
-        }
     }
 
     private int countState(String... states) {
@@ -219,6 +207,12 @@ public final class MachineTasksScreen extends RcScreen {
         g.fill(left, top + 43, left + panelW, top + 44, 0xFF40564B);
         g.fill(left, top + panelH - 40, left + panelW, top + panelH - 39, 0xFF40564B);
         g.drawString(font, "▥  运行监控 · RS 增强", left + PAD, top + 8, 0xFFE0EEE6, true);
+        int tabX = left + panelW / 2 - 174;
+        g.fill(tabX, top + 10, tabX + 104, top + 34, 0xFF101A15);
+        g.drawString(font, "计划列表  " + tasks.size(), tabX + 10, top + 18, 0xFF9DB5A8, false);
+        g.fill(tabX + 108, top + 10, tabX + 220, top + 34, 0xFF244638);
+        g.fill(tabX + 108, top + 10, tabX + 220, top + 12, 0xFF79D9B0);
+        g.drawString(font, "运行监控  " + countState("RUNNING", "PREPARING"), tabX + 116, top + 18, 0xFFDFF7EA, true);
         g.drawString(font, countState("RUNNING", "PREPARING") + " 个任务进行中",
                 left + PAD, top + 23, 0xFF9DB5A8, false);
         String sync = awaitingUpdate ? "正在同步…" : "自动刷新 · 2 秒";
@@ -394,7 +388,8 @@ public final class MachineTasksScreen extends RcScreen {
 
     @Override
     public boolean mouseClicked(double mouseX, double mouseY, int button) {
-        if (button == 0 && mouseX >= left + PAD && mouseX <= left + panelW / 5 + left + PAD) {
+        int sideW = Math.max(116, Math.min(178, panelW / 5));
+        if (button == 0 && mouseX >= left + PAD && mouseX <= left + PAD + sideW) {
             int row = (int) ((mouseY - listTop) / ROW);
             List<MachineTasksPayload.Entry> visible = visibleTasks();
             int index = scroll + row;
