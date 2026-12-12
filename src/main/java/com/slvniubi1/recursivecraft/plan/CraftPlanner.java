@@ -223,6 +223,9 @@ public final class CraftPlanner {
     /** 当前这一次规划的产出；{@link #reset()} 会换一个新实例，配方索引与库存快照保留 */
     private Plan plan = new Plan();
 
+    /** 当前正在渲染的根目标完整栈；只用于树图标，不参与需求计算。 */
+    private ItemStack rootDisplay = ItemStack.EMPTY;
+
     /** 规划开始时冻结的可用库存：背包 + 可选的外部库存（RS 网络） */
     private final Map<Item, Long> stock = new HashMap<>();
 
@@ -464,8 +467,10 @@ public final class CraftPlanner {
         // rendered 跨根共享：第二个目标里已经展开过的材料只留一行引用
         Set<Item> rendered = new HashSet<>();
         for (ItemStack root : plan.roots) {
+            rootDisplay = root.copy();
             render(root.getItem(), 0, new HashSet<>(), rendered);
         }
+        rootDisplay = ItemStack.EMPTY;
         summarize();
         return plan;
     }
@@ -1017,6 +1022,57 @@ public final class CraftPlanner {
      * 使用显式栈按深度优先顺序渲染，避免超深配方链耗尽 Java 调用栈。
      * exit 任务负责回退当前路径；子节点逆序入栈以保持原有显示顺序。
      */
+    /**
+     * 树节点图标必须保留 TACZ gunId 等数据组件。
+     *
+     * <p>根目标本身带组件时优先用目标；通用 TACZ 物品没有 gunId 时退回当前
+     * 配方的产物；真正的 RecipeStep 产物由 TaczResultResolver 补齐 id。</p>
+     */
+    private ItemStack displayStack(Item item, int depth, RecipeStep step) {
+        return chooseDisplayStack(item, depth, rootDisplay, step);
+    }
+
+    private static ItemStack chooseDisplayStack(Item item, int depth, ItemStack rootDisplay,
+                                                RecipeStep step) {
+        if (depth == 0 && rootDisplay != null && !rootDisplay.isEmpty()
+                && rootDisplay.getItem() == item && !rootDisplay.getComponentsPatch().isEmpty()) {
+            return rootDisplay.copyWithCount(1);
+        }
+        if (step != null && step.result() != null && !step.result().isEmpty()) {
+            return step.result().copyWithCount(1);
+        }
+        if (depth == 0 && rootDisplay != null && !rootDisplay.isEmpty()
+                && rootDisplay.getItem() == item) {
+            return rootDisplay.copyWithCount(1);
+        }
+        return new ItemStack(item);
+    }
+
+    /** 无头自检：目标组件优先、配方产物次之、裸物品最后。 */
+    public static boolean displayStackSelfTest() {
+        ItemStack root = new ItemStack(net.minecraft.world.item.Items.STONE, 5);
+        root.set(net.minecraft.core.component.DataComponents.CUSTOM_NAME,
+                Component.literal("TACZ target"));
+        ItemStack kept = chooseDisplayStack(net.minecraft.world.item.Items.STONE, 0, root, null);
+        if (kept.getCount() != 1 || !kept.has(net.minecraft.core.component.DataComponents.CUSTOM_NAME)) {
+            return false;
+        }
+
+        RecipeStep step = new RecipeStep("recursivecraft:selftest_display",
+                new ItemStack(net.minecraft.world.item.Items.DIAMOND),
+                List.of(Ingredient.of(net.minecraft.world.item.Items.DIRT)), "test");
+        ItemStack fromRecipe = chooseDisplayStack(net.minecraft.world.item.Items.STONE, 0,
+                new ItemStack(net.minecraft.world.item.Items.STONE), step);
+        if (fromRecipe.getItem() != net.minecraft.world.item.Items.DIAMOND
+                || fromRecipe.getCount() != 1) {
+            return false;
+        }
+
+        ItemStack plain = chooseDisplayStack(net.minecraft.world.item.Items.STONE, 0,
+                new ItemStack(net.minecraft.world.item.Items.STONE), null);
+        return plain.getItem() == net.minecraft.world.item.Items.STONE && plain.getCount() == 1;
+    }
+
     private void render(Item root, int depth, Set<Item> path, Set<Item> rendered) {
         ArrayDeque<RenderTask> pending = new ArrayDeque<>();
         pending.push(new RenderTask(root, depth, false));
@@ -1042,7 +1098,7 @@ public final class CraftPlanner {
                                 Component.literal(" × " + total).withStyle(ChatFormatting.WHITE))
                                 .append(Component.literal("  ← 循环配方，停止展开")
                                         .withStyle(ChatFormatting.RED)),
-                        new ItemStack(item), total, stock, "", 0, "", List.of());
+                        displayStack(item, currentDepth, usedStep.get(item)), total, stock, "", 0, "", List.of());
                 continue;
             }
 
@@ -1051,7 +1107,7 @@ public final class CraftPlanner {
                                 Component.literal(" × " + total).withStyle(ChatFormatting.WHITE))
                                 .append(Component.literal("  ← 循环依赖，停止展开")
                                         .withStyle(ChatFormatting.RED)),
-                        new ItemStack(item), total, stock, "", 0, "", List.of());
+                        displayStack(item, currentDepth, usedStep.get(item)), total, stock, "", 0, "", List.of());
                 continue;
             }
 
@@ -1062,7 +1118,7 @@ public final class CraftPlanner {
                                     Component.literal(" × " + total).withStyle(ChatFormatting.GRAY))
                                     .append(Component.literal("  ↑ 已合并计算")
                                             .withStyle(ChatFormatting.DARK_GRAY)),
-                            new ItemStack(item), total, stock, "", 0, "", List.of());
+                            displayStack(item, currentDepth, usedStep.get(item)), total, stock, "", 0, "", List.of());
                 }
                 continue;
             }
@@ -1074,7 +1130,7 @@ public final class CraftPlanner {
                     addLine(currentDepth, currentDepth == 0 ? Kind.ROOT : Kind.STOCK,
                             name(item).append(Component.literal(" × " + total + "  ✓ 库存足够")
                                     .withStyle(ChatFormatting.GREEN)),
-                            new ItemStack(item), total, stock, "", 0, "", List.of());
+                            displayStack(item, currentDepth, usedStep.get(item)), total, stock, "", 0, "", List.of());
                 } else {
                     long gap = total - stock;
                     addLine(currentDepth, currentDepth == 0 ? Kind.ROOT : Kind.BASE,
@@ -1082,7 +1138,7 @@ public final class CraftPlanner {
                                     .withStyle(ChatFormatting.YELLOW))
                                     .append(Component.literal("  ← 基础材料")
                                             .withStyle(ChatFormatting.DARK_GRAY)),
-                            new ItemStack(item), gap, stock, "", 0, "", List.of());
+                            displayStack(item, currentDepth, usedStep.get(item)), gap, stock, "", 0, "", List.of());
                 }
                 continue;
             }
@@ -1103,7 +1159,7 @@ public final class CraftPlanner {
                         .withStyle(ChatFormatting.DARK_GRAY));
             }
             addLine(currentDepth, currentDepth == 0 ? Kind.ROOT : Kind.CRAFT,
-                    head, new ItemStack(item), total, stock, step.station(), crafts,
+                    head, displayStack(item, currentDepth, usedStep.get(item)), total, stock, step.station(), crafts,
                     step.id(), options, step.perCraft(), ingredientsOf(item));
 
             path.add(item);
