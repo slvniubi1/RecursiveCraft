@@ -4,7 +4,7 @@ plugins {
 }
 
 group = 'com.slvniubi1.recursivecraft'
-version = '0.35.0'
+version = '0.36.0'
 
 base { archivesName = 'RecursiveCraft' }
 
@@ -13,6 +13,10 @@ repositories {
         name = 'Modrinth'
         url = 'https://api.modrinth.com/maven'
     }
+    maven {
+        name = 'BlameJared'
+        url = 'https://maven.blamejared.com'
+    }
 }
 
 dependencies {
@@ -20,6 +24,8 @@ dependencies {
     // so fresh clones and CI do not need a manually downloaded jar in libs/.
     compileOnly 'maven.modrinth:KDvYkUg3:lHHiI26k'
     runtimeOnly 'maven.modrinth:KDvYkUg3:lHHiI26k'
+    // Optional JEI recipe-page button; compileOnly so the jar has no JEI dependency.
+    compileOnly('mezz.jei:jei-1.21.1-neoforge:19.76.1.484') { transitive = false }
 }
 
 java {
