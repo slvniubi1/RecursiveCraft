@@ -68,6 +68,14 @@ public final class RecursiveCraft {
                 System.err.println("[RCC] Iron's Spells integration unavailable: " + error);
             }
         }
+        if (net.neoforged.fml.ModList.get().isLoaded("mekanism")) {
+            try {
+                com.slvniubi1.recursivecraft.integration.machine.MekanismRemoteGuiIntegration.register();
+                System.out.println("[RCC] Mekanism remote GUI adapters registered");
+            } catch (Throwable error) {
+                System.err.println("[RCC] Mekanism remote GUI adapters unavailable: " + error);
+            }
+        }
     }
 
     /** 验证机器配方快照的防御性复制、空值清理和数量上限。 */
@@ -539,8 +547,18 @@ public final class RecursiveCraft {
                 + (machineReadAdaptersOk ? "OK" : "MISMATCH"));
         System.out.println("[RCC] RS autocrafter read adapter selftest: "
                 + (rsReadAdapterOk ? "OK" : "MISMATCH"));
+        boolean mekanismRemoteGuiOk = !net.neoforged.fml.ModList.get().isLoaded("mekanism")
+                || java.util.List.of(
+                        "mekanism:energized_smelter", "mekanism:enrichment_chamber",
+                        "mekanism:crusher", "mekanism:osmium_compressor", "mekanism:combiner",
+                        "mekanism:purification_chamber", "mekanism:chemical_injection_chamber",
+                        "mekanism:metallurgic_infuser", "mekanism:formulaic_assemblicator").stream()
+                .map(ResourceLocation::parse)
+                .allMatch(com.slvniubi1.recursivecraft.integration.machine.MachineAdapterRegistry::hasRemoteGui);
         System.out.println("[RCC] vanilla remote GUI adapter selftest: "
                 + (remoteGuiAdaptersOk ? "OK" : "MISMATCH"));
+        System.out.println("[RCC] Mekanism remote GUI adapter selftest: "
+                + (mekanismRemoteGuiOk ? "OK" : "MISMATCH"));
 
         boolean dependencyGraphSnapshotOk = com.slvniubi1.recursivecraft.autocraft
                 .MachineExecutionDependencyGraph.selfTest();
