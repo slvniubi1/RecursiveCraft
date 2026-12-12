@@ -334,25 +334,24 @@ public final class MachineTasksScreen extends RcScreen {
         g.drawCenteredString(font, stateLabel(task.state()), x + w / 2, y + 32, color);
         g.drawString(font, "执行进度  " + percent(task) + "%", innerX, y + 57, 0xFFAFC4B8, false);
 
-        String[] stages = {"任务已创建", "等待机器执行", "机器处理中", "产物确认", "任务结束"};
-        int current = switch (task.state() == null ? "" : task.state().toUpperCase(Locale.ROOT)) {
-            case "QUEUED" -> 1;
-            case "PREPARING" -> 2;
-            case "RUNNING" -> 2;
-            case "COMPLETED" -> 4;
-            case "FAILED", "CANCELLED" -> 4;
-            default -> 0;
-        };
-        int stageY = y + 82;
-        for (int i = 0; i < stages.length; i++) {
-            int rowY = stageY + i * 30;
-            int c = i < current ? 0xFF75C99F : i == current ? color : 0xFF607267;
-            g.fill(innerX, rowY, innerX + innerW, rowY + 25,
-                    i == current ? 0xFF29483B : 0xFF17271F);
-            g.fill(innerX, rowY, innerX + 3, rowY + 25, c);
-            g.drawString(font, (i < current ? "✓ " : i == current ? "● " : "○ ") + stages[i],
-                    innerX + 9, rowY + 8, i <= current ? 0xFFDDEBE2 : 0xFF81968A, false);
+        g.drawString(font, "递归前置步骤 · " + task.prerequisites().size(), innerX, y + 82, 0xFFBFD4C8, true);
+        int stageY = y + 100;
+        int rowHeight = 29;
+        int maxRows = Math.max(0, Math.min(8, (bottom - stageY - 70) / rowHeight));
+        int rows = Math.min(maxRows, task.prerequisites().size());
+        for (int i = 0; i < rows; i++) {
+            UUID prerequisiteId = task.prerequisites().get(i);
+            MachineTasksPayload.Entry prerequisite = tasks.stream().filter(candidate -> candidate.id().equals(prerequisiteId)).findFirst().orElse(null);
+            String label = prerequisite == null ? "前置任务 · " + prerequisiteId.toString().substring(0, 8)
+                    : shortId(prerequisite.recipeId()) + " · " + stateLabel(prerequisite.state());
+            int rowY = stageY + i * rowHeight;
+            int rowColor = prerequisite == null ? 0xFF899B90 : stateColor(prerequisite.state());
+            g.fill(innerX, rowY, innerX + innerW, rowY + 24, 0xFF17271F);
+            g.fill(innerX, rowY, innerX + 3, rowY + 24, rowColor);
+            g.drawString(font, font.plainSubstrByWidth(label, innerW - 16), innerX + 9, rowY + 8, 0xFFDDEBE2, false);
         }
+        if (task.prerequisites().isEmpty()) g.drawString(font, "无前置机器任务", innerX + 8, stageY + 8, 0xFF81968A, false);
+        else if (task.prerequisites().size() > rows) g.drawString(font, "另有 " + (task.prerequisites().size() - rows) + " 个前置步骤未显示", innerX, stageY + rows * rowHeight + 4, 0xFF81968A, false);
         int infoY = Math.min(bottom - 64, stageY + 5 * 30 + 4);
         g.drawString(font, "诊断", innerX, infoY, 0xFFBFD4C8, true);
         String message = task.message().isBlank()

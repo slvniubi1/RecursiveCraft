@@ -2,6 +2,8 @@ package com.slvniubi1.recursivecraft.network;
 
 import com.slvniubi1.recursivecraft.RecursiveCraft;
 import com.slvniubi1.recursivecraft.autocraft.MachineExecutionTask;
+import com.slvniubi1.recursivecraft.autocraft.MachineExecutionTaskManager;
+import net.minecraft.server.level.ServerPlayer;
 import io.netty.handler.codec.DecoderException;
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.codec.StreamCodec;
@@ -18,7 +20,10 @@ public record MachineTasksPayload(List<Entry> tasks) implements CustomPacketPayl
 
     public record Entry(UUID id, String dimension, int x, int y, int z,
                         String blockId, String recipeId, long totalCrafts,
-                        long completedCrafts, String state, String message) {}
+                        long completedCrafts, String state, String message,
+                        List<UUID> prerequisites) {
+        public Entry { prerequisites = prerequisites == null ? List.of() : List.copyOf(prerequisites); }
+    }
 
     public static final Type<MachineTasksPayload> TYPE =
             new Type<>(ResourceLocation.fromNamespaceAndPath(RecursiveCraft.MOD_ID, "machine_tasks"));
@@ -30,12 +35,12 @@ public record MachineTasksPayload(List<Entry> tasks) implements CustomPacketPayl
         if (tasks.size() > MAX_TASKS) throw new IllegalArgumentException("too many machine tasks");
     }
 
-    public static MachineTasksPayload from(List<MachineExecutionTask> source) {
+    public static MachineTasksPayload from(List<MachineExecutionTask> source, ServerPlayer player) {
         return new MachineTasksPayload(source.stream().limit(MAX_TASKS).map(task ->
                 new Entry(task.id(), task.dimension().toString(), task.position().getX(),
                         task.position().getY(), task.position().getZ(), task.blockId().toString(),
                         task.recipeId().toString(), task.totalCrafts(), task.completedCrafts(),
-                        task.state().name(), task.message())).toList());
+                        task.state().name(), task.message(), MachineExecutionTaskManager.prerequisites(player, task.id()))).toList());
     }
 
     private static void encode(RegistryFriendlyByteBuf buf, MachineTasksPayload payload) {
@@ -50,6 +55,8 @@ public record MachineTasksPayload(List<Entry> tasks) implements CustomPacketPayl
             buf.writeVarLong(e.completedCrafts());
             buf.writeUtf(e.state(), 32);
             buf.writeUtf(e.message(), 256);
+            buf.writeVarInt(e.prerequisites().size());
+            for (UUID prerequisite : e.prerequisites()) buf.writeUUID(prerequisite);
         }
     }
 
@@ -64,11 +71,15 @@ public record MachineTasksPayload(List<Entry> tasks) implements CustomPacketPayl
             String blockId = buf.readUtf(256), recipeId = buf.readUtf(256);
             long total = buf.readVarLong(), completed = buf.readVarLong();
             String state = buf.readUtf(32), message = buf.readUtf(256);
+            int prerequisiteCount = buf.readVarInt();
+            if (prerequisiteCount < 0 || prerequisiteCount > 32) throw new DecoderException("Invalid prerequisite count: " + prerequisiteCount);
+            List<UUID> prerequisites = new ArrayList<>(prerequisiteCount);
+            for (int j = 0; j < prerequisiteCount; j++) prerequisites.add(buf.readUUID());
             if (total < 1 || total > 99_999 || completed < 0 || completed > total) {
                 throw new DecoderException("Invalid machine task progress");
             }
             entries.add(new Entry(id, dimension, x, y, z, blockId, recipeId,
-                    total, completed, state, message));
+                    total, completed, state, message, prerequisites));
         }
         return new MachineTasksPayload(entries);
     }

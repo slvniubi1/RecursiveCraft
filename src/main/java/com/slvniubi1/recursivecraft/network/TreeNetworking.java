@@ -271,7 +271,7 @@ public final class TreeNetworking {
                         TreeService.queueNextMachineStep(player);
                     }
                     PacketDistributor.sendToPlayer(player, MachineTasksPayload.from(
-                            com.slvniubi1.recursivecraft.autocraft.MachineExecutionTaskManager.list(player)));
+                            com.slvniubi1.recursivecraft.autocraft.MachineExecutionTaskManager.list(player), player));
                 }));
 
         registrar.playToServer(TaskActionPayload.TYPE, TaskActionPayload.CODEC,

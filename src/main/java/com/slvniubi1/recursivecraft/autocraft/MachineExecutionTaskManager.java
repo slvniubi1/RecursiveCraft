@@ -465,6 +465,20 @@ public final class MachineExecutionTaskManager {
         return true;
     }
 
+    /** Return only the requesting owner's direct prerequisites in stable order. */
+    public static List<UUID> prerequisites(ServerPlayer player, UUID taskId) {
+        if (player == null || taskId == null) return List.of();
+        MachineExecutionTask task = TASKS.get(taskId);
+        if (task == null || !task.owner().equals(player.getUUID())) return List.of();
+        return DEPENDENCIES.prerequisitesOf(taskId).stream()
+                .filter(id -> {
+                    MachineExecutionTask prerequisite = TASKS.get(id);
+                    return prerequisite != null && prerequisite.owner().equals(player.getUUID());
+                })
+                .sorted(Comparator.comparing(UUID::toString))
+                .limit(MachineExecutionDependencyGraph.MAX_DEPENDENCIES_PER_TASK)
+                .toList();
+    }
     public static Optional<MachineExecutionTask> get(ServerPlayer player, UUID taskId) {
         if (player == null || taskId == null) return Optional.empty();
         MachineExecutionTask task = TASKS.get(taskId);
