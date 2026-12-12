@@ -331,7 +331,7 @@ public final class MachineExecutionTaskManager {
                     String status = entry.getString("status");
                     String message = entry.getString("message");
                     Tag itemTag = entry.get("items");
-                    if (task == null
+                    if (task == null || restoredOutputs.containsKey(taskId)
                             || !("RECOVERY_REQUIRED".equals(status) || "REVIEWED".equals(status))
                             || message.length() > 256
                             || entry.getLong("tick") < 0
@@ -421,7 +421,48 @@ public final class MachineExecutionTaskManager {
         CompoundTag wrongGraph = malformed.copy();
         wrongGraph.putString("dependencies", "invalid");
         boolean wrongGraphRejected = !restoreWorldSnapshot(wrongGraph, registries, 0);
-        return wrongListRejected && wrongGraphRejected;
+
+        // A task cannot be restored as both a freely claimable output and a
+        // manually held recovery record: that would create two paths to the same items.
+        UUID conflictTaskId = UUID.randomUUID();
+        MachineExecutionTask completed = new MachineExecutionTask(conflictTaskId,
+                UUID.randomUUID(), net.minecraft.resources.ResourceLocation.parse("minecraft:overworld"),
+                net.minecraft.core.BlockPos.ZERO,
+                net.minecraft.resources.ResourceLocation.parse("minecraft:furnace"),
+                net.minecraft.resources.ResourceLocation.parse("minecraft:iron_ingot"),
+                1, 1, MachineExecutionTask.State.COMPLETED, 0, 0, "done");
+        CompoundTag conflicting = new CompoundTag();
+        conflicting.putInt("schema", 1);
+        ListTag conflictTasks = new ListTag();
+        CompoundTag taskEntry = new CompoundTag();
+        taskEntry.put("snapshot", completed.saveSnapshot());
+        conflictTasks.add(taskEntry);
+        conflicting.put("tasks", conflictTasks);
+        conflicting.put("dependencies", MachineExecutionDependencyGraph.empty()
+                .withTask(conflictTaskId).saveSnapshot());
+        CompoundTag outputEntry = new CompoundTag();
+        outputEntry.putString("task", conflictTaskId.toString());
+        ListTag outputStacks = new ListTag();
+        outputStacks.add(net.minecraft.world.item.Items.STONE.getDefaultInstance().save(registries));
+        outputEntry.put("stacks", outputStacks);
+        ListTag conflictOutputs = new ListTag();
+        conflictOutputs.add(outputEntry);
+        conflicting.put("outputs", conflictOutputs);
+        CompoundTag recoveryEntry = new CompoundTag();
+        recoveryEntry.putString("task", conflictTaskId.toString());
+        recoveryEntry.putString("status", "RECOVERY_REQUIRED");
+        recoveryEntry.putString("message", "conflicting ownership");
+        recoveryEntry.putLong("tick", 0);
+        ListTag recoveryItems = new ListTag();
+        recoveryItems.add(net.minecraft.world.item.Items.STONE.getDefaultInstance().save(registries));
+        recoveryEntry.put("items", recoveryItems);
+        ListTag conflictRecovery = new ListTag();
+        conflictRecovery.add(recoveryEntry);
+        conflicting.put("material_recovery", conflictRecovery);
+        boolean duplicateOutputOwnershipRejected =
+                !restoreWorldSnapshot(conflicting, registries, 0);
+
+        return wrongListRejected && wrongGraphRejected && duplicateOutputOwnershipRejected;
     }
 
     /**
