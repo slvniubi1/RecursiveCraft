@@ -7,7 +7,10 @@ import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.item.ItemStack;
 import net.neoforged.neoforge.network.PacketDistributor;
 import org.lwjgl.glfw.GLFW;
 
@@ -15,6 +18,11 @@ import java.util.List;
 
 /** 模组机器管理界面；与 RS 网络绑定界面完全分离。 */
 public final class MachineWorkstationScreen extends RcScreen {
+    private static final int PANEL_W = 560;
+    private static final int PANEL_H = 380;
+    private static final int ROW_H = 28;
+    private static final int VISIBLE = 8;
+
     private static MachineWorkstationScreen active;
     private final Screen parent;
     private List<MachineWorkstationListPayload.Entry> entries = List.of();
@@ -44,16 +52,19 @@ public final class MachineWorkstationScreen extends RcScreen {
 
     @Override
     protected void init() {
-        left = (width - 360) / 2;
-        top = (height - 300) / 2;
+        left = (width - PANEL_W) / 2;
+        top = (height - PANEL_H) / 2;
         rebuild();
     }
 
     private void rebuild() {
         clearWidgets();
         List<MachineWorkstationListPayload.Entry> filtered = filteredEntries();
-        int visible = Math.min(8, Math.max(0, filtered.size() - scroll));
-        searchBox = new EditBox(font, left + 10, top + 29, 154, 18, Component.literal("搜索机器"));
+        int max = Math.max(0, filtered.size() - VISIBLE);
+        scroll = Math.max(0, Math.min(scroll, max));
+        int visible = Math.min(VISIBLE, Math.max(0, filtered.size() - scroll));
+
+        searchBox = new EditBox(font, left + 12, top + 54, 250, 18, Component.literal("搜索机器"));
         searchBox.setMaxLength(32);
         searchBox.setHint(Component.literal("名称 / 方块 ID"));
         searchBox.setValue(searchQuery);
@@ -66,7 +77,8 @@ public final class MachineWorkstationScreen extends RcScreen {
             setFocused(searchBox);
         });
         addRenderableWidget(searchBox);
-        addRenderableWidget(Button.builder(Component.literal("能力：" + capabilityFilter), b -> {
+        addRenderableWidget(new RcButton(left + 268, top + 54, 118, 18,
+                Component.literal("能力 · " + capabilityFilter), b -> {
             capabilityFilter = switch (capabilityFilter) {
                 case "全部" -> "可执行";
                 case "可执行" -> "远程GUI";
@@ -75,83 +87,111 @@ public final class MachineWorkstationScreen extends RcScreen {
             };
             scroll = 0;
             rebuild();
-        }).bounds(left + 170, top + 29, 94, 18).build());
+        }, RcButton.Kind.SECONDARY));
+
         for (int i = 0; i < visible; i++) {
             var entry = filtered.get(scroll + i);
-            int y = top + 55 + i * 25;
-            Button openButton = Button.builder(Component.literal("打开"), b ->
-                    PacketDistributor.sendToServer(new MachineWorkstationActionPayload("open", entry.name())))
-                    .bounds(left + 184, y, 42, 20).build();
+            int y = top + 84 + i * ROW_H;
+            Button openButton = new RcButton(left + 348, y + 4, 38, 20,
+                    Component.literal("打开"), b -> PacketDistributor.sendToServer(
+                    new MachineWorkstationActionPayload("open", entry.name())), RcButton.Kind.PRIMARY);
             openButton.active = entry.remoteGui();
             addRenderableWidget(openButton);
-            addRenderableWidget(Button.builder(Component.literal("状态"), b ->
-                    MachineStatusScreen.open(this, entry.name()))
-                    .bounds(left + 228, y, 42, 20).build());
-            addRenderableWidget(Button.builder(Component.literal("选中"), b ->
-                    PacketDistributor.sendToServer(new MachineWorkstationActionPayload("use", entry.name())))
-                    .bounds(left + 272, y, 42, 20).build());
-            addRenderableWidget(Button.builder(Component.literal("移除"), b ->
-                    PacketDistributor.sendToServer(new MachineWorkstationActionPayload("remove", entry.name())))
-                    .bounds(left + 316, y, 42, 20).build());
+            addRenderableWidget(new RcButton(left + 390, y + 4, 38, 20,
+                    Component.literal("状态"), b -> MachineStatusScreen.open(this, entry.name()),
+                    RcButton.Kind.SECONDARY));
+            addRenderableWidget(new RcButton(left + 432, y + 4, 38, 20,
+                    Component.literal("选中"), b -> PacketDistributor.sendToServer(
+                    new MachineWorkstationActionPayload("use", entry.name())), RcButton.Kind.SECONDARY));
+            addRenderableWidget(new RcButton(left + 474, y + 4, 38, 20,
+                    Component.literal("移除"), b -> PacketDistributor.sendToServer(
+                    new MachineWorkstationActionPayload("remove", entry.name())), RcButton.Kind.DANGER));
         }
-        addRenderableWidget(Button.builder(Component.literal("刷新"), b ->
-                PacketDistributor.sendToServer(new MachineWorkstationActionPayload("list", "")))
-                .bounds(left + 8, top + 268, 70, 20).build());
-        addRenderableWidget(Button.builder(Component.literal("机器任务"), b ->
-                MachineTasksScreen.open(this))
-                .bounds(left + 84, top + 268, 72, 20).build());
-        addRenderableWidget(Button.builder(Component.literal("关闭"), b -> onClose())
-                .bounds(left + 282, top + 268, 70, 20).build());
+
+        addRenderableWidget(new RcButton(left + 12, top + PANEL_H - 30, 64, 20,
+                Component.literal("刷新"), b -> PacketDistributor.sendToServer(
+                new MachineWorkstationActionPayload("list", "")), RcButton.Kind.SECONDARY));
+        addRenderableWidget(new RcButton(left + 82, top + PANEL_H - 30, 80, 20,
+                Component.literal("机器任务"), b -> MachineTasksScreen.open(this),
+                RcButton.Kind.SECONDARY));
+        addRenderableWidget(new RcButton(left + PANEL_W - 80, top + PANEL_H - 30, 68, 20,
+                Component.literal("关闭"), b -> onClose(), RcButton.Kind.GHOST));
     }
 
     @Override
     public void render(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
         renderBackground(g, mouseX, mouseY, partialTick);
-        g.fill(left - 2, top - 2, left + 362, top + 302, 0xFF070A0D);
-        g.fill(left, top, left + 360, top + 300, 0xF0151C24);
-        g.fill(left, top, left + 360, top + 3, 0xFF55C9A5);
-        g.fill(left, top + 22, left + 360, top + 23, 0xFF344451);
-        g.drawString(font, "模组机器管理", left + 12, top + 8, 0xFFFFFFFF, true);
-        g.drawString(font, "RECURSIVE CRAFT", left + 360 - 12 - font.width("RECURSIVE CRAFT"),
-                top + 8, 0xFF77DCC0, true);
+        RcUi.panel(g, left, top, PANEL_W, PANEL_H);
+        g.fill(left, top, left + PANEL_W, top + 50, RcTheme.HEADER);
+        g.fill(left, top, left + PANEL_W, top + 2, RcTheme.ACCENT);
+        g.fill(left, top + 50, left + PANEL_W, top + 51, RcTheme.BORDER);
+        g.drawString(font, "机器集成中心", left + 12, top + 9, RcTheme.TEXT, true);
+        g.drawString(font, "RECURSIVE CRAFT", left + PANEL_W - 12 - font.width("RECURSIVE CRAFT"),
+                top + 9, RcTheme.ACCENT, true);
         List<MachineWorkstationListPayload.Entry> filtered = filteredEntries();
-        g.drawString(font, "已绑定 " + entries.size() + " / 32 · 当前筛选 " + filtered.size(),
-                left + 184, top + 33, 0xFF9EADB9, false);
-        g.drawString(font, "Shift + 右键绑定机器", left + 12, top + 286, 0xFF77DCC0, false);
-        g.drawString(font, "点击选中 · Enter 打开/查看 · ↑↓ 切换 · F5 刷新",
-                left + 12, top + 49, 0x80DDB0, false);
-        g.drawString(font, "能力标识：只读配方 · 远程 GUI · 自动执行",
-                left + 12, top + 254, 0xFF9EADB9, false);
+        g.drawString(font, "已绑定 " + entries.size() + " / 32", left + 12, top + 26,
+                RcTheme.MUTED, false);
+        g.drawString(font, "筛选 " + filtered.size() + " 台", left + 396, top + 26,
+                RcTheme.MUTED, false);
+
+        g.drawString(font, "机器", left + 12, top + 75, RcTheme.ACCENT, true);
+        g.drawString(font, "能力", left + 190, top + 75, RcTheme.MUTED, false);
         if (filtered.isEmpty()) {
-            g.drawString(font, searchQuery.isBlank() ? "还没有绑定机器" : "没有符合条件的机器",
-                    left + 14, top + 64, 0xFF9AA5B1, false);
+            RcUi.empty(g, font, left + 12, top + 150, PANEL_W - 24,
+                    searchQuery.isBlank() ? "还没有绑定机器" : "没有符合条件的机器");
         }
-        for (int i = 0; i < Math.min(8, Math.max(0, filtered.size() - scroll)); i++) {
+
+        int visible = Math.min(VISIBLE, Math.max(0, filtered.size() - scroll));
+        for (int i = 0; i < visible; i++) {
             var entry = filtered.get(scroll + i);
-            int y = top + 55 + i * 25;
+            int y = top + 84 + i * ROW_H;
             boolean current = entry.name().equalsIgnoreCase(selected);
-            boolean hovered = mouseX >= left + 8 && mouseX <= left + 178
-                    && mouseY >= y && mouseY <= y + 21;
-            g.fill(left + 8, y, left + 178, y + 21,
-                    current ? 0xFF244638 : hovered ? 0xFF303E49 : 0xFF202A33);
-            g.fill(left + 8, y, left + 10, y + 21, current ? 0xFF69D6B2 : 0xFF3A4A56);
-            g.drawString(font, (current ? "▶ " : "") + font.plainSubstrByWidth(entry.name(), 150),
-                    left + 14, y + 2, current ? 0xFF9CFFD9 : 0xFFE2EAF0, false);
-            String capabilities = (entry.recipeRead() ? "只读✓" : "只读—")
-                    + "  " + (entry.remoteGui() ? "远程GUI✓" : "远程GUI—")
-                    + "  " + (entry.execution() ? "执行✓" : "执行—");
-            g.drawString(font, capabilities, left + 14, y + 12,
-                    entry.execution() ? 0x80DDB0 : 0x909090, false);
+            boolean hovered = mouseX >= left + 8 && mouseX <= left + PANEL_W - 8
+                    && mouseY >= y && mouseY < y + ROW_H;
+            int bg = current ? 0xFF244638 : hovered ? RcTheme.PANEL_RAISED : 0xFF17251F;
+            g.fill(left + 8, y, left + PANEL_W - 8, y + ROW_H - 2, bg);
+            g.fill(left + 8, y, left + 11, y + ROW_H - 2,
+                    current ? RcTheme.ACCENT_STRONG : RcTheme.BORDER);
+            g.renderItem(machineIcon(entry), left + 14, y + 5);
+            g.drawString(font, font.plainSubstrByWidth(entry.name(), 140),
+                    left + 36, y + 5, current ? RcTheme.ACCENT_STRONG : RcTheme.TEXT, false);
+            g.drawString(font, font.plainSubstrByWidth(entry.blockId(), 140),
+                    left + 36, y + 15, RcTheme.MUTED, false);
+            capability(g, left + 190, y + 5, "只读", entry.recipeRead(), RcTheme.INFO);
+            capability(g, left + 236, y + 5, "远程", entry.remoteGui(), RcTheme.ACCENT);
+            capability(g, left + 282, y + 5, "执行", entry.execution(), RcTheme.WARNING);
         }
+
+        RcUi.scrollbar(g, left + PANEL_W - 5, top + 84, VISIBLE * ROW_H, scroll,
+                Math.max(1, filtered.size()), VISIBLE);
+        g.drawString(font, "Shift + 右键绑定 · Enter 打开 · F5 刷新",
+                left + 12, top + PANEL_H - 42, RcTheme.MUTED, false);
         g.drawString(font, "滚动 " + (filtered.isEmpty() ? 0 : scroll + 1) + "-"
-                        + Math.min(filtered.size(), scroll + 8) + " / " + filtered.size(),
-                left + 100, top + 274, 0xA0A0A0, false);
+                        + Math.min(filtered.size(), scroll + VISIBLE) + " / " + filtered.size(),
+                left + 350, top + PANEL_H - 42, RcTheme.MUTED, false);
         super.render(g, mouseX, mouseY, partialTick);
+    }
+
+    private static void capability(GuiGraphics g, int x, int y, String label,
+                                   boolean enabled, int color) {
+        g.drawString(Minecraft.getInstance().font, label, x, y,
+                enabled ? color : RcTheme.MUTED, false);
+        g.fill(x, y + 11, x + 36, y + 12, enabled ? color : RcTheme.BORDER_SOFT);
+    }
+
+    private static ItemStack machineIcon(MachineWorkstationListPayload.Entry entry) {
+        try {
+            var block = BuiltInRegistries.BLOCK.get(ResourceLocation.parse(entry.blockId()));
+            if (block != null) return new ItemStack(block.asItem());
+        } catch (RuntimeException ignored) {
+            // Unknown/custom block ids simply use an empty icon slot.
+        }
+        return ItemStack.EMPTY;
     }
 
     @Override
     public boolean mouseScrolled(double mouseX, double mouseY, double deltaX, double deltaY) {
-        int max = Math.max(0, filteredEntries().size() - 8);
+        int max = Math.max(0, filteredEntries().size() - VISIBLE);
         int next = Math.max(0, Math.min(max, scroll + (deltaY < 0 ? 1 : -1)));
         if (next != scroll) {
             scroll = next;
@@ -189,7 +229,7 @@ public final class MachineWorkstationScreen extends RcScreen {
         if (index < 0 || index >= filtered.size()) return;
         selected = filtered.get(index).name();
         if (index < scroll) scroll = index;
-        if (index >= scroll + 8) scroll = index - 7;
+        if (index >= scroll + VISIBLE) scroll = index - (VISIBLE - 1);
         rebuild();
         PacketDistributor.sendToServer(new MachineWorkstationActionPayload("use", selected));
     }
@@ -207,11 +247,11 @@ public final class MachineWorkstationScreen extends RcScreen {
 
     @Override
     public boolean mouseClicked(double mouseX, double mouseY, int button) {
-        if (button == 0 && mouseX >= left + 8 && mouseX <= left + 178) {
-            int row = (int) ((mouseY - top - 55) / 25);
+        if (button == 0 && mouseX >= left + 8 && mouseX <= left + 330) {
+            int row = (int) ((mouseY - top - 84) / ROW_H);
             int index = scroll + row;
-            if (row >= 0 && row < 8 && index < filteredEntries().size()
-                    && mouseY >= top + 55 && mouseY < top + 55 + 8 * 25) {
+            if (row >= 0 && row < VISIBLE && index < filteredEntries().size()
+                    && mouseY >= top + 84 && mouseY < top + 84 + VISIBLE * ROW_H) {
                 selectEntry(index);
                 return true;
             }

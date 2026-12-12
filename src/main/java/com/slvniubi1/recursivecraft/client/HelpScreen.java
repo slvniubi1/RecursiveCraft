@@ -134,7 +134,7 @@ public final class HelpScreen extends RcScreen {
     public void render(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
         renderBackground(graphics, mouseX, mouseY, partialTick);
         graphics.fill(left - 1, top - 1, left + panelW + 1, top + panelH + 1, 0xFF0E0E0E);
-        graphics.fill(left, top, left + panelW, top + panelH, 0xF01C1C1C);
+        graphics.fill(left, top, left + panelW, top + panelH, RcTheme.PANEL);
 
         graphics.drawString(font, "帮助与快捷键 · Recursive Craft " + version(),
                 left + PAD, top + 8, 0xFFFFFF, false);

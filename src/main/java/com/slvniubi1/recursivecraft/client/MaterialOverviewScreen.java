@@ -28,16 +28,16 @@ public final class MaterialOverviewScreen extends RcScreen {
     private static final int CARD_H = 42;
     private static final int SECTION_H = 24;
 
-    private static final int BG = 0xFF0C1512;
-    private static final int PANEL = 0xFF111E19;
-    private static final int HEADER_BG = 0xFF182A22;
-    private static final int CARD = 0xFF1A2B24;
-    private static final int CARD_ALT = 0xFF17251F;
-    private static final int ACCENT = 0xFF77DCC0;
-    private static final int TEXT = 0xFFE0EEE6;
-    private static final int MUTED = 0xFF9DB5A8;
-    private static final int DANGER = 0xFFFF7C7C;
-    private static final int WARN = 0xFFFFC46B;
+    private static final int BG = RcTheme.BACKDROP;
+    private static final int PANEL = RcTheme.PANEL;
+    private static final int HEADER_BG = RcTheme.HEADER;
+    private static final int CARD = RcTheme.PANEL_RAISED;
+    private static final int CARD_ALT = 0xFF14221C;
+    private static final int ACCENT = RcTheme.ACCENT;
+    private static final int TEXT = RcTheme.TEXT;
+    private static final int MUTED = RcTheme.MUTED;
+    private static final int DANGER = RcTheme.DANGER;
+    private static final int WARN = RcTheme.WARNING;
 
     private final CraftTreeScreen parent;
     private final CraftTreePayload data;
@@ -91,30 +91,28 @@ public final class MaterialOverviewScreen extends RcScreen {
         });
         addRenderableWidget(searchBox);
 
-        addRenderableWidget(Button.builder(Component.literal("合成树"), b -> onClose())
-                .bounds(left + 126, top + 36, 54, 18)
-                .tooltip(Tooltip.create(Component.literal("返回分类合成树")))
-                .build());
+        addRenderableWidget(new RcButton(left + 126, top + 36, 54, 18,
+                Component.literal("合成树"), b -> onClose(), RcButton.Kind.GHOST,
+                Tooltip.create(Component.literal("返回分类合成树"))));
 
         int by = top + panelH - 32;
-        addRenderableWidget(Button.builder(Component.literal("返回合成树"), b -> onClose())
-                .bounds(left + PAD, by, 86, 20).build());
-        sourceButton = Button.builder(Component.literal(sourceButtonLabel()), b -> parent.toggleStockAggregateFromOverview())
-                .bounds(left + PAD + 92, by, 78, 20)
-                .tooltip(Tooltip.create(Component.literal("切换当前 RS 网络 / 聚合附近网络，然后重算计划")))
-                .build();
+        addRenderableWidget(new RcButton(left + PAD, by, 86, 20,
+                Component.literal("返回合成树"), b -> onClose(), RcButton.Kind.GHOST));
+        sourceButton = new RcButton(left + PAD + 92, by, 78, 20,
+                Component.literal(sourceButtonLabel()), b -> parent.toggleStockAggregateFromOverview(),
+                RcButton.Kind.SECONDARY,
+                Tooltip.create(Component.literal("切换当前 RS 网络 / 聚合附近网络，然后重算计划")));
         addRenderableWidget(sourceButton);
-        machineButton = Button.builder(Component.literal("机器管理"), b -> MachineWorkstationScreen.open(this))
-                .bounds(left + PAD + 176, by, 78, 20)
-                .tooltip(Tooltip.create(Component.literal("打开绑定机器列表，选中机器后返回刷新计划")))
-                .build();
+        machineButton = new RcButton(left + PAD + 176, by, 78, 20,
+                Component.literal("机器管理"), b -> MachineWorkstationScreen.open(this),
+                RcButton.Kind.SECONDARY,
+                Tooltip.create(Component.literal("打开绑定机器列表，选中机器后返回刷新计划")));
         addRenderableWidget(machineButton);
-        addRenderableWidget(Button.builder(Component.literal("提交计划"), b -> parent.requestSubmit())
-                .bounds(left + panelW - SIDEBAR + 4, by, 88, 20)
-                .tooltip(Tooltip.create(Component.literal("打开执行前确认页，再提交到 RS 网络")))
-                .build());
-        addRenderableWidget(Button.builder(Component.literal("复制缺料"), b -> copyShortages())
-                .bounds(left + panelW - SIDEBAR + 96, by, 82, 20).build());
+        addRenderableWidget(new RcButton(left + panelW - SIDEBAR + 4, by, 88, 20,
+                Component.literal("提交计划"), b -> parent.requestSubmit(), RcButton.Kind.PRIMARY,
+                Tooltip.create(Component.literal("打开执行前确认页，再提交到 RS 网络"))));
+        addRenderableWidget(new RcButton(left + panelW - SIDEBAR + 96, by, 82, 20,
+                Component.literal("复制缺料"), b -> copyShortages(), RcButton.Kind.SECONDARY));
 
         rebuild();
     }
