@@ -84,6 +84,35 @@ public final class RecursiveCraft {
                 System.err.println("[RCC] TACZ workstation remote GUI adapters unavailable: " + error);
             }
         }
+        registerOptionalRecipeAdapters();
+    }
+
+    /** 模组配方 → 递归规划器的可选桥；每个适配器都是反射实现。 */
+    private static void registerOptionalRecipeAdapters() {
+        if (net.neoforged.fml.ModList.get().isLoaded("farmersdelight")) {
+            try {
+                com.slvniubi1.recursivecraft.integration.recipe.FarmersDelightRecipeAdapter.register();
+                System.out.println("[RCC] Farmer's Delight recipe adapter registered");
+            } catch (Throwable error) {
+                System.err.println("[RCC] Farmer's Delight recipe adapter unavailable: " + error);
+            }
+        }
+        if (net.neoforged.fml.ModList.get().isLoaded("mekanism")) {
+            try {
+                com.slvniubi1.recursivecraft.integration.recipe.MekanismRecipeAdapter.register();
+                System.out.println("[RCC] Mekanism recipe adapter registered");
+            } catch (Throwable error) {
+                System.err.println("[RCC] Mekanism recipe adapter unavailable: " + error);
+            }
+        }
+        if (net.neoforged.fml.ModList.get().isLoaded("tacz")) {
+            try {
+                com.slvniubi1.recursivecraft.integration.recipe.TaczRecipeAdapter.register();
+                System.out.println("[RCC] TACZ recipe adapter registered");
+            } catch (Throwable error) {
+                System.err.println("[RCC] TACZ recipe adapter unavailable: " + error);
+            }
+        }
     }
 
     /** 验证机器配方快照的防御性复制、空值清理和数量上限。 */
@@ -526,6 +555,9 @@ public final class RecursiveCraft {
         boolean renderDedupOk = CraftPlanner.renderInputDedupSelfTest();
         System.out.println("[RCC] planner render input dedup selftest: "
                 + (renderDedupOk ? "OK" : "MISMATCH"));
+        boolean externalRecipeOk = com.slvniubi1.recursivecraft.plan.ExternalRecipeRegistry.selfTest();
+        System.out.println("[RCC] external recipe registry selftest: "
+                + (externalRecipeOk ? "OK" : "MISMATCH"));
         machineRecipeSnapshotSelfTest();
         boolean furnacePreflightOk = com.slvniubi1.recursivecraft.integration.machine
                 .VanillaFurnacePreflight.selfTest();

@@ -169,6 +169,9 @@ public final class CraftPlanner {
     /** 输出物品 -> 候选配方（预建索引，跨配方类型） */
     private final Map<Item, List<RecipeStep>> byOutput = new HashMap<>();
 
+    /** 已索引的 recipe id；选中机器优先，外部配方不能重复占用同一 id。 */
+    private final Set<String> indexedRecipeIds = new HashSet<>();
+
     /** 配方产物 -> 所有配方输入物品，用于常数时间判断反向拆包关系。 */
     private final Map<Item, Set<Item>> inputsByOutput = new HashMap<>();
 
@@ -252,8 +255,8 @@ public final class CraftPlanner {
         }
         plan.stockKinds = stock.size();
         long indexStarted = System.nanoTime();
-        indexRecipes();
         indexSelectedMachineRecipes();
+        indexRecipes();
         indexRecipeInputs();
         this.indexNanos = Math.max(0L, System.nanoTime() - indexStarted);
         this.indexedRecipeCount = byOutput.values().stream().mapToInt(List::size).sum();
@@ -542,10 +545,22 @@ public final class CraftPlanner {
 
     private void indexRecipes() {
         for (RecipeHolder<?> holder : level.getRecipeManager().getRecipes()) {
-            RecipeStep step = toStep(holder);
-            if (step == null) continue;
-            byOutput.computeIfAbsent(step.result().getItem(), k -> new ArrayList<>()).add(step);
+            RecipeStep vanilla = toStep(holder);
+            if (vanilla != null) {
+                addIndexedStep(vanilla);
+                continue;
+            }
+            for (RecipeStep external : ExternalRecipeRegistry.adaptAll(holder, registries)) {
+                addIndexedStep(external);
+            }
         }
+    }
+
+    private void addIndexedStep(RecipeStep step) {
+        if (!ExternalRecipeRegistry.isValid(step)) return;
+        if (!indexedRecipeIds.add(step.id())) return;
+        byOutput.computeIfAbsent(step.result().getItem(), k -> new ArrayList<>()).add(step);
+        indexedRecipeCount++;
     }
 
     /**
@@ -600,6 +615,7 @@ public final class CraftPlanner {
                         machine.name(), machine.dimension(), machine.pos(), machine.blockId());
                 RecipeStep step = new RecipeStep(recipeId, result.copy(), List.copyOf(inputs),
                         "机器 · " + machine.name(), target);
+                if (!indexedRecipeIds.add(step.id())) continue;
                 byOutput.computeIfAbsent(result.getItem(), key -> new ArrayList<>()).add(step);
                 machineRecipeCount++;
             }
