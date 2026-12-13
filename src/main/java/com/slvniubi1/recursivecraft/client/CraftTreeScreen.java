@@ -282,7 +282,8 @@ public final class CraftTreeScreen extends RcScreen {
         EditBox box = new EditBox(font, x, controlsY, w, 20, Component.literal("数量"));
         box.setMaxLength(5);
         box.setFilter(s -> s.isEmpty() || s.chars().allMatch(Character::isDigit));
-        box.setTooltip(Tooltip.create(Component.literal("直接输入数量，回车重新展开")));
+        box.setTooltip(Tooltip.create(Component.literal(
+                "制作数量：本次再合成多少，已有同种库存不会抵扣")));
         String text = countText != null ? countText : String.valueOf(count);
         box.setValue(text);
         box.setResponder(s -> countText = s);

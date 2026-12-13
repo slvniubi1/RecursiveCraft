@@ -45,16 +45,13 @@ public final class PatternlessCrafting {
     static AutocraftPreview preview(Network network, ServerLevel level, Item target, long amount) {
         long current = storedCount(network, target);
         long requested = Math.max(1, amount);
-        if (current >= requested) {
-            return AutocraftPreview.of(AutocraftPreview.Type.SUCCESS, List.of(), current);
-        }
         Plan plan = findPlan(network, level, target);
         if (plan == null) {
             return AutocraftPreview.error("没有样板，也没有匹配的原版工作台配方");
         }
-        long deficit = Math.max(0, requested - plan.current());
+        // 数量语义是“本次再合成多少”，已有同种物品不抵扣。
         long perCraft = Math.max(1, plan.output().getCount());
-        long crafts = ceilDiv(deficit, perCraft);
+        long crafts = ceilDiv(requested, perCraft);
         long supportedCrafts = Math.min(MAX_CRAFTS_PER_REQUEST, plan.maxCrafts());
         long maxAmount = saturatingAdd(plan.current(),
                 saturatingMultiply(supportedCrafts, perCraft));
@@ -73,19 +70,12 @@ public final class PatternlessCrafting {
 
     static AutocraftResult submit(Network network, ServerLevel level, Item target,
                                   long amount, Actor actor) {
-        long current = storedCount(network, target);
-        if (current >= Math.max(1, amount)) {
-            return AutocraftResult.satisfied(current);
-        }
         Plan plan = findPlan(network, level, target);
         if (plan == null) {
             return AutocraftResult.error("没有样板，也没有匹配的原版工作台配方");
         }
-        long deficit = Math.max(0, amount - plan.current());
-        if (deficit == 0) {
-            return AutocraftResult.satisfied(plan.current());
-        }
-        long crafts = ceilDiv(deficit, Math.max(1, plan.output().getCount()));
+        // 数量语义是“本次再合成多少”，已有同种物品不抵扣。
+        long crafts = ceilDiv(Math.max(1, amount), Math.max(1, plan.output().getCount()));
         if (crafts > MAX_CRAFTS_PER_REQUEST || crafts > plan.maxCrafts()) {
             return AutocraftResult.of(AutocraftResult.Status.MISSING_RESOURCES, 0, 0);
         }
