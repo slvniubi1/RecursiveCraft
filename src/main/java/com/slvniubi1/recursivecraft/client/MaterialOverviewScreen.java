@@ -60,6 +60,10 @@ public final class MaterialOverviewScreen extends RcScreen {
     private String filter = "";
     private int filterMode;
     private List<Line> lines = List.of();
+    private List<CraftTreePayload.Entry> craftEntries = List.of();
+    private List<String> cachedWarnings = List.of();
+    private String headerTitle = "";
+    private int cachedMachineSteps;
     private final List<CardHit> cardHits = new ArrayList<>();
     private CraftTreePayload.Entry selected;
 
@@ -192,6 +196,10 @@ public final class MaterialOverviewScreen extends RcScreen {
         shortageCount = shortages.size();
         craftCount = crafts.size();
         stockedCount = stocked.size();
+        craftEntries = List.copyOf(crafts);
+        headerTitle = titleText();
+        cachedMachineSteps = machineSteps();
+        cachedWarnings = buildWarnings();
         columns = mainRight - left - PAD * 2 >= 380 ? 2 : 1;
 
         List<Line> out = new ArrayList<>();
@@ -264,7 +272,7 @@ public final class MaterialOverviewScreen extends RcScreen {
             titleX += 24;
         }
         g.drawString(font, "材料总览", titleX, top + 9, TEXT, true);
-        g.drawString(font, font.plainSubstrByWidth(titleText(),
+        g.drawString(font, font.plainSubstrByWidth(headerTitle,
                         Math.max(40, titleRight - titleX - 8)),
                 titleX, top + 25, MUTED, false);
 
@@ -416,7 +424,7 @@ public final class MaterialOverviewScreen extends RcScreen {
                     RcTheme.INFO, false);
         } else {
             g.drawString(font, "路线摘要", x + 10, y + 9, ACCENT, true);
-            List<CraftTreePayload.Entry> crafts = craftEntries();
+            List<CraftTreePayload.Entry> crafts = craftEntries;
             if (crafts.isEmpty()) {
                 g.drawString(font, "当前计划没有待加工步骤，材料已齐备或目标已在库存中。",
                         x + 10, y + 28, MUTED, false);
@@ -463,7 +471,7 @@ public final class MaterialOverviewScreen extends RcScreen {
 
         int wy = compact ? Math.min(sy + 156, bodyBottom - 44) : sy + 290;
         g.drawString(font, "条件与提示", sx, wy, ACCENT, true);
-        List<String> warnings = warnings();
+        List<String> warnings = cachedWarnings;
         int wy2 = wy + 16;
         int limit = Math.min(warnings.size(), 3);
         for (int i = 0; i < limit && wy2 + 12 < bodyBottom; i++) {
@@ -478,14 +486,6 @@ public final class MaterialOverviewScreen extends RcScreen {
         }
     }
 
-    private List<CraftTreePayload.Entry> craftEntries() {
-        List<CraftTreePayload.Entry> crafts = new ArrayList<>();
-        for (CraftTreePayload.Entry entry : data.entries()) {
-            if (entry.kind() == CraftPlanner.Kind.CRAFT.ordinal()) crafts.add(entry);
-        }
-        return crafts;
-    }
-
     private static String patternLabel(CraftTreePayload.Entry entry) {
         return switch (entry.pattern()) {
             case CraftTreePayload.PATTERN_READY -> "已存在";
@@ -494,7 +494,7 @@ public final class MaterialOverviewScreen extends RcScreen {
         };
     }
 
-    private List<String> warnings() {
+    private List<String> buildWarnings() {
         List<String> warnings = new ArrayList<>();
         if (data.truncated()) warnings.add("计划过长，只显示了部分节点");
         if (missingTotal > 0) warnings.add("缺 " + missingTotal + " 件基础材料");
@@ -504,10 +504,10 @@ public final class MaterialOverviewScreen extends RcScreen {
                     && entry.pattern() == CraftTreePayload.PATTERN_NONE) noPattern++;
         }
         if (noPattern > 0) warnings.add(noPattern + " 个步骤没有 RS 样板");
-        if (machineSteps() > 0) warnings.add("机器工序由服务端校验输入槽");
+        if (cachedMachineSteps > 0) warnings.add("机器工序由服务端校验输入槽");
         if (data.aggregated()) warnings.add("聚合来源只影响规划");
         if (warnings.isEmpty()) warnings.add("无阻断告警");
-        return warnings;
+        return List.copyOf(warnings);
     }
 
     private int machineSteps() {

@@ -181,6 +181,20 @@ public final class CraftPlanner {
     /** Ingredient 身份 -> 候选物品快照；索引与矿石输入筛选共用同一份解析结果。 */
     private final Map<Ingredient, Item[]> ingredientOptionsCache = new IdentityHashMap<>();
 
+    /**
+     * 配方转换结果跨规划请求复用。每次打开树都会新建 CraftPlanner，但配方本身在
+     * 数据包重载前不会变化；缓存 RecipeHolder -> RecipeStep 可避免反复解析
+     * 原版配方和 TACZ/Farmer's Delight 等外部适配器。
+     *
+     * <p>使用弱键，重载后旧 RecipeHolder 被回收即可释放缓存。</p>
+     */
+    private static final Map<RecipeHolder<?>, List<RecipeStep>> RECIPE_STEP_CACHE =
+            java.util.Collections.synchronizedMap(new java.util.WeakHashMap<>());
+
+    /** Ingredient -> 候选物品数组，跨规划器复用；数组只读，不在规划中修改。 */
+    private static final Map<Ingredient, Item[]> INGREDIENT_OPTIONS_CACHE =
+            java.util.Collections.synchronizedMap(new java.util.WeakHashMap<>());
+
     private record InputEvaluation(boolean covered, double score) {}
 
     /** RecipeStep 在本规划器生命周期内不可变；缓存反复比较所需的静态元数据。 */
@@ -550,15 +564,26 @@ public final class CraftPlanner {
 
     private void indexRecipes() {
         for (RecipeHolder<?> holder : level.getRecipeManager().getRecipes()) {
-            RecipeStep vanilla = toStep(holder);
-            if (vanilla != null) {
-                addIndexedStep(vanilla);
-                continue;
-            }
-            for (RecipeStep external : ExternalRecipeRegistry.adaptAll(holder, registries)) {
-                addIndexedStep(external);
+            for (RecipeStep step : cachedSteps(holder)) {
+                addIndexedStep(step);
             }
         }
+    }
+
+    /** 同一条配方只转换一次；结果列表不可变，可安全在多个规划器间共享。 */
+    private List<RecipeStep> cachedSteps(RecipeHolder<?> holder) {
+        List<RecipeStep> cached = RECIPE_STEP_CACHE.get(holder);
+        if (cached != null) return cached;
+        List<RecipeStep> built = new ArrayList<>(2);
+        RecipeStep vanilla = toStep(holder);
+        if (vanilla != null) {
+            built.add(vanilla);
+        } else {
+            built.addAll(ExternalRecipeRegistry.adaptAll(holder, registries));
+        }
+        List<RecipeStep> result = built.isEmpty() ? List.of() : List.copyOf(built);
+        RECIPE_STEP_CACHE.put(holder, result);
+        return result;
     }
 
     private void addIndexedStep(RecipeStep step) {
@@ -732,6 +757,12 @@ public final class CraftPlanner {
             ingredientCacheHitCount++;
             return cached;
         }
+        cached = INGREDIENT_OPTIONS_CACHE.get(ingredient);
+        if (cached != null) {
+            ingredientOptionsCache.put(ingredient, cached);
+            ingredientCacheHitCount++;
+            return cached;
+        }
         ingredientCacheMissCount++;
         ItemStack[] stacks = ingredient.getItems();
         Item[] options = new Item[stacks.length];
@@ -741,6 +772,7 @@ public final class CraftPlanner {
         }
         if (count != options.length) options = Arrays.copyOf(options, count);
         ingredientOptionsCache.put(ingredient, options);
+        INGREDIENT_OPTIONS_CACHE.put(ingredient, options);
         return options;
     }
 
