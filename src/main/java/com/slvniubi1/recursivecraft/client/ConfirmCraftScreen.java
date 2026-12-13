@@ -51,7 +51,7 @@ public final class ConfirmCraftScreen extends RcScreen {
         int y = top + panelH - 28;
         Button confirm = Button.builder(Component.literal("确认提交"), b -> confirm())
                 .bounds(left + PAD, y, 92, 20)
-                .tooltip(Tooltip.create(Component.literal("按当前计划向 RS 网络提交自动合成")))
+                .tooltip(Tooltip.create(Component.literal("按当前计划向 RS 网络提交自动合成；已有库存会补齐，不会重复合成")))
                 .build();
         addRenderableWidget(confirm);
 

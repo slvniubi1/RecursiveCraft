@@ -12,6 +12,7 @@ import com.refinedmods.refinedstorage.api.autocrafting.status.TaskStatus;
 import com.refinedmods.refinedstorage.api.autocrafting.task.TaskId;
 import com.refinedmods.refinedstorage.api.network.Network;
 import com.refinedmods.refinedstorage.api.network.autocrafting.AutocraftingNetworkComponent;
+import com.refinedmods.refinedstorage.api.network.storage.StorageNetworkComponent;
 import com.refinedmods.refinedstorage.api.network.impl.autocrafting.TimeoutableCancellationToken;
 import com.refinedmods.refinedstorage.api.resource.ResourceAmount;
 import com.refinedmods.refinedstorage.api.resource.ResourceKey;
@@ -59,8 +60,10 @@ import java.util.function.Supplier;
  *
  * <p>两个必须注意的行为（实测 RS 2.0.9）：</p>
  * <ul>
- *   <li>数量语义是「保证网络里最终有这么多」，不是「再合成这么多」。
- *       网络已有 3 个、要 5 个，只会补 2 个。</li>
+ *   <li>{@code ensureTask} 的数量参数是本次要计算的合成量，不会自动扣掉
+ *       网络里已有的目标物品。本类的 {@link #submitOn} 先扣除目标库存，
+ *       所以对外语义仍是「保证网络里最终有这么多」。网络已有 3 个、要 5 个，
+ *       只提交 2 个。</li>
  *   <li>目标物品没有对应样板时，{@code ensureTask} 直接抛
  *       {@code IllegalStateException("No pattern found for ...")}，
  *       不是返回 {@code MISSING_RESOURCES}。所以调用前必须先查
@@ -290,9 +293,20 @@ public final class RefinedStorageAutocrafting {
             return submitPatternless(network, level, item, amount, actor);
         }
 
+        // RS 的 ensureTask 负责建任务和展开样板，但不会把网络里已有的目标物品
+        // 当成“已满足”的最终数量；这里先把库存从请求量中扣掉，确保提交 N
+        // 的结果是“补齐到 N”，而不是“再合成 N”。运行中的任务仍交给 ensureTask 合并。
+        long requested = amount;
+        StorageNetworkComponent storage = network.getComponent(StorageNetworkComponent.class);
+        if (storage != null) {
+            long stored = Math.max(0L, storage.get(resource));
+            if (stored >= amount) return AutocraftResult.satisfied(stored);
+            requested = Math.max(1L, amount - stored);
+        }
+
         try {
             AutocraftingNetworkComponent.EnsureResult result =
-                    component.ensureTask(resource, amount, actor, CancellationToken.NONE);
+                    component.ensureTask(resource, requested, actor, CancellationToken.NONE);
             return switch (result) {
                 case TASK_CREATED -> AutocraftResult.of(
                         AutocraftResult.Status.SUBMITTED, forTarget.size(), total);
