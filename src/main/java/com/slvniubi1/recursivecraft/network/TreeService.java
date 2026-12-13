@@ -953,7 +953,7 @@ public final class TreeService {
 
     private static String describe(String name, int count, AutocraftResult result) {
         return switch (result.status()) {
-            case SUBMITTED -> "已提交：" + name + " × " + count + "（按库存补齐到目标）";
+            case SUBMITTED -> "已提交：" + name + " × " + count + "（本次合成数量）";
             case ALREADY_RUNNING -> "已有同类任务，RS 会把数量合并进去";
             case ALREADY_SATISFIED -> "网络库存已满足请求，无需合成";
             case MISSING_RESOURCES -> "提交失败：材料或样板在预演之后发生了变化";

@@ -51,7 +51,7 @@ public final class ConfirmCraftScreen extends RcScreen {
         int y = top + panelH - 28;
         Button confirm = Button.builder(Component.literal("确认提交"), b -> confirm())
                 .bounds(left + PAD, y, 92, 20)
-                .tooltip(Tooltip.create(Component.literal("按当前计划向 RS 网络提交自动合成；已有库存会补齐，不会重复合成")))
+                .tooltip(Tooltip.create(Component.literal("按当前计划向 RS 网络提交自动合成；提交多少就再合成多少")))
                 .build();
         addRenderableWidget(confirm);
 
@@ -89,14 +89,14 @@ public final class ConfirmCraftScreen extends RcScreen {
         graphics.fill(left + 1, top + 40, left + panelW - 1, top + 41, RcTheme.BORDER);
 
         graphics.drawString(font, "执行前确认", left + PAD, top + 9, 0xFFFFFFFF, true);
-        graphics.drawString(font, "确认来源、数量、材料和样板后再提交",
+        graphics.drawString(font, "数量表示本次再合成多少；已有库存不会被抵扣",
                 left + PAD, top + 24, 0xFFB8C2CC, true);
 
         int x = left + PAD;
         int y = bodyTop;
         int right = left + panelW - PAD;
 
-        drawLine(graphics, x, y, "目标", targetText(), 0xFFFFFFFF);
+        drawLine(graphics, x, y, "制作数量", targetText(), 0xFFFFFFFF);
         y += ROW;
         drawLine(graphics, x, y, "库存来源", sourceText(), 0xFFB8C2CC);
         y += ROW;
@@ -214,7 +214,7 @@ public final class ConfirmCraftScreen extends RcScreen {
     private String summaryText() {
         StringBuilder sb = new StringBuilder();
         sb.append("合成计划\n");
-        sb.append("目标：").append(targetText()).append('\n');
+        sb.append("制作数量：").append(targetText()).append('\n');
         sb.append("来源：").append(sourceText()).append('\n');
         sb.append("步骤：").append(stepText()).append('\n');
         sb.append("材料：\n");

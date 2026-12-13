@@ -240,6 +240,12 @@ public final class CraftPlanner {
     /** 当前正在渲染的根目标完整栈；只用于树图标，不参与需求计算。 */
     private ItemStack rootDisplay = ItemStack.EMPTY;
 
+    /**
+     * 本次请求的根目标。数量语义是「再合成 N 个」，因此展开根目标时
+     * 不使用它在库存里的同种物品抵扣需求；其它材料仍正常扣库存。
+     */
+    private final Set<Item> rootItems = new HashSet<>();
+
     /** 规划开始时冻结的可用库存：背包 + 可选的外部库存（RS 网络） */
     private final Map<Item, Long> stock = new HashMap<>();
 
@@ -359,6 +365,7 @@ public final class CraftPlanner {
         cycleCheckVisited.clear();
         cycleCheckPending.clear();
         forcedRecipes.clear();
+        rootItems.clear();
         String label = plan.stockLabel;
         int kinds = plan.stockKinds;
         plan = new Plan();
@@ -395,11 +402,13 @@ public final class CraftPlanner {
 
     private Plan runInternal(List<ItemStack> targets) {
         if (targets == null || targets.isEmpty()) return reset().plan;
+        rootItems.clear();
         for (ItemStack target : targets) {
             if (target == null || target.isEmpty()) continue;
             Item item = target.getItem();
             long amount = Math.max(1, Math.min(MAX_COUNT, target.getCount()));
             demand.merge(item, amount, CraftPlanner::saturatingAdd);
+            rootItems.add(item);
             plan.roots.add(withCount(target, amount));
         }
         // 输入列表可能只包含 null / 空物品；不能把上一次规划结果当成本次结果返回。
@@ -426,7 +435,7 @@ public final class CraftPlanner {
             queued.remove(item);
 
             long total = demand.getOrDefault(item, 0L);
-            long available = countStock(item);
+            long available = availableFor(item);
             long already = produced.getOrDefault(item, 0L);
             long gap = remainingGap(total, available, already);
             if (gap <= 0 || cyclicItems.contains(item) || unavailable.contains(item)) continue;
@@ -1214,7 +1223,7 @@ public final class CraftPlanner {
             if (usedStep.get(item) == null && total > 0) {
                 plan.baseDemand.merge(item, total, CraftPlanner::saturatingAdd);
             }
-            long available = Math.min(countStock(item), total);
+            long available = Math.min(availableFor(item), total);
             long made = produced.getOrDefault(item, 0L);
             long gap = remainingGap(total, available, made);
             if (gap > 0) {
@@ -1259,6 +1268,14 @@ public final class CraftPlanner {
 
     private long countStock(Item item) {
         return stock.getOrDefault(item, 0L);
+    }
+
+    /**
+     * 根目标数量表示“本次再合成多少”，已有同种物品不能抵扣本次展开；
+     * 其它材料仍按库存抵扣。
+     */
+    private long availableFor(Item item) {
+        return rootItems.contains(item) ? 0L : countStock(item);
     }
 
     // ------------------------------------------------------------------

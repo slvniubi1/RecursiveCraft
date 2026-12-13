@@ -158,7 +158,7 @@ public final class MaterialOverviewScreen extends RcScreen {
                 int next = delta == 0 ? 99999 : count + delta;
                 parent.requestCountFromOverview(Mth.clamp(next, 1, 99999));
             }, RcButton.Kind.SECONDARY,
-                    Tooltip.create(Component.literal(delta == 0 ? "把目标数量设为 99999" : "按倍率调整制作次数")));
+                    Tooltip.create(Component.literal(delta == 0 ? "把制作数量设为 99999" : "按倍率调整制作数量")));
             button.active = !data.list();
             addRenderableWidget(button);
         }
@@ -448,7 +448,7 @@ public final class MaterialOverviewScreen extends RcScreen {
         int sw = SIDEBAR - 20;
         int sy = top + HEADER + 12;
         g.drawString(font, "制作计划", sx, sy, TEXT, true);
-        g.drawString(font, "目标数量", sx, sy + 24, MUTED, false);
+        g.drawString(font, "制作数量", sx, sy + 24, MUTED, false);
         g.drawString(font, String.valueOf(count), sx + sw - font.width(String.valueOf(count)),
                 sy + 21, ACCENT, true);
 
